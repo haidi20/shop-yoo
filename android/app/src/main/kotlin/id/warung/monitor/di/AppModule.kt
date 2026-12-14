@@ -11,6 +11,7 @@ import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OutboxDao
+import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.TableConfigRevisionDao
 import id.warung.monitor.core.database.TableLogDao
 import id.warung.monitor.core.model.CameraId
@@ -100,8 +101,15 @@ object AppModule {
     fun provideOrderDao(database: MonitorDatabase): OrderDao = database.orders()
 
     @Provides
+    fun provideStoreSettingsDao(database: MonitorDatabase): StoreSettingsDao =
+        database.storeSettings()
+
+    @Provides
     @Singleton
-    fun provideOrderRepository(dao: OrderDao): OrderRepository = RoomOrderRepository(dao)
+    fun provideOrderRepository(
+        dao: OrderDao,
+        storeSettingsDao: StoreSettingsDao,
+    ): OrderRepository = RoomOrderRepository(dao, storeSettingsDao)
 
     @Provides
     @Singleton

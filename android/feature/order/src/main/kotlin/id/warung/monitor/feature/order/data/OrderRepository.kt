@@ -2,8 +2,12 @@ package id.warung.monitor.feature.order.data
 
 import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.core.database.StoreSettingsDao
+import id.warung.monitor.core.database.StoreSettingsEntity
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.StoreSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** Local CRUD for saved orders, backed by Room. */
 interface OrderRepository {
@@ -11,6 +15,9 @@ interface OrderRepository {
     suspend fun load(id: Long): Pair<Long, CreateOrderUiState>?
     suspend fun save(state: CreateOrderUiState, id: Long? = null): Long
     suspend fun delete(id: Long): Boolean
+    fun observeStoreSettings(): Flow<StoreSettings>
+    suspend fun storeSettings(): StoreSettings
+    suspend fun saveStoreSettings(settings: StoreSettings)
 }
 
 /**
@@ -22,6 +29,7 @@ interface OrderRepository {
  */
 class RoomOrderRepository(
     private val dao: OrderDao,
+    private val storeDao: StoreSettingsDao? = null,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : OrderRepository {
 
@@ -52,4 +60,31 @@ class RoomOrderRepository(
     }
 
     override suspend fun delete(id: Long): Boolean = dao.delete(id) > 0
+
+    override fun observeStoreSettings(): Flow<StoreSettings> =
+        storeDao?.observe()?.map { it?.toDomain() ?: StoreSettings() }
+            ?: kotlinx.coroutines.flow.flowOf(StoreSettings())
+
+    override suspend fun storeSettings(): StoreSettings =
+        storeDao?.settings()?.toDomain() ?: StoreSettings()
+
+    override suspend fun saveStoreSettings(settings: StoreSettings) {
+        storeDao?.save(settings.toEntity())
+    }
 }
+
+private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(
+    name = name,
+    phone = phone,
+    tiktok = tiktok,
+    showPhone = showPhone,
+    showTiktok = showTiktok,
+)
+
+private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
+    name = name,
+    phone = phone,
+    tiktok = tiktok,
+    showPhone = showPhone,
+    showTiktok = showTiktok,
+)

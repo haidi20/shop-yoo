@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
@@ -78,6 +79,7 @@ import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.formatNumberOnly
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
@@ -98,6 +100,8 @@ fun OrdersScreen(
     initialState: CreateOrderUiState = CreateOrderUiState(),
     initialOrderId: Long? = null,
     repository: OrderRepository? = null,
+    storeSettings: StoreSettings = StoreSettings(),
+    onBack: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -133,6 +137,7 @@ fun OrdersScreen(
                     customChargeDesc = "",
                 )
             },
+            onBack = onBack,
             onOpenHistory = onOpenHistory,
             onSave = repository?.let {
                 {
@@ -199,7 +204,9 @@ fun OrdersScreen(
             onChargeWithoutCatalog = {
                 uiState = uiState.copy(mode = OrderScreenMode.ChargeWithoutCatalog)
             },
-            onSendOrder = { OrderShareHelper.shareOrderToWhatsApp(context, uiState) },
+            onSendOrder = {
+                OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
+            },
         )
     }
 
@@ -304,6 +311,7 @@ private fun TopBar(
     onToggleTheme: () -> Unit,
     charging: Boolean,
     onCancel: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenHistory: (() -> Unit)?,
     onSave: (() -> Unit)?,
 ) {
@@ -314,7 +322,22 @@ private fun TopBar(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (charging || onOpenHistory == null) {
+        if (charging) {
+            Text(
+                text = "Batal",
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                modifier = Modifier.clickable { onCancel() },
+            )
+        } else if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("order-back")) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = colors.textPrimary,
+                )
+            }
+        } else if (onOpenHistory == null) {
             Text(
                 text = "Batal",
                 color = colors.textPrimary,
@@ -1239,8 +1262,9 @@ private fun ChargeInputField(
     placeholder: String,
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
         Box(
             modifier = Modifier

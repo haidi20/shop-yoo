@@ -25,6 +25,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * this phone measured, so the next session starts tuned instead of guessing.
  * Version 8 adds local order storage (`orders` + `order_items`) for the
  * Create order screen; it is additive and old tables are untouched.
+ * Version 9 adds the single-row `store_settings` table used by the receipt
+ * header and the store settings screen.
  */
 @Database(
     entities = [
@@ -35,6 +37,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DeviceSettingsEntity::class,
         OrderEntity::class,
         OrderItemEntity::class,
+        StoreSettingsEntity::class,
     ],
     version = MonitorDatabase.VERSION,
     exportSchema = true,
@@ -53,8 +56,10 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun orders(): OrderDao
 
+    abstract fun storeSettings(): StoreSettingsDao
+
     companion object {
-        const val VERSION: Int = 8
+        const val VERSION: Int = 9
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -243,6 +248,28 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the store identity row. Additive and empty: the app falls back
+         * to its default store name until the cashier saves a setting.
+         */
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `store_settings` (
+                        `id` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `phone` TEXT NOT NULL,
+                        `tiktok` TEXT NOT NULL,
+                        `show_phone` INTEGER NOT NULL,
+                        `show_tiktok` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -253,6 +280,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

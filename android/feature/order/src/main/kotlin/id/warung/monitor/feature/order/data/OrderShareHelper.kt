@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.buildOrderText
 import java.net.URLEncoder
 
@@ -14,9 +15,13 @@ import java.net.URLEncoder
  */
 object OrderShareHelper {
 
-    fun shareOrderToWhatsApp(context: Context, state: CreateOrderUiState) {
-        val messageText = buildOrderText(state)
-        val receiptUri = ReceiptRenderer(context).render(state)
+    fun shareOrderToWhatsApp(
+        context: Context,
+        state: CreateOrderUiState,
+        store: StoreSettings = StoreSettings(),
+    ) {
+        val messageText = buildOrderText(state, store)
+        val receiptUri = ReceiptRenderer(context).render(state, store)
         val targetPackage = when {
             isPackageInstalled(context, "com.whatsapp.w4b") -> "com.whatsapp.w4b"
             isPackageInstalled(context, "com.whatsapp") -> "com.whatsapp"

@@ -1,6 +1,10 @@
 package id.warung.monitor.feature.order.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,18 +15,21 @@ import androidx.compose.ui.Modifier
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
-import kotlinx.coroutines.flow.first
+import id.warung.monitor.feature.order.domain.StoreSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private sealed interface OrderDestination {
-    data object Form : OrderDestination
-    data object History : OrderDestination
-}
+/** Screens of the order feature; `Form` and `History` are opened from Home. */
+private enum class OrderDestination { Home, Form, History, Settings }
 
 /**
- * Entry point for the order feature: the form and the saved-order history
- * share one repository. Opening a saved order replaces the form state with
- * the stored one, keeping its id so save updates instead of duplicating.
+ * Main shell after the MVP pivot: no login, no PIN, straight to Home.
+ *
+ * Home shows totals, the daily chart and saved orders. The center `+` of the
+ * bottom bar opens a fresh order form; Settings edits the store identity used
+ * by the receipt. Opening a saved order loads it into the form with its id so
+ * Save updates it instead of duplicating.
  */
 @Composable
 fun OrderRoute(
@@ -31,50 +38,86 @@ fun OrderRoute(
     onToggleTheme: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var destination by rememberSaveable { mutableStateOf("form") }
-    var history by remember { mutableStateOf<List<OrderWithItems>>(emptyList()) }
+    var destination by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
     var formState by remember { mutableStateOf(CreateOrderUiState()) }
     var formId by remember { mutableStateOf<Long?>(null) }
+    val fallbackOrders = remember { MutableStateFlow<List<OrderWithItems>>(emptyList()) }
+    val ordersFlow = remember(repository) { repository?.observeAll() ?: fallbackOrders }
+    val orders by ordersFlow.collectAsState(initial = emptyList())
+    val storeFlow = remember(repository) {
+        repository?.observeStoreSettings() ?: flowOf(StoreSettings())
+    }
+    val store by storeFlow.collectAsState(initial = StoreSettings())
     val scope = rememberCoroutineScope()
 
-    when (destination) {
-        "history" -> OrderHistoryScreen(
-            orders = history,
-            darkTheme = darkTheme,
-            onBack = { destination = "form" },
-            onOpen = { id ->
-                scope.launch {
-                    val loaded = repository?.load(id)
-                    if (loaded != null) {
-                        formId = loaded.first
-                        formState = loaded.second
-                    }
-                    destination = "form"
-                }
+    fun openNewOrder() {
+        formState = CreateOrderUiState()
+        formId = null
+        destination = OrderDestination.Form.name
+    }
+
+    fun openSavedOrder(id: Long) {
+        scope.launch {
+            val loaded = repository?.load(id)
+            if (loaded != null) {
+                formId = loaded.first
+                formState = loaded.second
+                destination = OrderDestination.Form.name
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f)) {
+            when (OrderDestination.valueOf(destination)) {
+                OrderDestination.Home -> HomeOrdersScreen(
+                    orders = orders,
+                    store = store,
+                    darkTheme = darkTheme,
+                    onOpenOrder = { id -> openSavedOrder(id) },
+                )
+                OrderDestination.Form -> OrdersScreen(
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    initialState = formState,
+                    initialOrderId = formId,
+                    repository = repository,
+                    storeSettings = store,
+                    onBack = { destination = OrderDestination.Home.name },
+                    onOpenHistory = repository?.let {
+                        { destination = OrderDestination.History.name }
+                    },
+                )
+                OrderDestination.History -> OrderHistoryScreen(
+                    orders = orders,
+                    darkTheme = darkTheme,
+                    onBack = { destination = OrderDestination.Form.name },
+                    onOpen = { id -> openSavedOrder(id) },
+                    onDelete = { id -> scope.launch { repository?.delete(id) } },
+                )
+                OrderDestination.Settings -> StoreSettingsScreen(
+                    settings = store,
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    onSave = { saved ->
+                        scope.launch {
+                            repository?.saveStoreSettings(saved)
+                            destination = OrderDestination.Home.name
+                        }
+                    },
+                )
+            }
+        }
+        OrderBottomBar(
+            colors = if (darkTheme) DarkOrderColors else LightOrderColors,
+            selected = when (OrderDestination.valueOf(destination)) {
+                OrderDestination.Home -> OrderTab.Home
+                OrderDestination.Settings -> OrderTab.Settings
+                else -> null
             },
-            onDelete = { id ->
-                scope.launch {
-                    repository?.delete(id)
-                    history = history.filterNot { it.order.id == id }
-                }
-            },
-            modifier = modifier,
-        )
-        else -> OrdersScreen(
-            darkTheme = darkTheme,
-            onToggleTheme = onToggleTheme,
-            initialState = formState,
-            initialOrderId = formId,
-            repository = repository,
-            onOpenHistory = repository?.let {
-                {
-                    scope.launch {
-                        history = it.observeAll().first()
-                        destination = "history"
-                    }
-                }
-            },
-            modifier = modifier,
+            onSelectHome = { destination = OrderDestination.Home.name },
+            onSelectSettings = { destination = OrderDestination.Settings.name },
+            onCreateOrder = { openNewOrder() },
         )
     }
 }

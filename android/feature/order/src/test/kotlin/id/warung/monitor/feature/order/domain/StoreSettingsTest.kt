@@ -1,0 +1,52 @@
+package id.warung.monitor.feature.order.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StoreSettingsTest {
+
+    @Test
+    fun receipt_title_is_uppercase_and_falls_back_when_blank() {
+        assertEquals("WARUNG SEDERHANA", StoreSettings(name = " warung sederhana ").receiptTitle)
+        assertEquals(
+            "CEMILIN PEMPEK SAMARINDA",
+            StoreSettings(name = "   ").receiptTitle,
+        )
+    }
+
+    @Test
+    fun tiktok_handle_adds_one_at_sign() {
+        assertEquals("@cemilin", StoreSettings(tiktok = "cemilin").tiktokHandle)
+        assertEquals("@cemilin", StoreSettings(tiktok = "@cemilin").tiktokHandle)
+        assertEquals("", StoreSettings(tiktok = " ").tiktokHandle)
+    }
+
+    @Test
+    fun receipt_shows_phone_and_tiktok_when_enabled() {
+        val text = buildOrderText(
+            CreateOrderUiState(customer = CustomerInfo(name = "Ahmad")),
+            StoreSettings(name = "Warung A", phone = "0812", tiktok = "warunga"),
+        )
+        assertTrue(text.startsWith("*WARUNG A*"))
+        assertTrue(text.contains("TikTok : @warunga"))
+        assertTrue(text.contains("No HP Toko : 0812"))
+    }
+
+    @Test
+    fun receipt_hides_rows_but_keeps_the_saved_value() {
+        val hidden = StoreSettings(
+            name = "Warung A",
+            phone = "0812",
+            tiktok = "warunga",
+            showPhone = false,
+            showTiktok = false,
+        )
+        val text = buildOrderText(CreateOrderUiState(), hidden)
+        assertFalse(text.contains("TikTok :"))
+        assertFalse(text.contains("No HP Toko :"))
+        assertEquals("0812", hidden.phone)
+        assertEquals("warunga", hidden.tiktok)
+    }
+}

@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.content.FileProvider
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.buildOrderText
 import java.io.File
 import java.io.FileOutputStream
@@ -21,10 +22,10 @@ import java.io.FileOutputStream
  */
 class ReceiptRenderer(private val context: Context) {
 
-    fun render(state: CreateOrderUiState): Uri? = try {
+    fun render(state: CreateOrderUiState, store: StoreSettings = StoreSettings()): Uri? = try {
         val width = 720
         val lineHeight = 38f
-        val lines = buildOrderText(state).replace("*", "").lines()
+        val lines = buildOrderText(state, store).replace("*", "").lines()
         val height = (lines.size * lineHeight + 140f).toInt().coerceAtLeast(480)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

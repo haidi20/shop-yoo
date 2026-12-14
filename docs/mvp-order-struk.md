@@ -209,3 +209,41 @@ Bukti: `:core:database:testDebugUnitTest` hijau (termasuk `OrderDaoTest`
 5 test), `:feature:order:testDebugUnitTest` hijau (`OrderStateTest` 8 +
 `OrderRepositoryTest` 5), `:app:assembleDebug` hijau. Schema baru
 `core/database/schemas/.../8.json` diekspor.
+
+## 12. Shell navigasi bawah, Home, dan pengaturan toko (2026-12-15)
+
+Akses pertama langsung ke **Home**; login/PIN tidak dipakai. Navigasi bawah
+punya tiga tombol:
+
+- **Kiri - Home**: total transaksi, total customer, chart transaksi per hari
+  (7 hari terakhir), lalu daftar riwayat transaksi di bawahnya. Mengetuk satu
+  baris membuka pesanan itu di form order.
+- **Tengah - tombol bulat `+`**: membuka form order baru (state dikosongkan,
+  id form dihapus).
+- **Kanan - Setting**: form nama toko, no HP toko, username TikTok, plus
+  switch tampil/sembunyi baris no HP dan TikTok pada struk.
+
+Detail implementasi:
+
+- `domain/HomeStats.kt` menghitung total dari `OrderWithItems` yang tersimpan:
+  `orderCount` = jumlah transaksi, `customerCount` = nomor HP unik (pesanan
+  tanpa nomor dihitung satu customer per pesanan), `revenue` = jumlah grand
+  total, `daily` = 7 hari terakhir per tanggal lokal. Chart digambar dengan box
+  Compose sederhana, tanpa pustaka chart.
+- `ui/OrderBottomBar.kt` berisi `OrderTab` (Home/Settings) dan bar 3 tombol;
+  tombol tengah menonjol di atas bar.
+- `ui/HomeOrdersScreen.kt` dan `ui/StoreSettingsScreen.kt` adalah tab; form dan
+  riwayat dibuka dari Home lewat `ui/OrderRoute.kt`.
+- `domain/StoreSettings.kt` menyimpan nama, no HP, TikTok, dan dua flag
+  tampil. `buildOrderText(state, store)` memakai nilai ini sebagai header
+  struk; flag hanya menyembunyikan baris, nilai tetap tersimpan.
+- `core:database` versi 8 -> 9 (`MIGRATION_8_9`): tabel satu baris
+  `store_settings` (`id` PK, `name`, `phone`, `tiktok`, `show_phone`,
+  `show_tiktok`) + `StoreSettingsDao` (`settings`, `observe`, `save`).
+  `RoomOrderRepository` kini membaca/menyimpan pengaturan ini, dan
+  `OrderShareHelper`/`ReceiptRenderer` menerimanya saat membuat struk.
+
+Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
+hijau (termasuk `StoreSettingsDaoTest` 3, `HomeStatsTest` 4, `StoreSettingsTest`
+4, dan round-trip pengaturan di `OrderRepositoryTest`), `:app:assembleDebug`
+hijau, schema `9.json` diekspor. Belum dijalankan di perangkat.

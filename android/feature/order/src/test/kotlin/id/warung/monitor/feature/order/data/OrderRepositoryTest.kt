@@ -7,6 +7,7 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -34,7 +35,7 @@ class OrderRepositoryTest {
             ApplicationProvider.getApplicationContext(),
             MonitorDatabase::class.java,
         ).allowMainThreadQueries().build()
-        repository = RoomOrderRepository(database.orders()) { clock }
+        repository = RoomOrderRepository(database.orders(), database.storeSettings()) { clock }
     }
 
     @After
@@ -113,5 +114,22 @@ class OrderRepositoryTest {
         assertEquals(OrderScreenMode.ChargeWithoutCatalog, restored?.mode)
         assertEquals("50000", restored?.customChargeAmount)
         assertEquals(50_000L, restored?.grandTotal)
+    }
+
+    @Test
+    fun store_settings_default_then_round_trip_through_the_repository() = runTest {
+        assertEquals(StoreSettings(), repository.storeSettings())
+
+        val saved = StoreSettings(
+            name = "Warung A",
+            phone = "0812",
+            tiktok = "warunga",
+            showPhone = false,
+            showTiktok = true,
+        )
+        repository.saveStoreSettings(saved)
+
+        assertEquals(saved, repository.storeSettings())
+        assertEquals(saved, repository.observeStoreSettings().first())
     }
 }
