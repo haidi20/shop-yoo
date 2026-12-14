@@ -347,3 +347,15 @@ muncul sebagai pilihan.
   mengabaikannya.
 - `isPackageInstalled` dan pemilihan target paket dihapus; `shareSavedOrder`
   memakai `shareOrder` yang sama.
+
+## 17. Logo baru dan pemeriksaan perangkat tidak ditampilkan (2026-12-15)
+
+- Ikon launcher diganti dari siluet monitor CCTV menjadi struk hijau
+  (`#25D366`) di atas latar gelap (`#0B0B0B`), sesuai identitas order/struk.
+  File: `res/drawable/ic_launcher_foreground.xml`,
+  `res/drawable/ic_launcher_background.xml`, dan ikon status bar
+  `res/drawable/ic_stat_monitor.xml`.
+- Nama aplikasi (`app_name`) menjadi "Warung Order".
+- `MainActivity` langsung membuka `OrderRoute` (Home). Pemeriksaan
+  kompatibilitas perangkat (`DeviceCheckRoute` di `AppShell`) tidak ditampilkan
+  dan kodenya dibiarkan ter-comment untuk alur kamera yang bukan bagian MVP ini.

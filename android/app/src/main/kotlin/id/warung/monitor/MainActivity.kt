@@ -110,6 +110,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         setContent {
+            // Device compatibility check is commented out: no login, no gate,
+            // straight to the order Home. AppShell/DeviceCheckRoute stay in the
+            // file for the camera flow that is not part of this MVP screen.
+            // AppShell(...) is intentionally not called here.
             var darkTheme by rememberSaveable { mutableStateOf(true) }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView)
