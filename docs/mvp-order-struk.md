@@ -137,6 +137,11 @@ Manifest yang dibutuhkan: `READ_CONTACTS`, provider `FileProvider` dengan
 - Default gelap: `MonitorTheme` dimulai dengan `darkTheme = true`, bukan
   mengikuti `isSystemInDarkTheme()`. Pilihan pengguna (bila ada) menimpa default.
 
+Status 2026-12-14: `MonitorTheme` di `core:ui` (dipakai `MainActivity`) dan di
+`app` kini default `darkTheme = true`. `resolveDarkTheme(savedChoice, isSystemDark)`
+memutuskan tema akhir: pilihan tersimpan menang, tanpa pilihan berarti gelap, dan
+`ThemeChoice.System` baru mengikuti sistem. Diuji `ThemeChoiceTest` (4 test).
+
 ## 8. Batasan
 
 - Tanpa backend/server untuk MVP order: data order hidup di layar dan struk.

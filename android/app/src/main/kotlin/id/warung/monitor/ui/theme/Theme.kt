@@ -1,7 +1,6 @@
 package id.warung.monitor.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -23,10 +22,10 @@ private val DarkColors = darkColorScheme(
     tertiary = Color(0xFFA5CCDB),
 )
 
-/** Material 3 theme with dynamic colour on Android 12+ and a fixed fallback. */
+/** Material 3 theme with dynamic colour on Android 12+ and a fixed fallback. Defaults to dark. */
 @Composable
 fun MonitorTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
