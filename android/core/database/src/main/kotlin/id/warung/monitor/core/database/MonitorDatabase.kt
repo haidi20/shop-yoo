@@ -23,6 +23,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * dropping old history can never delete an event the server has not ACKed.
  * Version 7 adds the single-row `device_settings` table that remembers what
  * this phone measured, so the next session starts tuned instead of guessing.
+ * Version 8 adds local order storage (`orders` + `order_items`) for the
+ * Create order screen; it is additive and old tables are untouched.
  */
 @Database(
     entities = [
@@ -31,6 +33,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OutboxEntity::class,
         TableLogEntity::class,
         DeviceSettingsEntity::class,
+        OrderEntity::class,
+        OrderItemEntity::class,
     ],
     version = MonitorDatabase.VERSION,
     exportSchema = true,
@@ -47,8 +51,10 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun deviceSettings(): DeviceSettingsDao
 
+    abstract fun orders(): OrderDao
+
     companion object {
-        const val VERSION: Int = 7
+        const val VERSION: Int = 8
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -182,6 +188,61 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds local order storage. Additive and empty: an upgraded install has
+         * no saved orders, so history starts blank instead of inventing rows.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `orders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customer_name` TEXT NOT NULL,
+                        `customer_phone` TEXT NOT NULL,
+                        `date_text` TEXT NOT NULL,
+                        `mode` TEXT NOT NULL,
+                        `payment_method` TEXT NOT NULL,
+                        `instructions` TEXT NOT NULL,
+                        `discount_percent` TEXT NOT NULL,
+                        `shipping_idr` TEXT NOT NULL,
+                        `tax_percent` TEXT NOT NULL,
+                        `custom_charge_amount` TEXT NOT NULL,
+                        `custom_charge_desc` TEXT NOT NULL,
+                        `grand_total` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_orders_updated_at` " +
+                        "ON `orders` (`updated_at`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `order_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `order_id` INTEGER NOT NULL,
+                        `product_id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `subtitle` TEXT,
+                        `price` INTEGER NOT NULL,
+                        `qty` INTEGER NOT NULL,
+                        `badge_label` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        FOREIGN KEY(`order_id`) REFERENCES `orders`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_order_items_order_id` " +
+                        "ON `order_items` (`order_id`)",
+                )
+            }
+        }
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -191,6 +252,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }

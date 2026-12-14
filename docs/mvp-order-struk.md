@@ -183,3 +183,29 @@ Bukti: `:feature:order:testDebugUnitTest` lulus 8 test (`OrderStateTest`),
 digenerate dari build host Rust (`core_ffi.dll`) karena `cargo-ndk` tidak
 terpasang di mesin ini; `:app:lintDebug` belum dijalankan, dan layar belum
 dijalankan di perangkat.
+
+## 11. CRUD database lokal (2026-12-15)
+
+Pesanan disimpan di Room, bukan hanya di memori layar:
+
+- `core:database` versi 7 -> 8 (`MIGRATION_7_8`): tabel `orders` (pelanggan,
+  tanggal, mode, pembayaran, instruksi, diskon/ongkir/pajak sebagai teks apa
+  adanya, `grand_total`, `created_at`, `updated_at`) dan `order_items`
+  (FK `order_id` ON DELETE CASCADE, salinan `product_id`, nama, subtitle,
+  harga, qty, badge, posisi).
+- `OrderDao`: `observeAll`/`all`/`find` (dengan `@Transaction`), `insert`
+  atomik (induk + baris), `replace` (update + tulis ulang baris), `delete`
+  (baris ikut terhapus via cascade), `count`.
+- `feature:order` `data/OrderRepository.kt`: `save(state, id)` memperbarui
+  bila id ada, menyisipkan baris baru bila id sudah hilang; `load(id)`
+  mengembalikan state form; `delete(id)`; `observeAll()` untuk riwayat.
+- `ui/OrderHistoryScreen.kt` + `ui/OrderRoute.kt`: ikon riwayat di top bar,
+  daftar pesanan terbaru, buka untuk edit, hapus dengan dialog konfirmasi;
+  ikon simpan menyimpan form (baru atau update).
+- `MainActivity` memakai `OrderRoute` dengan `OrderRepository` dari Hilt
+  (`AppModule`).
+
+Bukti: `:core:database:testDebugUnitTest` hijau (termasuk `OrderDaoTest`
+5 test), `:feature:order:testDebugUnitTest` hijau (`OrderStateTest` 8 +
+`OrderRepositoryTest` 5), `:app:assembleDebug` hijau. Schema baru
+`core/database/schemas/.../8.json` diekspor.

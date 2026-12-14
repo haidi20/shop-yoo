@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.ContactsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,8 +33,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.data.OrderShareHelper
+import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.OrderItem
@@ -76,21 +81,31 @@ import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.formatNumberOnly
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
+import kotlinx.coroutines.launch
 
 /**
  * Stateful Create order screen: WhatsApp Business style order form with
  * catalog, charge-without-catalog, discounts, payment method and receipt share.
+ *
+ * [initialState] and [initialOrderId] reopen a saved order; [repository]
+ * enables the save action, and [onOpenHistory] shows the history button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrdersScreen(
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
+    initialState: CreateOrderUiState = CreateOrderUiState(),
+    initialOrderId: Long? = null,
+    repository: OrderRepository? = null,
+    onOpenHistory: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     val context = LocalContext.current
-    var uiState by remember { mutableStateOf(CreateOrderUiState()) }
+    val scope = rememberCoroutineScope()
+    var uiState by remember { mutableStateOf(initialState) }
+    var savedOrderId by remember { mutableStateOf(initialOrderId) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickContact(),
@@ -110,13 +125,21 @@ fun OrdersScreen(
             colors = colors,
             darkTheme = darkTheme,
             onToggleTheme = onToggleTheme,
+            charging = uiState.mode == OrderScreenMode.ChargeWithoutCatalog,
             onCancel = {
-                if (uiState.mode == OrderScreenMode.ChargeWithoutCatalog) {
-                    uiState = uiState.copy(
-                        mode = OrderScreenMode.CatalogOrder,
-                        customChargeAmount = "",
-                        customChargeDesc = "",
-                    )
+                uiState = uiState.copy(
+                    mode = OrderScreenMode.CatalogOrder,
+                    customChargeAmount = "",
+                    customChargeDesc = "",
+                )
+            },
+            onOpenHistory = onOpenHistory,
+            onSave = repository?.let {
+                {
+                    scope.launch {
+                        savedOrderId = it.save(uiState, savedOrderId)
+                        Toast.makeText(context, "Pesanan disimpan", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
         )
@@ -279,7 +302,10 @@ private fun TopBar(
     colors: OrderColors,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    charging: Boolean,
     onCancel: () -> Unit,
+    onOpenHistory: (() -> Unit)?,
+    onSave: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -288,12 +314,22 @@ private fun TopBar(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "Batal",
-            color = colors.textPrimary,
-            fontSize = 16.sp,
-            modifier = Modifier.clickable { onCancel() },
-        )
+        if (charging || onOpenHistory == null) {
+            Text(
+                text = "Batal",
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                modifier = Modifier.clickable { onCancel() },
+            )
+        } else {
+            IconButton(onClick = onOpenHistory, modifier = Modifier.testTag("order-history")) {
+                Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = "Riwayat pesanan",
+                    tint = colors.textPrimary,
+                )
+            }
+        }
         Text(
             text = "Buat pesanan",
             color = colors.textPrimary,
@@ -302,6 +338,15 @@ private fun TopBar(
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
+        if (onSave != null) {
+            IconButton(onClick = onSave, modifier = Modifier.testTag("order-save")) {
+                Icon(
+                    imageVector = Icons.Filled.Save,
+                    contentDescription = "Simpan pesanan",
+                    tint = colors.textPrimary,
+                )
+            }
+        }
         IconButton(
             onClick = onToggleTheme,
             modifier = Modifier.testTag("order-theme-toggle"),

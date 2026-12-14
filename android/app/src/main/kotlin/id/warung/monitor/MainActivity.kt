@@ -52,7 +52,8 @@ import id.warung.monitor.feature.onboarding.ui.DeviceCheckRoute
 import id.warung.monitor.feature.settings.ui.DetectionRoute
 import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
-import id.warung.monitor.feature.order.ui.OrdersScreen
+import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.feature.order.ui.OrderRoute
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
 import id.warung.monitor.service.NotificationPermission
@@ -101,6 +102,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var secrets: CameraSecretReader
 
+    @Inject
+    lateinit var orderRepository: OrderRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -112,7 +116,8 @@ class MainActivity : ComponentActivity() {
                     .isAppearanceLightStatusBars = !darkTheme
             }
             MonitorTheme(darkTheme = darkTheme) {
-                OrdersScreen(
+                OrderRoute(
+                    repository = orderRepository,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },
                 )

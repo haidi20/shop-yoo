@@ -1,0 +1,182 @@
+package id.warung.monitor.feature.order.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.domain.formatIdr
+
+/**
+ * Saved orders, newest first. Tapping a row reopens it for editing; the trash
+ * icon asks for confirmation before deleting.
+ */
+@Composable
+fun OrderHistoryScreen(
+    orders: List<OrderWithItems>,
+    darkTheme: Boolean = true,
+    onBack: () -> Unit,
+    onOpen: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = if (darkTheme) DarkOrderColors else LightOrderColors
+    var pendingDelete by remember { mutableStateOf<OrderWithItems?>(null) }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.background)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("history-back")) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = colors.textPrimary,
+                )
+            }
+            Text(
+                text = "Riwayat pesanan",
+                color = colors.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${orders.size} pesanan",
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
+        if (orders.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Belum ada pesanan tersimpan",
+                    color = colors.textSecondary,
+                    fontSize = 15.sp,
+                )
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+                items(orders, key = { it.order.id }) { saved ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(saved.order.id) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("history-row-${saved.order.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = saved.order.customerName.ifBlank { "Tanpa nama" },
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    saved.order.dateText,
+                                    saved.order.paymentMethod.takeIf { it.isNotBlank() },
+                                    "${saved.items.sumOf { it.qty }} item",
+                                ).joinToString(" • "),
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Text(
+                            text = formatIdr(saved.order.grandTotal),
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        IconButton(
+                            onClick = { pendingDelete = saved },
+                            modifier = Modifier.testTag("history-delete-${saved.order.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "Hapus pesanan",
+                                tint = colors.textSecondary,
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = colors.divider, thickness = 1.dp)
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Hapus pesanan?") },
+            text = {
+                Text(
+                    "Pesanan ${target.order.customerName.ifBlank { "tanpa nama" }} " +
+                        "(${formatIdr(target.order.grandTotal)}) dihapus dari perangkat.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDelete(target.order.id)
+                        pendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                    ),
+                ) {
+                    Text("Hapus", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Batal", color = colors.textPrimary)
+                }
+            },
+        )
+    }
+}

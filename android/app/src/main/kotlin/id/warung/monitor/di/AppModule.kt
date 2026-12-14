@@ -9,6 +9,7 @@ import dagger.hilt.components.SingletonComponent
 import id.warung.monitor.core.database.CameraProfileDao
 import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OutboxDao
 import id.warung.monitor.core.database.TableConfigRevisionDao
 import id.warung.monitor.core.database.TableLogDao
@@ -47,6 +48,8 @@ import id.warung.monitor.feature.cameras.data.RoomCameraRepository
 import id.warung.monitor.feature.cameras.session.CameraSession
 import id.warung.monitor.feature.cameras.ui.CameraIdFactory
 import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
+import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.feature.order.data.RoomOrderRepository
 import id.warung.monitor.feature.home.domain.CameraSecretReader
 import id.warung.monitor.feature.home.domain.DetectionPollThrottle
 import id.warung.monitor.feature.home.domain.EngineAnalysisSource
@@ -92,6 +95,13 @@ object AppModule {
     @Provides
     fun provideDeviceSettingsDao(database: MonitorDatabase): DeviceSettingsDao =
         database.deviceSettings()
+
+    @Provides
+    fun provideOrderDao(database: MonitorDatabase): OrderDao = database.orders()
+
+    @Provides
+    @Singleton
+    fun provideOrderRepository(dao: OrderDao): OrderRepository = RoomOrderRepository(dao)
 
     @Provides
     @Singleton

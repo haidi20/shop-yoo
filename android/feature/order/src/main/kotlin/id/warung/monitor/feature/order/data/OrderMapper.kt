@@ -1,0 +1,98 @@
+package id.warung.monitor.feature.order.data
+
+import androidx.compose.ui.graphics.Color
+import id.warung.monitor.core.database.OrderEntity
+import id.warung.monitor.core.database.OrderItemEntity
+import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.CustomerInfo
+import id.warung.monitor.feature.order.domain.OrderItem
+import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.defaultPempekCatalog
+
+/**
+ * Maps the screen state to Room rows and back.
+ *
+ * Colors are not stored: a badge is rebuilt from the product id when the item
+ * still exists in the default catalog, otherwise from a neutral gradient, so
+ * reopening an old order never depends on a deleted custom item.
+ */
+object OrderMapper {
+
+    fun toEntity(state: CreateOrderUiState, id: Long, now: Long, createdAt: Long = now): OrderEntity =
+        OrderEntity(
+            id = id,
+            customerName = state.customer.name,
+            customerPhone = state.customer.phone,
+            dateText = state.customer.dateText,
+            mode = state.mode.name,
+            paymentMethod = state.paymentMethod,
+            instructions = state.customInstructions,
+            discountPercent = state.discountPercent,
+            shippingIdr = state.shippingIdr,
+            taxPercent = state.taxPercent,
+            customChargeAmount = state.customChargeAmount,
+            customChargeDesc = state.customChargeDesc,
+            grandTotal = state.grandTotal,
+            createdAt = createdAt,
+            updatedAt = now,
+        )
+
+    fun toItemEntities(state: CreateOrderUiState): List<OrderItemEntity> =
+        state.selectedItems.mapIndexed { index, item ->
+            OrderItemEntity(
+                orderId = 0,
+                productId = item.product.id,
+                name = item.product.name,
+                subtitle = item.product.subtitle,
+                price = item.product.price,
+                qty = item.qty,
+                badgeLabel = item.product.badgeLabel,
+                position = index,
+            )
+        }
+
+    /** Rebuilds the screen state; the saved order id is returned separately. */
+    fun toState(saved: OrderWithItems): Pair<Long, CreateOrderUiState> {
+        val order = saved.order
+        val catalog = defaultPempekCatalog().associateBy { it.id }
+        val items = saved.items.sortedBy { it.position }.map { line ->
+            OrderItem(
+                product = catalog[line.productId]?.let { base ->
+                    base.copy(name = line.name, subtitle = line.subtitle, price = line.price)
+                } ?: CatalogProduct(
+                    id = line.productId,
+                    name = line.name,
+                    subtitle = line.subtitle,
+                    price = line.price,
+                    badgeColor1 = Color(0xFF4CAF50),
+                    badgeColor2 = Color(0xFF1B5E20),
+                    badgeLabel = line.badgeLabel,
+                ),
+                qty = line.qty,
+            )
+        }
+        val state = CreateOrderUiState(
+            customer = CustomerInfo(
+                name = order.customerName,
+                phone = order.customerPhone,
+                dateText = order.dateText,
+            ),
+            mode = OrderScreenMode.entries.firstOrNull { it.name == order.mode }
+                ?: OrderScreenMode.CatalogOrder,
+            catalog = items.map { it.product } + catalog.values.filter { base ->
+                items.none { it.product.id == base.id }
+            },
+            selectedItems = items,
+            customChargeAmount = order.customChargeAmount,
+            customChargeDesc = order.customChargeDesc,
+            discountPercent = order.discountPercent,
+            shippingIdr = order.shippingIdr,
+            taxPercent = order.taxPercent,
+            paymentMethod = order.paymentMethod,
+            customInstructions = order.instructions,
+        )
+        return order.id to state
+    }
+}
