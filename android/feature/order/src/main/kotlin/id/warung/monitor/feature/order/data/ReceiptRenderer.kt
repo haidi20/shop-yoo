@@ -24,21 +24,35 @@ class ReceiptRenderer(private val context: Context) {
 
     fun render(state: CreateOrderUiState, store: StoreSettings = StoreSettings()): Uri? = try {
         val width = 720
+        val padding = 44f
         val lineHeight = 38f
         val lines = buildOrderText(state, store).replace("*", "").lines()
-        val height = (lines.size * lineHeight + 140f).toInt().coerceAtLeast(480)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.parseColor("#F8F8F6"))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")
             textSize = 25f
             typeface = Typeface.MONOSPACE
         }
+        // Wrap long product names so no text is cut off at the right edge.
+        val wrapped = lines.flatMap { line ->
+            var rest = line
+            val out = mutableListOf<String>()
+            while (rest.isNotEmpty()) {
+                val fit = paint.breakText(rest, true, width - padding * 2, null)
+                    .coerceAtLeast(1)
+                out += rest.take(fit)
+                rest = rest.drop(fit)
+            }
+            if (out.isEmpty()) out += ""
+            out
+        }
+        val height = (wrapped.size * lineHeight + 140f).toInt().coerceAtLeast(480)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.parseColor("#F8F8F6"))
         var y = 70f
-        lines.forEachIndexed { index, line ->
+        wrapped.forEachIndexed { index, line ->
             paint.isFakeBoldText = index == 0 || line.startsWith("Total Harga")
-            canvas.drawText(line, 44f, y, paint)
+            canvas.drawText(line, padding, y, paint)
             y += lineHeight
         }
         val dir = File(context.cacheDir, "invoices").apply { mkdirs() }

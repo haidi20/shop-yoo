@@ -290,3 +290,13 @@ halaman "Riwayat pesanan":
 Bukti: `:feature:order:testDebugUnitTest` hijau (termasuk test
 `shared_saved_order_uses_the_receipt_format_and_the_store_zone`) dan
 `:app:assembleDebug` hijau.
+
+Hasil share selalu **berupa foto** struk PNG:
+
+- `OrderShareHelper` hanya mengirim `Intent.ACTION_SEND` `image/png` dengan
+  `EXTRA_STREAM` + `ClipData` dan `FLAG_GRANT_READ_URI_PERMISSION` (di intent
+  maupun chooser). Tanpa WhatsApp terpasang, chooser sistem tetap dipakai.
+- Bila render gambar gagal, pengguna mendapat pesan "Gagal membuat gambar
+  struk" dan tidak ada fallback teks; tautan `wa.me` dihapus.
+- `ReceiptRenderer` membungkus baris yang terlalu panjang (mis. nama produk)
+  memakai `Paint.breakText`, sehingga teks tidak terpotong di lebar 720 px.
