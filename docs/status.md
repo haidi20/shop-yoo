@@ -1,5 +1,11 @@
 # Status implementasi dan bukti
 
+> **Arah MVP terbaru (2026-12-14):** MVP berpindah ke aplikasi order/struk
+> warung sesuai percakapan Gemini
+> https://share.gemini.google/7d1eMOixxlLv; spesifikasi di
+> [`mvp-order-struk.md`](mvp-order-struk.md). Snapshot CCTV di bawah adalah
+> riwayat kode yang sudah ada, bukan target MVP baru.
+
 Dokumen ini memisahkan rencana dari bukti. Gunakan istilah berikut secara
 konsisten:
 

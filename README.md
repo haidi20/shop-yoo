@@ -1,5 +1,11 @@
 # cctv-stream
 
+> **Arah MVP terbaru (2026-12-14):** aplikasi order/struk warung
+> (Cemilin Pempek Samarinda) berbasis Kotlin + Jetpack Compose, mengikuti
+> https://share.gemini.google/7d1eMOixxlLv. Spesifikasinya di
+> [docs/mvp-order-struk.md](docs/mvp-order-struk.md). Ringkasan CCTV di bawah
+> tetap menggambarkan kode yang sudah ada.
+
 Sistem **table occupancy monitoring** untuk warung/restoran: kamera CCTV EZVIZ (RTSP) diproses
 langsung di perangkat Android (edge), bukan di VPS. HP/tablet di lokasi menjadi *smart edge
 gateway*; VPS hanya menerima metadata status meja.
@@ -41,6 +47,7 @@ gateway*; VPS hanya menerima metadata status meja.
 | [architecture.md](docs/architecture.md) | Komponen, tanggung jawab, alur, dan batasan desain |
 | [roadmap.md](docs/roadmap.md) | Fase kerja, kriteria selesai, dan urutan eksekusi |
 | [mvp-priority.md](docs/mvp-priority.md) | Prioritas MVP P0/P1/P2 Kotlin & Rust dan gate resource (baterai, RAM, ROM, CPU) |
+| [mvp-order-struk.md](docs/mvp-order-struk.md) | MVP terbaru: fitur order/struk warung, state layar, format struk, share WhatsApp, tema gelap default |
 | [acceptance.md](docs/acceptance.md) | Definisi akurasi, skenario A1-A12, dan gate uji lapangan |
 | [data-contracts.md](docs/data-contracts.md) | Skema JSON poligon meja, status, heartbeat, dan ACK sinkronisasi |
 | [monitoring.md](docs/monitoring.md) | Monitoring perangkat, antrean offline, alert, runbook, dan SLO |
@@ -87,5 +94,7 @@ terbuka di `docs/adr/0009-video-pipeline.md`.
 
 ## Referensi Gemini
 
+- MVP order/struk (2026-12-14): https://share.gemini.google/7d1eMOixxlLv
+- Revisi tampilan struk (2026-12-14): https://share.gemini.google/nUd0ntJnPNuV
 - Perencanaan awal: https://share.gemini.google/TSS8ugXd9LBP
 - Perencanaan terbaru (25 November 2026): https://share.gemini.google/7cn3ExIJ4ujr

@@ -4,6 +4,13 @@ Panduan kerja untuk agen di repositori ini. Isinya mengikat: setiap tugas di rep
 wajib mengikuti aturan skill, pustaka, dan gate di bawah, kecuali instruksi langsung
 pengguna menyatakan lain.
 
+> **Arah produk terbaru (2026-12-14):** MVP sekarang mengikuti percakapan Gemini
+> https://share.gemini.google/7d1eMOixxlLv, yaitu aplikasi order/struk warung
+> (Cemilin Pempek Samarinda) berbasis Kotlin + Jetpack Compose, dengan tema gelap
+> bawaan ala WhatsApp Business. Rinciannya di `docs/mvp-order-struk.md`. Dokumen
+> CCTV di bawah tetap berlaku untuk kode yang sudah ada sampai diputuskan
+> dipensiunkan.
+
 ## 1. Konteks repo
 
 `cctv-stream` adalah sistem **table occupancy monitoring** offline-first untuk
@@ -35,6 +42,7 @@ Dokumen yang **wajib dibaca** sesuai topik:
 
 | Topik | Dokumen |
 | --- | --- |
+| MVP terbaru: fitur order/struk warung, state layar, format struk, share WhatsApp | `docs/mvp-order-struk.md` |
 | Alur UI/UX Kotlin, wireframe, urutan fase | `docs/android-app-plan.md` |
 | Mapping meja per kamera, profil banyak CCTV, satu sesi aktif | `docs/table-mapping-plan.md`, `docs/multi-camera-plan.md` |
 | Batas UI vs core, peta file test | `docs/tdd-plan.md` |
@@ -237,6 +245,15 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
       merge bersihkan dengan `git worktree remove --force <path>` lalu hapus branch-nya.
     - Commit tetap lewat `gitpush`: satu task = satu commit di branch worktree, lalu
       merge/push hanya sesuai instruksi pengguna pada giliran itu.
+15. **Bahasa tampilan ke pengguna: Bahasa Indonesia.** Semua teks UI yang dilihat
+    pengguna (label, tombol, pesan error, struk) ditulis dalam Bahasa Indonesia;
+    nama produk katalog boleh tetap apa adanya dari pemilik (mis. "Pempek bulat").
+    Komentar kode dan nama identifier tetap Bahasa Inggris.
+16. **Mode terang dan gelap, default gelap.** Aplikasi mendukung dua skema warna
+    (terang dan gelap) dan memulai dengan mode gelap bila belum ada pilihan
+    tersimpan. Mode terang harus tetap terbaca (kontras teks/latar memadai);
+    palet gelap MVP mengikuti `docs/mvp-order-struk.md` (BgBlack `0xFF0B0B0B`,
+    CardDark `0xFF171717`, WaGreen `0xFF25D366`).
 
 ## 5. Gate verifikasi
 

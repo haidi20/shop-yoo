@@ -1,0 +1,157 @@
+# MVP order/struk warung (arah terbaru)
+
+Status dokumen: **rencana MVP terbaru**, menggantikan arah MVP CCTV
+[`mvp-priority.md`](mvp-priority.md) untuk pekerjaan baru. Dokumen CCTV tetap
+disimpan sebagai riwayat dan acuan kode yang sudah ada.
+
+Sumber: percakapan Gemini https://share.gemini.google/7d1eMOixxlLv (dibuka
+2026-12-14) plus revisi struk di https://share.gemini.google/nUd0ntJnPNuV.
+
+## 1. Ringkasan produk
+
+Aplikasi Kotlin + Jetpack Compose untuk warung **Cemilin Pempek Samarinda**:
+penjual membuat order (dari katalog atau nominal bebas), memilih pelanggan dari
+kontak, lalu mengirim struk/invoice ke WhatsApp Business pelanggan.
+
+- Satu fitur inti, satu file awal: `CreateOrderFeature.kt`
+  (package `com.cemilin.pempek.order` di draf Gemini; di repo ini pakai namespace
+  modul yang sudah ada, `id.warung.monitor`).
+- Tampilan meniru layar **"Create order" WhatsApp Business** versi gelap.
+- Bahasa tampilan ke pengguna: **Bahasa Indonesia**.
+- Mode **gelap sebagai default**, mode terang tersedia (lihat §7).
+- Tanpa login/PIN: akses pertama langsung ke layar order.
+
+## 2. State layar
+
+`CreateOrderUiState` menyimpan semua state di satu objek:
+
+| State | Isi layar |
+| --- | --- |
+| Empty catalog | Katalog kosong dengan tombol putih `Charge without catalog` |
+| Charge without catalog | Input nominal besar `IDR 0` + deskripsi (`What's this charge for?`) |
+| Catalog order | Daftar produk katalog, stepper `- qty +`, subtotal otomatis |
+| Items added | Item terpilih + tombol hijau `Add discount, shipping or tax` + tombol putih `Send order` |
+| Additional charges | Modal diskon (%), ongkir (IDR), pajak (%) |
+| Payment & instructions | Metode pembayaran (QRIS, Transfer Bank, COD, E-Wallet) + instruksi khusus |
+| Send order | Render struk lalu share ke WhatsApp/WhatsApp Business |
+
+Field utama: `customer` (nama, nomor HP, tanggal), `mode`
+(`CATALOG_ORDER`/`CHARGE_WITHOUT_CATALOG`), `catalog`, `selectedItems`,
+`customChargeAmount`, `customChargeDesc`, `discountPercent`, `shippingIdr`,
+`taxPercent`, `paymentMethod`, `customInstructions`, dan flag modal/sheet.
+
+Perhitungan turunan (semua di state, bukan di composable):
+
+- `itemsSubtotal = sum(price * qty)`
+- `activeSubtotal` = nominal bebas saat mode charge, selain itu `itemsSubtotal`
+- `discountValue = activeSubtotal * diskon% / 100`
+- `taxValue = (activeSubtotal - discountValue) * pajak% / 100`
+- `grandTotal = max(0, activeSubtotal - discountValue + ongkir + taxValue)`
+- `canSendOrder` = ada item/nominal > 0
+
+## 3. Katalog bawaan
+
+| Produk | Harga |
+| --- | --- |
+| Pempek bulat | Rp 80.000 |
+| Pempek siomay (pemsoy) | Rp 50.000 |
+| Ekstra cuko 250 ml (bulat, selam, lenjer) | Rp 15.000 |
+| Ekstra cuko 150 ml (pemsoy) | Rp 9.000 |
+| Kentang Mustofa (pesan dulu, 2 varian) | Rp 87.000 |
+| Kapal selam isi telur (±900 gram) | Rp 87.000 |
+| Pempek lenjer (±900 gram) | Rp 85.000 |
+
+Ada juga `Create a custom item` (nama + harga) untuk produk di luar katalog.
+Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
+`250ml`) - tanpa aset foto.
+
+## 4. Pelanggan
+
+- Tombol picker membuka kontak Android (`ActivityResultContracts.PickContact`),
+  lalu nama + nomor HP diisi otomatis lewat query `ContactsContract`.
+- Nomor dinormalisasi ke format `62...` (`0` di awal diganti `62`, awalan `62`
+  dipertahankan).
+- Avatar = inisial nama (lingkaran), karena foto profil WhatsApp kontak lain
+  **tidak bisa** diambil lewat API resmi Android/WhatsApp.
+- Izin `READ_CONTACTS` dideklarasikan di manifest dan diminta saat picker dipakai.
+
+## 5. Format struk (teks)
+
+`buildOrderText(state)` menghasilkan teks berformat WhatsApp:
+
+```
+*CEMILIN PEMPEK SAMARINDA*
+===============================
+Nama        : <nama pelanggan>
+No. HP      : +62...
+Tgl Pesanan : <tanggal pesanan>
+Pembayaran  : <metode>
+-------------------------------
+<nama produk>
+ Qty <n> <harga * n>
+-------------------------------
+Ongkir : IDR ...
+Diskon : - IDR ...
+Pajak  : IDR ...
+*Total Harga : IDR ...*
+===============================
+Catatan: <instruksi khusus>
+TERIMA KASIH SUDAH ORDER
+```
+
+Aturan dari revisi terakhir:
+
+- Hanya nama, nomor HP, tanggal pesanan, daftar produk, ongkir, diskon, total,
+  lalu ucapan terima kasih.
+- Tanggal masuk/keluar dihapus; alamat dihapus.
+- Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
+- Qty ditulis tanpa tanda kurung dan berada di baris di bawah nama produk.
+- Tanpa ruang kosong berlebih di antara bagian.
+- Baris judul pemilik tetap `CEMILIN PEMPEK SAMARINDA`.
+
+## 6. Share ke WhatsApp
+
+1. Render struk menjadi PNG via `Canvas` (lebar 720 px, latar terang
+   `#F8F8F6`, teks `#1A1A1A` monospace, tinggi mengikuti jumlah baris).
+2. Simpan ke `cacheDir/invoices/invoice_<millis>.png`.
+3. Bagikan lewat `FileProvider`
+   (`${applicationId}.fileprovider`, `<cache-path name="invoices" path="invoices/"/>`
+   di `res/xml/file_paths.xml`) dengan `Intent.ACTION_SEND` `image/png` +
+   `EXTRA_TEXT` struk.
+4. Target paket: `com.whatsapp.w4b` (WhatsApp Business) bila terpasang,
+   lalu `com.whatsapp`, lalu fallback link `https://wa.me/<nomor>?text=...`.
+5. Bila nomor pelanggan ada, sertakan extra `jid` = `<nomor>@s.whatsapp.net`.
+
+Manifest yang dibutuhkan: `READ_CONTACTS`, provider `FileProvider` dengan
+`android:exported="false"` dan `grantUriPermissions="true"`, dan
+`androidx.compose.material:material-icons-extended` di Gradle.
+
+## 7. Tema
+
+- Mode gelap (default): BgBlack `0xFF0B0B0B`, CardDark `0xFF171717`,
+  SurfaceElevated `0xFF232323`, InputBoxDark `0xFF262626`, DividerDark
+  `0xFF282828`, TextWhite `0xFFF5F5F5`, TextGray `0xFF8E8E93`, WaGreen
+  `0xFF25D366`, DisabledBtnBg `0xFF222222`, DisabledBtnText `0xFF666666`.
+- Mode terang tersedia dan harus terbaca; nilai pastinya ditentukan saat
+  implementasi, dengan hijau WhatsApp tetap sebagai aksen.
+- Default gelap: `MonitorTheme` dimulai dengan `darkTheme = true`, bukan
+  mengikuti `isSystemInDarkTheme()`. Pilihan pengguna (bila ada) menimpa default.
+
+## 8. Batasan
+
+- Tanpa backend/server untuk MVP order: data order hidup di layar dan struk.
+- Foto profil WhatsApp pelanggan tidak ditampilkan (tidak ada API resmi).
+- Aset gambar/foto produk tidak dibuat oleh agen; thumbnail memakai bentuk dan
+  warna Compose.
+- Tanpa TDD: implementasi langsung di kode utama (lihat `AGENTS.md` §4.1).
+
+## 9. Urutan pengerjaan yang disarankan
+
+1. Model state + katalog + perhitungan total (port dari `CreateOrderUiState`).
+2. Format struk teks (`buildOrderText`) dan render PNG + FileProvider.
+3. Layar Compose: top bar, customer picker, katalog, stepper qty, bottom action bar.
+4. Sheet tambahan: diskon/ongkir/pajak, metode pembayaran, custom item.
+5. Tema gelap/terang dengan default gelap dan uji build `:app:assembleDebug`.
+
+Gate verifikasi Android tetap mengikuti `AGENTS.md` §5 (Gradle lewat skill
+`gradle-run`, `:app:lintDebug`, `:app:assembleDebug`).

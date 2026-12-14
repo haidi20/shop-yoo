@@ -1,5 +1,11 @@
 # Prioritas MVP
 
+> **Superseded 2026-12-14:** MVP terbaru mengikuti percakapan Gemini
+> https://share.gemini.google/7d1eMOixxlLv, yaitu aplikasi order/struk warung
+> (Cemilin Pempek Samarinda). Spesifikasi barunya ada di
+> [`mvp-order-struk.md`](mvp-order-struk.md). Isi dokumen ini tetap disimpan
+> sebagai riwayat untuk pekerjaan CCTV yang sudah ada.
+
 Dokumen ini menetapkan **potongan rencana yang wajib selesai lebih dulu** di Kotlin dan
 Rust, urutannya, dan bukti yang harus ada sebelum MVP disebut selesai. [`roadmap.md`](roadmap.md)
 tetap menjadi urutan fase; dokumen ini memilih apa yang dikerjakan sekarang dan apa yang
