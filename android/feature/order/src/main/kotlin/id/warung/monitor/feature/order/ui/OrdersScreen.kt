@@ -217,9 +217,9 @@ fun OrdersScreen(
                 repository?.let { repo ->
                     scope.launch {
                         savedOrderId = repo.save(uiState, savedOrderId)
-                        OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
+                        OrderShareHelper.shareOrder(context, uiState, storeSettings)
                     }
-                } ?: OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
+                } ?: OrderShareHelper.shareOrder(context, uiState, storeSettings)
             },
         )
     }

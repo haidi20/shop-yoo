@@ -11,14 +11,14 @@ import id.warung.monitor.feature.order.domain.StoreSettings
 /**
  * Shares the receipt as a PNG photo.
  *
- * WhatsApp Business is targeted when installed, then WhatsApp; without either
- * app the system share sheet still sends the same photo to any app. When the
- * image cannot be rendered nothing is shared, so the user never receives a
+ * The system share sheet is always shown so the cashier can pick any app
+ * (WhatsApp, WhatsApp Business, Telegram, email, Drive, ...). When the image
+ * cannot be rendered nothing is shared, so the user never receives a
  * text-only receipt by accident.
  */
 object OrderShareHelper {
 
-    fun shareOrderToWhatsApp(
+    fun shareOrder(
         context: Context,
         state: CreateOrderUiState,
         store: StoreSettings = StoreSettings(),
@@ -32,11 +32,6 @@ object OrderShareHelper {
             ).show()
             return
         }
-        val targetPackage = when {
-            isPackageInstalled(context, "com.whatsapp.w4b") -> "com.whatsapp.w4b"
-            isPackageInstalled(context, "com.whatsapp") -> "com.whatsapp"
-            else -> null
-        }
         try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -48,7 +43,6 @@ object OrderShareHelper {
                     putExtra("jid", "${state.customer.phone}@s.whatsapp.net")
                 }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (targetPackage != null) setPackage(targetPackage)
             }
             val chooser = Intent.createChooser(sendIntent, "Kirim Invoice Order").apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -66,13 +60,6 @@ object OrderShareHelper {
         saved: OrderWithItems,
         store: StoreSettings = StoreSettings(),
     ) {
-        shareOrderToWhatsApp(context, OrderMapper.toReceiptState(saved, store), store)
-    }
-
-    private fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
-        context.packageManager.getPackageInfo(packageName, 0)
-        true
-    } catch (_: Exception) {
-        false
+        shareOrder(context, OrderMapper.toReceiptState(saved, store), store)
     }
 }

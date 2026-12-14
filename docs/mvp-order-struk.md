@@ -109,7 +109,7 @@ Aturan dari revisi terakhir:
 - Tanpa ruang kosong berlebih di antara bagian.
 - Baris judul pemilik tetap `CEMILIN PEMPEK SAMARINDA`.
 
-## 6. Share ke WhatsApp
+## 6. Share struk (chooser semua app)
 
 1. Render struk menjadi PNG via `Canvas` (lebar 720 px, latar terang
    `#F8F8F6`, teks `#1A1A1A` monospace, tinggi mengikuti jumlah baris).
@@ -118,9 +118,11 @@ Aturan dari revisi terakhir:
    (`${applicationId}.fileprovider`, `<cache-path name="invoices" path="invoices/"/>`
    di `res/xml/file_paths.xml`) dengan `Intent.ACTION_SEND` `image/png` +
    `EXTRA_TEXT` struk.
-4. Target paket: `com.whatsapp.w4b` (WhatsApp Business) bila terpasang,
-   lalu `com.whatsapp`, lalu fallback link `https://wa.me/<nomor>?text=...`.
-5. Bila nomor pelanggan ada, sertakan extra `jid` = `<nomor>@s.whatsapp.net`.
+4. Selalu lewat chooser sistem (`Intent.createChooser`) tanpa `setPackage`,
+   jadi semua app penerima gambar muncul: WhatsApp, WhatsApp Business,
+   Telegram, email, Drive, dan lainnya.
+5. Bila nomor pelanggan ada, sertakan extra `jid` = `<nomor>@s.whatsapp.net`;
+   app yang tidak memakai extra ini mengabaikannya.
 
 Manifest yang dibutuhkan: `READ_CONTACTS`, provider `FileProvider` dengan
 `android:exported="false"` dan `grantUriPermissions="true"`, dan
@@ -170,7 +172,7 @@ Modul `feature:order` dibuat dan halaman order sudah menjadi layar utama
   diskon, pajak, ongkir, grand total, stepper qty, normalisasi nomor HP.
 - `domain/OrderShare.kt` - `buildOrderText` dan format `IDR`.
 - `data/ReceiptRenderer.kt` - render struk PNG 720 px ke `cache/invoices`.
-- `data/OrderShareHelper.kt` - share ke WhatsApp Business/WhatsApp atau `wa.me`.
+- `data/OrderShareHelper.kt` - share struk PNG lewat chooser sistem ke app apa pun.
 - `ui/OrdersScreen.kt` - top bar (dengan toggle tema), kontak pelanggan,
   charge tanpa katalog, katalog + stepper, sheet diskon/ongkir/pajak,
   sheet pembayaran + instruksi, item kustom, bottom action bar.
@@ -295,7 +297,8 @@ Hasil share selalu **berupa foto** struk PNG:
 
 - `OrderShareHelper` hanya mengirim `Intent.ACTION_SEND` `image/png` dengan
   `EXTRA_STREAM` + `ClipData` dan `FLAG_GRANT_READ_URI_PERMISSION` (di intent
-  maupun chooser). Tanpa WhatsApp terpasang, chooser sistem tetap dipakai.
+  maupun chooser). Chooser sistem selalu tampil dengan semua app penerima
+  gambar; WhatsApp tidak lagi dipaksa lewat `setPackage`.
 - Bila render gambar gagal, pengguna mendapat pesan "Gagal membuat gambar
   struk" dan tidak ada fallback teks; tautan `wa.me` dihapus.
 - `ReceiptRenderer` membungkus baris yang terlalu panjang (mis. nama produk)
@@ -312,9 +315,9 @@ berdampingan dengan rasio sama lebar:
   ikon simpan di top bar (baru = insert, sudah tersimpan = update baris yang
   sama) lalu menampilkan toast "Pesanan disimpan".
 - **Simpan + Share** (`order-send`): tombol utama hijau `accent`, menyimpan
-  pesanan lebih dulu (bila repository tersedia) kemudian membagikan struk PNG
-  ke WhatsApp/chooser. Satu aksi tidak menampilkan dua toast; umpan baliknya
-  adalah aplikasi share yang terbuka.
+  pesanan lebih dulu (bila repository tersedia) kemudian membuka chooser share
+  struk PNG (semua app penerima). Satu aksi tidak menampilkan dua toast;
+  umpan baliknya adalah chooser share yang terbuka.
 - Keduanya nonaktif saat `canSendOrder` false (belum ada item / nominal charge
   masih 0), memakai warna `disabledContainer`/`disabledContent`.
 
@@ -329,3 +332,18 @@ Alasan pemilihan skill: `find-skills` dipakai untuk mencari skill UI/UX
 eksternal, tetapi kandidat yang ditemukan ber-install rendah sehingga sesuai
 panduan pemakaiannya tidak diadopsi; acuan tampilan memakai aturan repo
 (Material 3, palet `OrderColors`, UDF state).
+
+## 16. Share ke semua app, bukan hanya WhatsApp (2026-12-15)
+
+`OrderShareHelper.shareOrder` selalu membuka chooser sistem
+(`Intent.createChooser`), tanpa `setPackage`. Sebelumnya intent dipaksa ke
+WhatsApp Business/WhatsApp bila terpasang, sehingga aplikasi lain tidak pernah
+muncul sebagai pilihan.
+
+- Payload tetap satu: PNG struk via `EXTRA_STREAM` + `ClipData` dan
+  `FLAG_GRANT_READ_URI_PERMISSION` di intent maupun chooser.
+- App yang dipilih pengguna bebas: WhatsApp, Telegram, email, Drive, dsb.
+- Extra `jid` WhatsApp hanya disertakan bila nomor pelanggan ada; app lain
+  mengabaikannya.
+- `isPackageInstalled` dan pemilihan target paket dihapus; `shareSavedOrder`
+  memakai `shareOrder` yang sama.
