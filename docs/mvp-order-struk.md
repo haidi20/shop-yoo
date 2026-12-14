@@ -300,3 +300,32 @@ Hasil share selalu **berupa foto** struk PNG:
   struk" dan tidak ada fallback teks; tautan `wa.me` dihapus.
 - `ReceiptRenderer` membungkus baris yang terlalu panjang (mis. nama produk)
   memakai `Paint.breakText`, sehingga teks tidak terpotong di lebar 720 px.
+
+## 15. Dua tombol aksi di form order (2026-12-15)
+
+Bottom action bar form order tidak lagi satu tombol "Kirim pesanan". Begitu
+ada item terpilih (atau mode charge tanpa katalog aktif), tampil dua tombol
+berdampingan dengan rasio sama lebar:
+
+- **Simpan** (`order-save-bar`): tombol sekunder berlatar
+  `surfaceElevated`, menyimpan pesanan ke Room lewat jalur yang sama dengan
+  ikon simpan di top bar (baru = insert, sudah tersimpan = update baris yang
+  sama) lalu menampilkan toast "Pesanan disimpan".
+- **Simpan + Share** (`order-send`): tombol utama hijau `accent`, menyimpan
+  pesanan lebih dulu (bila repository tersedia) kemudian membagikan struk PNG
+  ke WhatsApp/chooser. Satu aksi tidak menampilkan dua toast; umpan baliknya
+  adalah aplikasi share yang terbuka.
+- Keduanya nonaktif saat `canSendOrder` false (belum ada item / nominal charge
+  masih 0), memakai warna `disabledContainer`/`disabledContent`.
+
+Katalog masih kosong: yang tampil tetap tombol "Charge tanpa katalog"
+full-width (`order-charge`); dua tombol di atas baru muncul setelah item
+ditambahkan atau mode charge aktif. Bila `repository` null (mis. preview),
+tombol Simpan disembunyikan dan "Simpan + Share" langsung membagikan struk.
+
+Gaya: tinggi 50 dp, `RoundedCornerShape(25.dp)`, jarak antar tombol 10 dp,
+teks 16 sp SemiBold, kontainer bar `colors.background` + `navigationBarsPadding()`.
+Alasan pemilihan skill: `find-skills` dipakai untuk mencari skill UI/UX
+eksternal, tetapi kandidat yang ditemukan ber-install rendah sehingga sesuai
+panduan pemakaiannya tidak diadopsi; acuan tampilan memakai aturan repo
+(Material 3, palet `OrderColors`, UDF state).

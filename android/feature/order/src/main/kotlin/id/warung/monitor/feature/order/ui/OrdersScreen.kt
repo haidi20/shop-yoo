@@ -201,11 +201,25 @@ fun OrdersScreen(
         BottomOrderActionBar(
             colors = colors,
             state = uiState,
+            canSave = repository != null,
             onChargeWithoutCatalog = {
                 uiState = uiState.copy(mode = OrderScreenMode.ChargeWithoutCatalog)
             },
+            onSaveOrder = {
+                repository?.let { repo ->
+                    scope.launch {
+                        savedOrderId = repo.save(uiState, savedOrderId)
+                        Toast.makeText(context, "Pesanan disimpan", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onSendOrder = {
-                OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
+                repository?.let { repo ->
+                    scope.launch {
+                        savedOrderId = repo.save(uiState, savedOrderId)
+                        OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
+                    }
+                } ?: OrderShareHelper.shareOrderToWhatsApp(context, uiState, storeSettings)
             },
         )
     }
@@ -782,7 +796,9 @@ private fun PaymentMethodRow(
 private fun BottomOrderActionBar(
     colors: OrderColors,
     state: CreateOrderUiState,
+    canSave: Boolean,
     onChargeWithoutCatalog: () -> Unit,
+    onSaveOrder: () -> Unit,
     onSendOrder: () -> Unit,
 ) {
     Column(
@@ -826,19 +842,40 @@ private fun BottomOrderActionBar(
                     )
                 }
             }
-            Button(
-                onClick = onSendOrder,
-                enabled = state.canSendOrder,
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("order-send"),
-                shape = RoundedCornerShape(25.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.textPrimary,
-                    contentColor = colors.background,
-                    disabledContainerColor = colors.disabledContainer,
-                    disabledContentColor = colors.disabledContent,
-                ),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(text = "Kirim pesanan", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (canSave) {
+                    Button(
+                        onClick = onSaveOrder,
+                        enabled = state.canSendOrder,
+                        modifier = Modifier.weight(1f).height(50.dp).testTag("order-save-bar"),
+                        shape = RoundedCornerShape(25.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.surfaceElevated,
+                            contentColor = colors.textPrimary,
+                            disabledContainerColor = colors.disabledContainer,
+                            disabledContentColor = colors.disabledContent,
+                        ),
+                    ) {
+                        Text(text = "Simpan", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Button(
+                    onClick = onSendOrder,
+                    enabled = state.canSendOrder,
+                    modifier = Modifier.weight(1f).height(50.dp).testTag("order-send"),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                        disabledContainerColor = colors.disabledContainer,
+                        disabledContentColor = colors.disabledContent,
+                    ),
+                ) {
+                    Text(text = "Simpan + Share", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
