@@ -199,13 +199,15 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
    seluruh gate dan mencatat alasannya.
 9. **Jangan mengubah dokumen keputusan** (ADR, `android-app-plan.md`) tanpa menyebut
    perubahan itu ke pengguna.
-10. **Setiap task selesai di-commit lewat skill `gitpush`.** Satu task = satu commit
-    berformat `[Tipe] deskripsi`, supaya riwayat tidak menumpuk menjadi satu commit
-    raksasa. Jalankan alur skill: `git status --short` -> verifikasi -> stage path milik
-    task itu saja (`git add <path>`, **jangan** `git add -A`, karena working tree sering
-    memuat WIP lain) -> `git push` ke branch aktif. Jangan commit bila gate belum hijau,
-    perubahan belum lengkap, atau pengguna menyatakan "jangan commit" pada giliran itu;
-    laporkan apa yang tertunda beserta alasannya.
+10. **Auto commit dan auto `$gitpush`.** Setiap task yang selesai langsung di-commit
+    dan di-push tanpa menunggu konfirmasi pengguna, lewat alur skill `gitpush` (pull ->
+    analisis perubahan -> commit -> push). Satu task = satu commit berformat
+    `[Tipe] deskripsi` dengan baris `Skill: ...` di body, supaya riwayat tidak menumpuk
+    menjadi satu commit raksasa. Stage path milik task itu saja (`git add <path>`,
+    **jangan** `git add -A`, karena working tree sering memuat WIP lain), lalu push ke
+    branch aktif. Jangan commit hanya bila gate belum hijau, perubahan belum lengkap,
+    atau pengguna menyatakan "jangan commit"/"jangan push" pada giliran itu; laporkan
+    apa yang tertunda beserta alasannya.
 11. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
     pernah menyetel `shell` ke `bash`/WSL. Repo ini tidak punya skrip `.sh`, dan semua
     tool (cargo, cargo-ndk, python, adb, gradlew.bat) berjalan native di Windows. Bila
