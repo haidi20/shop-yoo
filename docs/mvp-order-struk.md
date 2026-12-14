@@ -355,7 +355,7 @@ muncul sebagai pilihan.
   File: `res/drawable/ic_launcher_foreground.xml`,
   `res/drawable/ic_launcher_background.xml`, dan ikon status bar
   `res/drawable/ic_stat_monitor.xml`.
-- Nama aplikasi (`app_name`) menjadi "Warung Order".
+- Nama aplikasi (`app_name`) menjadi "shopyoo" (sebelumnya "Warung Order").
 - `MainActivity` langsung membuka `OrderRoute` (Home). Pemeriksaan
   kompatibilitas perangkat (`DeviceCheckRoute` di `AppShell`) tidak ditampilkan
   dan kodenya dibiarkan ter-comment untuk alur kamera yang bukan bagian MVP ini.
