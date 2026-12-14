@@ -250,3 +250,25 @@ Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
 hijau (termasuk `StoreSettingsDaoTest` 4, `HomeStatsTest` 4, `StoreSettingsTest`
 4, dan round-trip + delete pengaturan di `OrderRepositoryTest`), `:app:assembleDebug`
 hijau, schema `9.json` diekspor. Belum dijalankan di perangkat.
+
+## 13. Zona waktu: simpan UTC, tampilkan per zona (2026-12-15)
+
+- Semua timestamp disimpan sebagai **UTC epoch millis** di Room (`created_at`,
+  `updated_at`). Tidak ada tanggal lokal yang disimpan sebagai angka.
+- Zona tampilan pengguna disimpan di `store_settings.time_zone` sebagai id IANA
+  (bukan offset), default **`Asia/Makassar` (WITA)**. Pilihan: WITA, WIB, WIT,
+  UTC, diatur lewat radio di layar Setting.
+- `domain/TimeZoneSetting.kt`: enum zona + `format(epochMillis)` (`dd MMMM yyyy
+  HH:mm`, locale `id-ID`) dan `fromSaved` yang jatuh ke WITA bila kosong/tak dikenal.
+- `domain/UtcStorage.kt`: `toEpochMillis(...)` mengubah jam dinding yang diketik
+  ke UTC sebelum disimpan; `toLocal(...)` mengembalikannya ke zona untuk tampilan.
+- Home mengelompokkan chart harian memakai zona pilihan (bukan zona HP), dan
+  riwayat menampilkan waktu pesanan per zona. `date_text` di form tetap teks
+  tampilan; sumber urutan dan waktu riwayat adalah `created_at`.
+- `core:database` versi 9 -> 10 (`MIGRATION_9_10`): `ALTER TABLE store_settings
+  ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'Asia/Makassar'`; baris lama otomatis
+  menjadi WITA. Schema `10.json` diekspor.
+
+Bukti: `:core:database:testDebugUnitTest`, `:feature:order:testDebugUnitTest`
+(`TimeZoneSettingTest` 4, `HomeStatsTest` 6 termasuk kasus pesanan dekat tengah
+malam), dan `:app:assembleDebug` hijau.

@@ -40,6 +40,7 @@ class StoreSettingsDaoTest {
         tiktok = "cemilinpempek",
         showPhone = showPhone,
         showTiktok = true,
+        timeZone = "Asia/Makassar",
     )
 
     @Test
@@ -66,6 +67,14 @@ class StoreSettingsDaoTest {
         val saved = dao.settings()
         assertEquals("081234", saved?.phone)
         assertEquals(false, saved?.showPhone)
+    }
+
+    @Test
+    fun time_zone_is_saved_with_the_row() = runTest {
+        dao.save(row().copy(timeZone = "Asia/Jakarta"))
+
+        assertEquals("Asia/Jakarta", dao.settings()?.timeZone)
+        assertEquals("Asia/Jakarta", dao.observe().first()?.timeZone)
     }
 
     @Test

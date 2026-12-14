@@ -6,6 +6,7 @@ import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -83,6 +84,7 @@ private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(
     tiktok = tiktok,
     showPhone = showPhone,
     showTiktok = showTiktok,
+    timeZone = TimeZoneSetting.fromSaved(timeZone),
 )
 
 private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
@@ -91,4 +93,5 @@ private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
     tiktok = tiktok,
     showPhone = showPhone,
     showTiktok = showTiktok,
+    timeZone = timeZone.zoneId,
 )

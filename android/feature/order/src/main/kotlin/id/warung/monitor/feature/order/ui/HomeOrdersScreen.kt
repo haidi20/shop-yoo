@@ -51,7 +51,7 @@ fun HomeOrdersScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    val stats = HomeStats.from(orders)
+    val stats = HomeStats.from(orders, zone = store.timeZone.zone)
 
     LazyColumn(
         modifier = modifier

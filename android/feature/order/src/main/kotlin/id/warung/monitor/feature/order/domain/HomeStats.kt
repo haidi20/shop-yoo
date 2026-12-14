@@ -27,12 +27,16 @@ data class HomeStats(
     companion object {
         const val CHART_DAYS: Int = 7
 
-        fun from(orders: List<OrderWithItems>, now: Long = System.currentTimeMillis()): HomeStats {
+        fun from(
+            orders: List<OrderWithItems>,
+            now: Long = System.currentTimeMillis(),
+            zone: ZoneId = TimeZoneSetting.DEFAULT.zone,
+        ): HomeStats {
             val phones = orders.mapNotNull { saved ->
                 saved.order.customerPhone.trim().ifBlank { null }?.lowercase()
             }.distinct()
             val anonymous = orders.count { it.order.customerPhone.isBlank() }
-            val daily = dailySales(orders, now)
+            val daily = dailySales(orders, now, zone)
             return HomeStats(
                 orderCount = orders.size,
                 customerCount = phones.size + anonymous,
@@ -42,8 +46,11 @@ data class HomeStats(
         }
 
         /** Orders per day for the last [CHART_DAYS] days, oldest first. */
-        private fun dailySales(orders: List<OrderWithItems>, now: Long): List<DailySales> {
-            val zone = ZoneId.systemDefault()
+        private fun dailySales(
+            orders: List<OrderWithItems>,
+            now: Long,
+            zone: ZoneId,
+        ): List<DailySales> {
             val formatter = DateTimeFormatter.ofPattern("dd/MM")
             val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             return (CHART_DAYS - 1 downTo 0).map { offset ->

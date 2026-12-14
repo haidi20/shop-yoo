@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.formatIdr
+import id.warung.monitor.feature.order.domain.TimeZoneSetting
 
 /**
  * Saved orders, newest first. Tapping a row reopens it for editing; the trash
@@ -49,6 +50,7 @@ import id.warung.monitor.feature.order.domain.formatIdr
 fun OrderHistoryScreen(
     orders: List<OrderWithItems>,
     darkTheme: Boolean = true,
+    timeZone: TimeZoneSetting = TimeZoneSetting.DEFAULT,
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
     onDelete: (Long) -> Unit,
@@ -114,7 +116,7 @@ fun OrderHistoryScreen(
                             )
                             Text(
                                 text = listOfNotNull(
-                                    saved.order.dateText,
+                    timeZone.format(saved.order.createdAt),
                                     saved.order.paymentMethod.takeIf { it.isNotBlank() },
                                     "${saved.items.sumOf { it.qty }} item",
                                 ).joinToString(" • "),

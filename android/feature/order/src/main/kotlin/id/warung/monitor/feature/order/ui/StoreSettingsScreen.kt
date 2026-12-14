@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -42,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TimeZoneSetting
 
 /**
  * Store identity used on the receipt header.
@@ -68,6 +72,7 @@ fun StoreSettingsScreen(
     var showTiktok by rememberSaveable(settings.showTiktok) {
         mutableStateOf(settings.showTiktok)
     }
+    var timeZone by rememberSaveable { mutableStateOf(settings.timeZone) }
 
     Column(
         modifier = modifier
@@ -156,6 +161,51 @@ fun StoreSettingsScreen(
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.card)
                 .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Zona waktu tampilan",
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+            )
+            Text(
+                text = "Data tersimpan dalam UTC; tanggal dan jam ditampilkan " +
+                    "menurut zona ini.",
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+            )
+            TimeZoneSetting.entries.forEach { option ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { timeZone = option }
+                        .testTag("settings-timezone-${option.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = timeZone == option,
+                        onClick = { timeZone = option },
+                        colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
+                    )
+                    Text(
+                        text = option.label,
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+            Text(
+                text = "Contoh: ${timeZone.format(System.currentTimeMillis())}",
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.card)
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -193,6 +243,7 @@ fun StoreSettingsScreen(
                         tiktok = tiktok,
                         showPhone = showPhone,
                         showTiktok = showTiktok,
+                        timeZone = timeZone,
                     ),
                 )
             },

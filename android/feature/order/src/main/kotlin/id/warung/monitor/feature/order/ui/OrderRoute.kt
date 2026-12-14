@@ -91,6 +91,7 @@ fun OrderRoute(
                 OrderDestination.History -> OrderHistoryScreen(
                     orders = orders,
                     darkTheme = darkTheme,
+                    timeZone = store.timeZone,
                     onBack = { destination = OrderDestination.Form.name },
                     onOpen = { id -> openSavedOrder(id) },
                     onDelete = { id -> scope.launch { repository?.delete(id) } },
