@@ -105,6 +105,12 @@ fun OrderRoute(
                             destination = OrderDestination.Home.name
                         }
                     },
+                    onDelete = {
+                        scope.launch {
+                            repository?.deleteStoreSettings()
+                            destination = OrderDestination.Home.name
+                        }
+                    },
                 )
             }
         }

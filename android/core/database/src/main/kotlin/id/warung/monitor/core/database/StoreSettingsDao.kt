@@ -6,7 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** Reads and writes the single [StoreSettingsEntity] row. */
+/** Full CRUD for the single [StoreSettingsEntity] row. */
 @Dao
 interface StoreSettingsDao {
 
@@ -18,4 +18,8 @@ interface StoreSettingsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(row: StoreSettingsEntity)
+
+    /** Deletes the row; the app then falls back to its default store identity. */
+    @Query("DELETE FROM store_settings")
+    suspend fun clear(): Int
 }

@@ -18,6 +18,7 @@ interface OrderRepository {
     fun observeStoreSettings(): Flow<StoreSettings>
     suspend fun storeSettings(): StoreSettings
     suspend fun saveStoreSettings(settings: StoreSettings)
+    suspend fun deleteStoreSettings(): Boolean
 }
 
 /**
@@ -71,6 +72,9 @@ class RoomOrderRepository(
     override suspend fun saveStoreSettings(settings: StoreSettings) {
         storeDao?.save(settings.toEntity())
     }
+
+    override suspend fun deleteStoreSettings(): Boolean =
+        (storeDao?.clear() ?: 0) > 0
 }
 
 private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +47,8 @@ import id.warung.monitor.feature.order.domain.StoreSettings
  * Store identity used on the receipt header.
  *
  * The two switches only hide a row on the receipt; the typed value stays so it
- * can be shown again. [onSave] persists the whole row at once.
+ * can be shown again. [onSave] persists the whole row at once and [onDelete]
+ * removes it so the app falls back to the default store identity.
  */
 @Composable
 fun StoreSettingsScreen(
@@ -53,9 +56,11 @@ fun StoreSettingsScreen(
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     onSave: (StoreSettings) -> Unit,
+    onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable(settings.name) { mutableStateOf(settings.name) }
     var phone by rememberSaveable(settings.phone) { mutableStateOf(settings.phone) }
     var tiktok by rememberSaveable(settings.tiktok) { mutableStateOf(settings.tiktok) }
@@ -211,7 +216,51 @@ fun StoreSettingsScreen(
             text = "Pengaturan disimpan di perangkat ini dan dipakai sebagai header struk.",
             color = colors.textSecondary,
             fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 24.dp),
+        )
+        TextButton(
+            onClick = { confirmingDelete = true },
+            modifier = Modifier.testTag("settings-delete"),
+        ) {
+            Text(
+                text = "Hapus pengaturan toko",
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(bottom = 24.dp),
+            )
+        }
+    }
+
+    if (confirmingDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Hapus pengaturan toko?") },
+            text = {
+                Text(
+                    "Nama toko, no HP, TikTok, dan pilihan tampil dikembalikan ke default.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingDelete = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                    ),
+                ) {
+                    Text("Hapus", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = false }) {
+                    Text("Batal", color = colors.textPrimary)
+                }
+            },
         )
     }
 }

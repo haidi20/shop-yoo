@@ -239,11 +239,14 @@ Detail implementasi:
   struk; flag hanya menyembunyikan baris, nilai tetap tersimpan.
 - `core:database` versi 8 -> 9 (`MIGRATION_8_9`): tabel satu baris
   `store_settings` (`id` PK, `name`, `phone`, `tiktok`, `show_phone`,
-  `show_tiktok`) + `StoreSettingsDao` (`settings`, `observe`, `save`).
+  `show_tiktok`) + `StoreSettingsDao` dengan CRUD penuh: `settings`/`observe`
+  (read), `save` (insert atau replace), dan `clear` (delete; aplikasi kembali
+  ke identitas toko default). Layar Setting punya tombol "Hapus pengaturan
+  toko" dengan dialog konfirmasi.
   `RoomOrderRepository` kini membaca/menyimpan pengaturan ini, dan
   `OrderShareHelper`/`ReceiptRenderer` menerimanya saat membuat struk.
 
 Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
-hijau (termasuk `StoreSettingsDaoTest` 3, `HomeStatsTest` 4, `StoreSettingsTest`
-4, dan round-trip pengaturan di `OrderRepositoryTest`), `:app:assembleDebug`
+hijau (termasuk `StoreSettingsDaoTest` 4, `HomeStatsTest` 4, `StoreSettingsTest`
+4, dan round-trip + delete pengaturan di `OrderRepositoryTest`), `:app:assembleDebug`
 hijau, schema `9.json` diekspor. Belum dijalankan di perangkat.

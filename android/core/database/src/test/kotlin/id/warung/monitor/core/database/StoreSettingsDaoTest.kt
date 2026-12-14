@@ -67,4 +67,15 @@ class StoreSettingsDaoTest {
         assertEquals("081234", saved?.phone)
         assertEquals(false, saved?.showPhone)
     }
+
+    @Test
+    fun clear_deletes_the_row_and_the_flow_reports_it() = runTest {
+        dao.save(row())
+
+        assertEquals(1, dao.clear())
+
+        assertNull(dao.settings())
+        assertNull(dao.observe().first())
+        assertEquals(0, dao.clear())
+    }
 }

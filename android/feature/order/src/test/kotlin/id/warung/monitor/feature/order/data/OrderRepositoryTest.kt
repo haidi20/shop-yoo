@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -131,5 +132,16 @@ class OrderRepositoryTest {
 
         assertEquals(saved, repository.storeSettings())
         assertEquals(saved, repository.observeStoreSettings().first())
+    }
+
+    @Test
+    fun deleting_store_settings_falls_back_to_the_default() = runTest {
+        repository.saveStoreSettings(StoreSettings(name = "Warung A", phone = "0812"))
+
+        assertTrue(repository.deleteStoreSettings())
+
+        assertEquals(StoreSettings(), repository.storeSettings())
+        assertEquals(StoreSettings(), repository.observeStoreSettings().first())
+        assertFalse(repository.deleteStoreSettings())
     }
 }
