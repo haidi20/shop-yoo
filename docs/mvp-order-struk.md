@@ -359,3 +359,15 @@ muncul sebagai pilihan.
 - `MainActivity` langsung membuka `OrderRoute` (Home). Pemeriksaan
   kompatibilitas perangkat (`DeviceCheckRoute` di `AppShell`) tidak ditampilkan
   dan kodenya dibiarkan ter-comment untuk alur kamera yang bukan bagian MVP ini.
+
+## 18. Pelanggan: input manual default, pilih kontak opsional (2026-12-15)
+
+Bagian pelanggan di form order tidak lagi berupa baris yang hanya membuka
+pemilih kontak:
+
+- Default: dua field teks manual, "Nama pelanggan" dan "No. HP (opsional)",
+  langsung bisa diketik (`order-customer-name`, `order-customer-phone`).
+- Pilih pelanggan bersifat opsional lewat baris "Pilih dari kontak" di bawah
+  field; kontak yang dipilih mengisi nama + no HP, lalu tetap bisa diedit.
+- Pelanggan kosong tetap valid; struk menampilkan bagian nama/HP hanya bila
+  terisi (perilaku format struk tidak berubah).

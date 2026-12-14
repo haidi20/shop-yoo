@@ -157,7 +157,14 @@ fun OrdersScreen(
                 SendToSection(
                     colors = colors,
                     customerName = uiState.customer.name,
+                    customerPhone = uiState.customer.phone,
                     dateText = uiState.customer.dateText,
+                    onNameChange = { name ->
+                        uiState = uiState.copy(customer = uiState.customer.copy(name = name))
+                    },
+                    onPhoneChange = { phone ->
+                        uiState = uiState.copy(customer = uiState.customer.copy(phone = phone))
+                    },
                     onPickContact = { contactPickerLauncher.launch(null) },
                 )
             }
@@ -401,53 +408,96 @@ private fun TopBar(
 private fun SendToSection(
     colors: OrderColors,
     customerName: String,
+    customerPhone: String,
     dateText: String,
+    onNameChange: (String) -> Unit,
+    onPhoneChange: (String) -> Unit,
     onPickContact: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Kirim ke",
+            text = "Pelanggan",
             color = colors.textSecondary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
         )
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.card)
-                .clickable { onPickContact() }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFF9E9E9E), Color(0xFF1F1F1F)),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFF9E9E9E), Color(0xFF1F1F1F)),
+                            ),
                         ),
-                    ),
-                contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = customerName.trim().take(2).uppercase().ifBlank { "?" },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pelanggan (opsional)",
+                        color = colors.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(text = dateText, color = colors.textSecondary, fontSize = 13.sp)
+                }
+            }
+            ChargeInputField(
+                colors = colors,
+                label = "Nama pelanggan",
+                value = customerName,
+                placeholder = "Ketik nama, atau pilih dari kontak",
+                onValueChange = onNameChange,
+                modifier = Modifier.testTag("order-customer-name"),
+            )
+            ChargeInputField(
+                colors = colors,
+                label = "No. HP (opsional)",
+                value = customerPhone,
+                placeholder = "08xx",
+                onValueChange = onPhoneChange,
+                keyboardType = KeyboardType.Phone,
+                modifier = Modifier.testTag("order-customer-phone"),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surfaceElevated)
+                    .clickable { onPickContact() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = customerName.trim().take(2).uppercase().ifBlank { "?" },
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = customerName.ifBlank { "Pilih pelanggan" },
+                    text = "Pilih dari kontak",
                     color = colors.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(text = dateText, color = colors.textSecondary, fontSize = 13.sp)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Pilih pelanggan dari kontak",
+                    tint = colors.textSecondary,
+                )
             }
         }
     }
