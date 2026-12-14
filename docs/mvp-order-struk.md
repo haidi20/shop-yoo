@@ -272,3 +272,21 @@ hijau, schema `9.json` diekspor. Belum dijalankan di perangkat.
 Bukti: `:core:database:testDebugUnitTest`, `:feature:order:testDebugUnitTest`
 (`TimeZoneSettingTest` 4, `HomeStatsTest` 6 termasuk kasus pesanan dekat tengah
 malam), dan `:app:assembleDebug` hijau.
+
+## 14. Share struk dari riwayat (2026-12-15)
+
+Setiap baris transaksi punya tombol share, di daftar riwayat Home maupun di
+halaman "Riwayat pesanan":
+
+- `OrderShareHelper.shareSavedOrder(context, saved, store)` membangun ulang
+  state form dari baris Room (`OrderMapper.toReceiptState`) lalu memakai jalur
+  share yang sama dengan form: teks WhatsApp + PNG struk.
+- Format struk tetap mengikuti revisi Gemini (Â§5): judul toko, TikTok/no HP
+  sesuai switch, nama pelanggan, no HP, tanggal, pembayaran, produk + qty,
+  ongkir/diskon/pajak, total, catatan, lalu ucapan terima kasih.
+- Tanggal struk yang dibagikan dari riwayat ditampilkan menurut zona waktu
+  pengaturan toko (`created_at` UTC -> zona pilihan), bukan teks tanggal lama.
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (termasuk test
+`shared_saved_order_uses_the_receipt_format_and_the_store_zone`) dan
+`:app:assembleDebug` hijau.

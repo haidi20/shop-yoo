@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,12 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
+import id.warung.monitor.feature.order.data.OrderShareHelper
+import id.warung.monitor.feature.order.domain.StoreSettings
 
 /**
  * Saved orders, newest first. Tapping a row reopens it for editing; the trash
@@ -51,12 +55,14 @@ fun OrderHistoryScreen(
     orders: List<OrderWithItems>,
     darkTheme: Boolean = true,
     timeZone: TimeZoneSetting = TimeZoneSetting.DEFAULT,
+    store: StoreSettings = StoreSettings(),
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
+    val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<OrderWithItems?>(null) }
 
     Column(modifier = modifier.fillMaxSize().background(colors.background)) {
@@ -130,6 +136,18 @@ fun OrderHistoryScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
+                        IconButton(
+                            onClick = {
+                                OrderShareHelper.shareSavedOrder(context, saved, store)
+                            },
+                            modifier = Modifier.testTag("history-share-${saved.order.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Bagikan struk",
+                                tint = colors.textSecondary,
+                            )
+                        }
                         IconButton(
                             onClick = { pendingDelete = saved },
                             modifier = Modifier.testTag("history-delete-${saved.order.id}"),

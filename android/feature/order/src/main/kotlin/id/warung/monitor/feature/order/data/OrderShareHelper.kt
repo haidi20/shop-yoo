@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.buildOrderText
@@ -49,6 +50,15 @@ object OrderShareHelper {
             Toast.makeText(context, "Gagal membuka WhatsApp: ${e.message}", Toast.LENGTH_SHORT)
                 .show()
         }
+    }
+
+    /** Shares one saved order again, using the same receipt format as the form. */
+    fun shareSavedOrder(
+        context: Context,
+        saved: OrderWithItems,
+        store: StoreSettings = StoreSettings(),
+    ) {
+        shareOrderToWhatsApp(context, OrderMapper.toReceiptState(saved, store), store)
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean = try {

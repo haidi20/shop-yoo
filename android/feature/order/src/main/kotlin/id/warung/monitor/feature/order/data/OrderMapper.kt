@@ -9,6 +9,7 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 
 /**
@@ -94,5 +95,20 @@ object OrderMapper {
             customInstructions = order.instructions,
         )
         return order.id to state
+    }
+
+    /**
+     * State used when a saved order is shared again.
+     *
+     * The stored instant is UTC; the receipt date is shown in the store's zone
+     * instead of the text captured when the order was typed.
+     */
+    fun toReceiptState(saved: OrderWithItems, store: StoreSettings): CreateOrderUiState {
+        val state = toState(saved).second
+        return state.copy(
+            customer = state.customer.copy(
+                dateText = store.timeZone.format(saved.order.createdAt),
+            ),
+        )
     }
 }

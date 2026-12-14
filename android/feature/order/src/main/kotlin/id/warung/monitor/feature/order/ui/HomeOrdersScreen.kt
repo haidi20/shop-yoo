@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.DailySales
 import id.warung.monitor.feature.order.domain.HomeStats
 import id.warung.monitor.feature.order.domain.StoreSettings
@@ -40,7 +46,8 @@ import id.warung.monitor.feature.order.domain.formatIdr
 /**
  * Home tab: totals, the daily order chart, and the saved-order list below it.
  *
- * Tapping a row reopens the order form with that saved order.
+ * Tapping a row reopens the order form with that saved order; the share icon
+ * sends the receipt again without leaving Home.
  */
 @Composable
 fun HomeOrdersScreen(
@@ -52,6 +59,7 @@ fun HomeOrdersScreen(
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     val stats = HomeStats.from(orders, zone = store.timeZone.zone)
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = modifier
@@ -154,7 +162,12 @@ fun HomeOrdersScreen(
             }
         } else {
             items(orders, key = { it.order.id }) { saved ->
-                HistoryRow(colors = colors, saved = saved, onClick = { onOpenOrder(saved.order.id) })
+                HistoryRow(
+                    colors = colors,
+                    saved = saved,
+                    onClick = { onOpenOrder(saved.order.id) },
+                    onShare = { OrderShareHelper.shareSavedOrder(context, saved, store) },
+                )
                 HorizontalDivider(color = colors.divider, thickness = 1.dp)
             }
         }
@@ -240,6 +253,7 @@ private fun HistoryRow(
     colors: OrderColors,
     saved: OrderWithItems,
     onClick: () -> Unit,
+    onShare: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -277,5 +291,15 @@ private fun HistoryRow(
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
         )
+        IconButton(
+            onClick = onShare,
+            modifier = Modifier.testTag("home-share-${saved.order.id}"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Share,
+                contentDescription = "Bagikan struk",
+                tint = colors.textSecondary,
+            )
+        }
     }
 }

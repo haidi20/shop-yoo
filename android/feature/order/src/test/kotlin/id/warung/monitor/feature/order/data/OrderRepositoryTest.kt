@@ -8,6 +8,8 @@ import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TimeZoneSetting
+import id.warung.monitor.feature.order.domain.buildOrderText
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -143,5 +145,30 @@ class OrderRepositoryTest {
         assertEquals(StoreSettings(), repository.storeSettings())
         assertEquals(StoreSettings(), repository.observeStoreSettings().first())
         assertFalse(repository.deleteStoreSettings())
+    }
+
+    @Test
+    fun shared_saved_order_uses_the_receipt_format_and_the_store_zone() = runTest {
+        val id = repository.save(state())
+        val saved = database.orders().find(id)!!
+        val store = StoreSettings(
+            name = "Warung A",
+            phone = "0812",
+            tiktok = "warunga",
+            showTiktok = false,
+            timeZone = TimeZoneSetting.Wita,
+        )
+
+        val receiptState = OrderMapper.toReceiptState(saved, store)
+        val text = buildOrderText(receiptState, store)
+
+        assertTrue(text.startsWith("*WARUNG A*"))
+        assertTrue(text.contains("No HP Toko : 0812"))
+        assertFalse(text.contains("TikTok :"))
+        assertTrue(text.contains("Tgl Pesanan : ${store.timeZone.format(1_000L)}"))
+        assertTrue(text.contains("Pempek bulat"))
+        assertTrue(text.contains("Qty 2 IDR 160.000"))
+        assertTrue(text.contains("*Total Harga : IDR 170.000*"))
+        assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
     }
 }
