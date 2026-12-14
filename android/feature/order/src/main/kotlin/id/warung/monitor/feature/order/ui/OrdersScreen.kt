@@ -1,6 +1,8 @@
 package id.warung.monitor.feature.order.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import android.widget.Toast
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
@@ -115,12 +118,44 @@ fun OrdersScreen(
         contract = ActivityResultContracts.PickContact(),
     ) { contactUri: Uri? ->
         contactUri?.let { uri ->
+            // The picker can return a URI that still needs READ_CONTACTS to
+            // query the phone number, so a denial is reported, never thrown.
             val picked = readContactFromUri(context, uri)
             if (picked != null) {
                 uiState = uiState.copy(
                     customer = uiState.customer.copy(name = picked.first, phone = picked.second),
                 )
+            } else {
+                Toast.makeText(
+                    context,
+                    "Kontak tidak bisa dibaca. Isi nama dan no HP manual.",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
+        }
+    }
+    val contactPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            contactPickerLauncher.launch(null)
+        } else {
+            Toast.makeText(
+                context,
+                "Izin kontak ditolak. Isi nama dan no HP manual.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val openContactPicker = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            contactPickerLauncher.launch(null)
+        } else {
+            contactPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
     }
 
@@ -165,7 +200,7 @@ fun OrdersScreen(
                     onPhoneChange = { phone ->
                         uiState = uiState.copy(customer = uiState.customer.copy(phone = phone))
                     },
-                    onPickContact = { contactPickerLauncher.launch(null) },
+                    onPickContact = openContactPicker,
                 )
             }
             if (uiState.mode == OrderScreenMode.ChargeWithoutCatalog) {
@@ -1406,8 +1441,21 @@ private fun ProductThumbnailBox(product: CatalogProduct, size: Dp) {
     }
 }
 
-/** Reads name and phone from a picked contact URI. */
-private fun readContactFromUri(context: Context, contactUri: Uri): Pair<String, String>? {
+/**
+ * Reads name and phone from a picked contact URI.
+ *
+ * Returns null on any failure (missing READ_CONTACTS, provider error) so the
+ * activity-result callback never crashes the form.
+ */
+private fun readContactFromUri(context: Context, contactUri: Uri): Pair<String, String>? = try {
+    queryContactFromUri(context, contactUri)
+} catch (_: SecurityException) {
+    null
+} catch (_: Exception) {
+    null
+}
+
+private fun queryContactFromUri(context: Context, contactUri: Uri): Pair<String, String>? {
     val cursor = context.contentResolver.query(contactUri, null, null, null, null) ?: return null
     cursor.use { c ->
         if (c.moveToFirst()) {

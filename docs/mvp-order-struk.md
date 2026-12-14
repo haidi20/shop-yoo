@@ -371,3 +371,9 @@ pemilih kontak:
   field; kontak yang dipilih mengisi nama + no HP, lalu tetap bisa diedit.
 - Pelanggan kosong tetap valid; struk menampilkan bagian nama/HP hanya bila
   terisi (perilaku format struk tidak berubah).
+- Izin `READ_CONTACTS` diminta saat runtime tepat sebelum membuka pemilih
+  kontak (manifest sudah mendeklarasikannya). Bila ditolak, muncul toast
+  "Izin kontak ditolak. Isi nama dan no HP manual." dan form tetap dipakai.
+- `readContactFromUri` menangkap `SecurityException`/error provider dan
+  mengembalikan null, jadi hasil picker yang tidak bisa dibaca menampilkan
+  toast, bukan crash (dulu `SecurityException` menutup aplikasi).
