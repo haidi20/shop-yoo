@@ -1,4 +1,4 @@
-﻿# TODO Kotlin/Android (lanjutan) — terurut P0 → P2
+# TODO Kotlin/Android (lanjutan) — terurut P0 → P2
 
 Dokumen ini adalah **checklist eksekusi sisi Kotlin/CMake/Gradle/UI** yang masih terbuka, diambil dari `docs/detection-quality-todo.md`, `docs/add-feature-checklist.md`, dan catatan lintas `docs/status.md`. Fokus: **tidak** mengulang pekerjaan Rust yang sudah ditandai selesai di dokumen sumber, kecuali saat diperlukan sebagai konteks wiring.
 
@@ -129,7 +129,7 @@ Dari `docs/add-feature-checklist.md`, contoh item **jelas Kotlin/Android** yang 
 **Mode dev (bagian 6):**
 - [ ] Label “devel” di kanan atas saat dev; list 1 CCTV + video test di dev; frame prod dari RTSP saat tersedia (`app` BuildConfig, engine/preview, seed feature:cameras).
 
-> Catatan: item “Login tanpa PIN” di `add-feature.md` perlu **dicocokkan** dengan keadaan saat ini (`feature:auth`/flow) sebelum ditambah checklist duplikat.
+> Catatan (2026-12-14): login/PIN tidak dipakai; `add-feature.md` sudah diputuskan "tanpa login dan tanpa PIN", akses pertama langsung ke Home.
 
 ---
 

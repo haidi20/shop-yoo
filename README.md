@@ -45,14 +45,14 @@ gateway*; VPS hanya menerima metadata status meja.
 | [data-contracts.md](docs/data-contracts.md) | Skema JSON poligon meja, status, heartbeat, dan ACK sinkronisasi |
 | [monitoring.md](docs/monitoring.md) | Monitoring perangkat, antrean offline, alert, runbook, dan SLO |
 | [server-api.md](docs/server-api.md) | Kontrak endpoint server metadata dan aturan sinkronisasi |
-| [tdd-plan.md](docs/tdd-plan.md) | Pembagian UI vs core, peta file test, urutan TDD per fase |
+| [tdd-plan.md](docs/tdd-plan.md) | Pembagian UI vs core dan peta file test (pengerjaan langsung ke kode utama, tanpa TDD) |
 | [rust-scaffold.md](docs/rust-scaffold.md) | File produksi Rust, baseline versi crate, koreksi API usang |
 | [testdata.md](docs/testdata.md) | Sumber video uji, lisensi, skenario, dan cara memakainya |
 | [network-topology.md](docs/network-topology.md) | Perbandingan CCTV→VPS vs CCTV→Android, kasus beda jaringan, dan konsekuensinya |
 | [camera-setup.md](docs/camera-setup.md) | Checklist kamera EZVIZ, path RTSP, auth, QR, dan pemulihan jaringan |
 | [device-compatibility.md](docs/device-compatibility.md) | Diagnostik perangkat, profil full/balanced/lite/blocked, dan onboarding |
 | [android-sync.md](docs/android-sync.md) | Pustaka Android, skema Room, outbox, retensi, dan pruning |
-| [android-app-plan.md](docs/android-app-plan.md) | Rencana aplikasi Kotlin: login → Scan CCTV → live + total meja kosong/terisi, portrait & landscape |
+| [android-app-plan.md](docs/android-app-plan.md) | Rencana aplikasi Kotlin: Home langsung tanpa login/PIN → Scan CCTV → live + total meja kosong/terisi, portrait & landscape |
 | [table-mapping-plan.md](docs/table-mapping-plan.md) | Rencana dan implementasi editor mapping meja per kamera (poligon, Room revisi, JSON v2) |
 | [multi-camera-plan.md](docs/multi-camera-plan.md) | Profil banyak CCTV, satu stream aktif, peta terpisah per kamera, migrasi Room v2 |
 | [performance.md](docs/performance.md) | Target FPS, anggaran waktu per frame, desain adaptif, dan protokol uji resource berbasis video |
@@ -79,7 +79,7 @@ ONNX Runtime), dan `core-ffi` (UniFFI). Android sudah punya Gradle root, modul `
 `core:model`, `core:database`, dan `feature:tables`, ditambah manifest, `MainActivity`,
 tema, layar mapping poligon, dan Room v1 untuk revisi konfigurasi meja. `core:model`
 lulus 29 test JVM dan `feature:tables` lulus 47 test (37 JVM + 10 Compose). Namun
-status "ada" bukan berarti aplikasi siap: login, Home, Scan, foreground service,
+status "ada" bukan berarti aplikasi siap: Home, Scan, foreground service,
 outbox, preview RTSP, dan alur end-to-end belum ada. `:app:assembleDebug` menghasilkan
 APK dan `:app:lintDebug` 0 error pada 2026-11-26; APK belum dijalankan di perangkat.
 Server masih kosong; kamera, akurasi, serta acceptance lapangan belum diverifikasi. Keputusan pipeline preview/decode masih

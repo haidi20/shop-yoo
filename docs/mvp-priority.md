@@ -1,4 +1,4 @@
-﻿# Prioritas MVP
+# Prioritas MVP
 
 Dokumen ini menetapkan **potongan rencana yang wajib selesai lebih dulu** di Kotlin dan
 Rust, urutannya, dan bukti yang harus ada sebelum MVP disebut selesai. [`roadmap.md`](roadmap.md)
@@ -12,7 +12,7 @@ Status dokumen: **rencana prioritas**, bukan bukti implementasi. Bukti per area 
 
 MVP adalah satu warung, satu perangkat Android, satu kamera:
 
-1. Diagnostik perangkat, lalu login PIN.
+1. Diagnostik perangkat, lalu langsung masuk ke halaman utama (tanpa login/PIN).
 2. Sumber frame: **video lokal** (`CameraSource.Video` + Media3) selama kamera belum ada;
    RTSP nanti menggantikan tanpa mengubah bagian hilir.
 3. Mapping meja (poligon 0..1) dan status `available`/`occupied`/`unknown` beserta totalnya.
@@ -67,7 +67,7 @@ Urutan baca: kerjakan P0 dari atas; satu item belum selesai bila buktinya belum 
 | K-P0-5 | Profil onboarding memakai latensi terukur, bukan hanya total RAM | **Selesai di host 2026-11-30**: warm-up menjalankan 6 inferensi pada frame 640x360 berjarak 150 ms (bukan 64x64 sekali), membaca `inference_p95_ms` dari `EngineHealth`, dan `OnboardingStore` menyimpannya di `OnboardingRecord.p95InferenceMs`. `RustCameraSession.profileAdjustedPlanner` memakai p95 onboarding sebagai cadangan sebelum sesi kamera pertama menutup, lalu `EngineTuning.of` menurunkan laju bila p95 melewati 80% slot; pengukuran kamera nyata tetap menang. Angka p95 belum diukur pada perangkat. | Test: `DataStoreOnboardingStoreTest` 5, `OnboardingViewModelTest` 12, `DeviceAssessmentTest` 13, `WarmUpProbeTest` 9, `RustCameraSessionCountingTest` 12. Bukti perangkat: p95 onboarding muncul di laporan dan laju sesi pertama mengikuti angka itu |
 | K-Q02-1 | Poll kotak 250 ms dengan throttle 400 ms saat panas | **Selesai di host 2026-11-30**: loop kotak `HomeViewModel` berjalan 250 ms saat `Live`, menurun ke 400 ms bila `DetectionPollThrottle` (sumber `InferenceCadence` + `AndroidDeviceLoadSource`) melaporkan throttle, dan verdict dibaca ulang tiap tick. Kotak > 1 200 ms tetap disembunyikan; harness e2e kini mencetak `ageP50/ageP95` (belum diukur di perangkat) | `HomePollIntervalTest` (+3), `HomeDetectionPollingTest` 4 (virtual time 250/400 ms + verdict per tick), `DetectionOverlayStyleTest` tetap hijau; `:app:compileDebugAndroidTestKotlin` hijau. Bukti perangkat: `ageP95 <= 600 ms` di `tools/device-e2e.ps1` |
 | K-P1-1 | `table_logs` + prune + layar retensi | **Selesai 2026-11-28**: Room v6 `table_logs` + `MIGRATION_5_6`, `TableEventRecorder` menulis log setelah outbox durable, ACK menandai baris synced, `HistoryPruneWorker` harian (+ sekali saat start) memangkas per umur dan batas 10 000 baris, dan layar "Penyimpanan & Riwayat" menawarkan 3/7/14/30 hari (bawaan 7) | `TableLogDaoTest` 6, migrasi 5->6, `RoomTableHistoryTest` 7, `HistoryPrunerTest` 3, `OutboxSyncAdapterTest` 4, `RetentionViewModelTest` 9, `RetentionScreenTest` 8; guard storage < 50 MB ada di `RoomTableHistory` lewat seam `FreeStorage` (`StatFs` di `SyncModule`), diuji 2 test (tulis berhenti < 50 MB, pulih >= 50 MB), dan layar retensi menampilkan banner `retention-low-storage` (2 test) |
-| K-P1-2 | Token server di Keystore | **Selesai 2026-11-28**: `KeystoreSyncTokenStore` (AES-256-GCM `AndroidKeyStore`, alias `cctv_sync_token`, file `filesDir/sync/token.bin`) menggantikan pref plaintext `sync_token`, yang dimigrasi sekali lalu dihapus; token ikut terhapus pada reset "Lupa PIN" | `KeystoreSyncTokenStoreTest` 6 test + `DataStoreSyncSettingsTest` 5 test; jalur `AndroidKeyStore` nyata belum diuji di perangkat |
+| K-P1-2 | Token server di Keystore | **Selesai 2026-11-28**: `KeystoreSyncTokenStore` (AES-256-GCM `AndroidKeyStore`, alias `cctv_sync_token`, file `filesDir/sync/token.bin`) menggantikan pref plaintext `sync_token`, yang dimigrasi sekali lalu dihapus | `KeystoreSyncTokenStoreTest` 6 test + `DataStoreSyncSettingsTest` 5 test; jalur `AndroidKeyStore` nyata belum diuji di perangkat |
 | K-P1-3 | K7 (Surface dari Rust) | Menunggu ADR 0009 | `SurfaceBridge`/`RustStreamEngine` + test instrumented |
 | K-P2-1 | Multi-kamera, QR, dashboard, biometrik di perangkat | Tidak memblokir MVP satu kamera | Sesuai `multi-camera-plan.md` |
 

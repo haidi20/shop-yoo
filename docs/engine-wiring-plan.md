@@ -6,7 +6,7 @@ perangkat belum ada; lihat `docs/status.md`.
 
 Dokumen terkait:
 
-- `docs/android-app-plan.md` - alur login -> Home -> Scan CCTV dan state layar.
+- `docs/android-app-plan.md` - alur Home (tanpa login) -> Scan CCTV dan state layar.
 - `docs/multi-camera-plan.md` - profil kamera, satu sesi aktif, peta per kamera.
 - `docs/table-mapping-plan.md` - editor poligon dan kontrak `setTables`.
 - `docs/adr/0009-video-pipeline.md` - keputusan pipeline preview yang masih terbuka.

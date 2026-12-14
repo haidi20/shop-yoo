@@ -52,7 +52,7 @@ Dokumen ini adalah checklist implementasi yang diambil dari docs/add-feature.md,
 - [ ] Indikator loading/analisis: tampilkan tanggal/jam yang sedang dianalisis dan delay (jika bisa diestimasi/diketahui dari backend).
 - [ ] Ubah tombol Scan CCTV menjadi Reload ketika sudah terhubung dan stream aktif (reload CCTV terpilih).
 - [ ] Detail CCTV: hilangkan kata rust, info ringkas saja (total meja, terisi, kosong, waktu analisis). UI rapi, responsif.
-- [ ] Tulis/ubah test (unit/instrumented) sesuai docs/tdd-plan.md untuk logic baru.
+- [ ] Bila perlu, tulis/ubah test (unit/instrumented) untuk logic baru (proyek tidak mewajibkan TDD).
 
 ---
 
@@ -81,10 +81,10 @@ Dokumen ini adalah checklist implementasi yang diambil dari docs/add-feature.md,
 
 ---
 
-## 3) Login
+## 3) Login (tidak dipakai)
 
 ### Tujuan
-- PIN hideable/conditional "no PIN"; dev/prod currently go straight to Home.
+- Keputusan 2026-12-14: tidak ada login/PIN; dev dan prod langsung ke Home.
 
 ### Skill relevan
 - navigation-3
@@ -93,15 +93,10 @@ Dokumen ini adalah checklist implementasi yang diambil dari docs/add-feature.md,
 - compose-ui-testing-patterns
 
 ### Modul/area yang kemungkinan diubah (Kotlin)
-- :feature:auth — logika verifikasi PIN, penyimpanan DataStore, alur auto-bypass di dev.
-- :app MainActivity — switch ke Home bila PIN lolos (atau lolos langsung di dev/prod).
+- :app MainActivity — langsung menampilkan Home setelah diagnostik perangkat.
 
 ### Checklist
-- [ ] Definisikan logika PIN: boleh dikosongkan (no PIN) untuk dev, wajib untuk prod.
-- [ ] UI PIN: fields terhide (password toggle) dan kondisional berdasarkan BuildConfig.
-- [ ] Alur: login PIN sukses → Home; login dibatalkan → kembali layar PIN.
-- [ ] Dev bypass: bila BuildConfig.DEV_MODE true, lewati PIN dan langsung ke Home.
-- [ ] Tulis test verifikasi PIN (unit) dan test alur login (instrumented).
+- [x] Tidak ada layar PIN; akses pertama langsung ke Home.
 
 ---
 

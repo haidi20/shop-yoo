@@ -1,19 +1,23 @@
-# Rencana TDD
+# Rencana pembagian UI vs core dan peta test
+
+> **Perubahan keputusan 2026-12-14:** proyek ini **tidak memakai konsep TDD**.
+> Pengerjaan langsung ke kode utama; test ditulis bila diminta atau bila berguna
+> menjaga perilaku, bukan sebagai langkah wajib sebelum implementasi. Peta test di
+> bawah tetap dipakai sebagai acuan cakupan, bukan urutan kerja red-green.
 
 Seluruh peta file di dokumen ini adalah **target**, kecuali artefak yang
 dinyatakan sudah ada di [`status.md`](status.md) atau [`testdata.md`](testdata.md).
 Nama test di sini tidak membuktikan test tersebut sudah dibuat atau lulus.
 
-Dokumen ini memetakan **file test mana yang ditulis lebih dulu**, isi tiap test, dan
-batas tanggung jawab antara UI (Kotlin) dan core (Rust). Aturannya mengikuti
-[`roadmap.md`](roadmap.md): setiap fase dimulai dengan test yang gagal, bukan dengan
-implementasi.
+Dokumen ini memetakan **file test mana yang mencakup perilaku apa**, isi tiap test, dan
+batas tanggung jawab antara UI (Kotlin) dan core (Rust). Test tidak wajib ditulis
+lebih dulu; implementasi dikerjakan langsung dan test menyusul bila dibutuhkan.
 
 ## 1. Aturan main
 
-1. **Test dulu, kode kemudian.** Satu siklus red-green-refactor per perilaku. Commit
-   berisi test + implementasi untuk perilaku yang sama; test tidak boleh menyusul di
-   commit terpisah.
+1. **Langsung ke kode utama.** Tidak ada siklus red-green-refactor wajib. Test boleh
+   ditambah kapan saja, termasuk setelah implementasi, bila diminta atau bila
+   berguna menjaga perilaku.
 2. **Satu test = satu alasan gagal.** Nama test menyebut perilaku, bukan nama fungsi:
    `point_on_edge_is_inside`, bukan `test_polygon_1`.
 3. **Unit test di dalam `src/`** untuk logika privat dan cepat:
@@ -495,10 +499,9 @@ Aturan:
 
 ## 7. Urutan eksekusi per fase
 
-Setiap baris adalah satu putaran TDD lengkap: tulis test → jalankan sampai merah →
-implementasi sampai hijau → refactor.
+Setiap baris adalah cakupan test yang disarankan per fase: implementasi → test → gate.
 
-| Fase | Test yang ditulis lebih dulu | Gate |
+| Fase | Cakupan test | Gate |
 | --- | --- | --- |
 | 0 | `tests/workspace_build.rs` (smoke) | `cargo test --workspace` jalan; schema/CI belum menjadi gate |
 | 1 | `ring_buffer_integration`, `frame_sampler`, `reconnect_policy`, `rtsp_client_mock`, `error_classification` | Ring buffer & reconnect hijau; kamera tak terjangkau menjadi `unknown` |
@@ -510,7 +513,7 @@ implementasi sampai hijau → refactor.
 | 7 | `heartbeat_api`, `HeartbeatBuilderTest`, `HealthMapperTest` | Heartbeat valid & alert terpicu |
 | 8 | soak test + screenshot test layar penuh | 7 hari stabil |
 
-Catatan: nomor fase di tabel ini adalah urutan internal TDD, bukan nomor Fase
+Catatan: nomor fase di tabel ini adalah urutan internal peta test, bukan nomor Fase
 roadmap. Fase 5 di sini mencakup K3-K7 Kotlin, sedangkan Fase 8 adalah uji lapangan.
 
 ## 8. Perintah verifikasi

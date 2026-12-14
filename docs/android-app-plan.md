@@ -1,10 +1,16 @@
-# Rencana aplikasi Android (Kotlin) — Login → Scan CCTV → Live + ringkasan meja
+# Rencana aplikasi Android (Kotlin) - Home langsung -> Scan CCTV -> Live + ringkasan meja
 
-- Status: rencana implementasi; scaffold Gradle, login PIN, Home adaptif, Scan CCTV,
+> **Perubahan keputusan 2026-12-14 (atas instruksi pengguna):** aplikasi **tidak
+> memakai login dan tidak memakai PIN**; akses pertama langsung ke halaman utama.
+> Proyek juga **tidak memakai TDD**: pengerjaan langsung ke kode utama. Bagian
+> login/PIN dan red-green di bawah disimpan sebagai riwayat desain, bukan target aktif.
+
+- Status: rencana implementasi; scaffold Gradle, Home adaptif, Scan CCTV,
   mapping poligon per `camera_id`, Room v2, dan APK debug host sudah ada. Detail bukti
   ada di [`status.md`](status.md); checklist di §15 menandai sisa pekerjaan
 - Tanggal: 2026-11-25
-- Lingkup: aplikasi Android (`android/`) untuk alur **login → halaman utama → tombol
+- Lingkup: aplikasi Android (`android/`) untuk alur **halaman utama langsung (tanpa
+  login) → tombol
   Scan CCTV → stream tampil → total meja kosong/terisi di bawahnya**
 - Dokumen terkait: [`architecture.md`](architecture.md),
   [`android-sync.md`](android-sync.md), [`data-contracts.md`](data-contracts.md),
@@ -25,7 +31,7 @@ selesai tanpa artefak yang bisa dijalankan; lihat [`status.md`](status.md).
 
 | ID | Keputusan | Alasan singkat |
 | --- | --- | --- |
-| D1 | Login **lokal**: PIN 6 digit + biometrik opsional | Warung harus bisa dipakai tanpa internet; VPS bersifat opsional |
+| D1 | **Tanpa login/PIN** (diubah 2026-12-14): akses pertama langsung ke Home | Warung harus bisa dipakai tanpa internet; VPS bersifat opsional |
 | D2 | Akun VPS **opsional** (fase K8), bukan syarat masuk | Menjaga offline-first; token perangkat baru relevan saat sinkronisasi dipakai |
 | D3 | "Scan CCTV" = pencarian kamera berlapis: WS-Discovery → probe subnet → QR → manual | Satu tombol, tapi tetap punya jalan keluar saat discovery diblokir router |
 | D4 | **Tanpa bottom navigation** dan tanpa drawer | Permintaan produk; alur linear, satu tujuan utama per layar |
@@ -34,10 +40,10 @@ selesai tanpa artefak yang bisa dijalankan; lihat [`status.md`](status.md).
 | D7 | Scan & Connect adalah **overlay state** di `HomeViewModel`, bukan route terpisah | Stream tetap hidup di belakang sheet; tidak ada re-connect saat buka/tutup sheet |
 | D8 | Angka meja berasal dari **Rust**; Kotlin tidak menghitung status | Selaras `tdd-plan.md` §2; mencegah dua sumber kebenaran |
 | D9 | `unknown` **selalu** ditampilkan, tidak dilebur ke "kosong" | Kamera mati tidak boleh terlihat seperti meja kosong |
-| D10 | Kredensial kamera di Android Keystore; PIN di-hash PBKDF2 + lockout | Tidak ada password plaintext di disk/log |
+| D10 | Kredensial kamera di Android Keystore | Tidak ada password plaintext di disk/log |
 | D11 | Foreground service `mediaPlayback` (+ `dataSync` untuk sinkronisasi) | Stream harus tetap jalan saat layar mati |
 | D12 | **Demo mode** dengan `FakeStreamEngineGateway` | UI bisa dibangun, diuji, dan didemokan sebelum Rust FFI selesai |
-| D13 | Diagnostik perangkat wajib sebelum PIN/Home | Perangkat yang tidak bisa memuat model lebih baik ditolak di awal daripada gagal saat operasional |
+| D13 | Diagnostik perangkat wajib sebelum Home | Perangkat yang tidak bisa memuat model lebih baik ditolak di awal daripada gagal saat operasional |
 | D14 | Nama kamera = `label` yang bisa diedit; `id` tetap stabil | Label ramah pengguna tidak boleh memutus konfigurasi meja dan riwayat |
 | D15 | OEM autostart, battery optimization, dan kiosk adalah keputusan perangkat operasional | Tablet warung harus pulih setelah reboot atau pemadaman listrik |
 
@@ -48,8 +54,7 @@ selesai tanpa artefak yang bisa dijalankan; lihat [`status.md`](status.md).
 Aplikasi dianggap siap pakai ketika **semua** poin berikut benar di perangkat fisik:
 
 1. Instal APK, buka app, diagnostik perangkat lulus (atau pengguna menyetujui mode
-   hemat), membuat PIN, lalu masuk. Setelah proses mati, app meminta PIN lagi (tidak
-   ada sesi abadi).
+   hemat), lalu langsung masuk ke halaman utama (tanpa login/PIN).
 2. Dari halaman utama, tombol **Scan CCTV** menemukan kamera di Wi-Fi yang sama **atau**
    pengguna bisa memasukkan alamat manual dan berhasil terhubung.
 3. Stream tampil < 3 detik setelah kamera dipilih (LAN, sub-stream), dengan indikator
@@ -65,8 +70,8 @@ Aplikasi dianggap siap pakai ketika **semua** poin berikut benar di perangkat fi
 9. `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` hijau.
 10. Berjalan 8 jam dengan layar mati tanpa kebocoran memori yang terlihat (RSS stabil
     dalam ±10%) dan tanpa crash.
-11. Setelah reboot atau pemadaman listrik, aplikasi kembali ke status yang jujur:
-    meminta PIN atau menyalakan monitoring otomatis bila opsi itu dipilih.
+11. Setelah reboot atau pemadaman listrik, aplikasi kembali ke halaman utama dan
+    menyalakan monitoring otomatis bila opsi itu dipilih.
 
 Yang **bukan** syarat ready-to-use tahap ini: dashboard web, sinkronisasi VPS,
 multi-kamera, dan deteksi kursi terpisah.
@@ -80,12 +85,8 @@ multi-kamera, dan deteksi kursi terpisah.
 ```text
 Buka aplikasi
    │
-   ├─ belum pernah setup ──► Login: "Buat PIN" ──► tawarkan biometrik ──┐
-   │                                                                    │
-   ├─ sudah setup ─────────► Login: PIN / biometrik ──(5x salah)──► tunggu│
-   │                                                                    │
-   ▼                                                                    ▼
- Halaman utama (Home) ◄──────────────────────────────────────────────────┘
+   ▼
+ Halaman utama (Home)  (langsung, tanpa login/PIN)
    │
    ├─ belum ada kamera tersimpan
    │     └─► [Scan CCTV] ─► ScanSheet ─► pilih kamera ─► ConnectSheet ─► tes 4 lapis
@@ -101,7 +102,7 @@ Buka aplikasi
 
 | Route / overlay | Jenis | Isi | Punya app bar? |
 | --- | --- | --- | --- |
-| `login` | layar penuh | PIN / biometrik / buat PIN | tidak |
+| `login` | - | tidak dipakai (dipertahankan sebagai riwayat desain §3) | - |
 | `home` | layar penuh | stream, ringkasan meja, CTA Scan CCTV | tidak (immersive) |
 | `tables` | layar penuh | kalibrasi poligon meja (sekali setup / ubah) | ya, dengan back |
 | `settings` | layar penuh | kamera, jaringan, keamanan, tentang | ya, dengan back |
@@ -118,21 +119,13 @@ dirender sebagai dialog di tengah, di layar sempit sebagai bottom sheet.
 AppState = Boot
          | DeviceCheck        (diagnostik belum selesai)
          | Unsupported        (perangkat tidak bisa menjalankan engine)
-         | NeedsSetup          (belum ada PIN)
-         | Locked              (sudah ada PIN, menunggu unlock)
-         | Unlocked            (sesi aktif)
-         | LockedOut(until)     (terlalu banyak percobaan)
+         | Ready              (diagnostik selesai, Home langsung tampil)
 ```
 
 Aturan:
 
-- `Unlocked` **tidak** dipersistensi. Proses mati atau app di-background > 5 menit →
-  kembali ke `Locked`.
-- `LockedOut` memakai waktu monotonik + `elapsedRealtime` agar tidak bisa diakali dengan
-  mengubah jam perangkat.
-- Auto-lock default 5 menit sejak app ke background; dapat diubah di Pengaturan
-  (1/5/15 menit, atau "langsung").
-- `DeviceCheck` berjalan sebelum layar PIN. Hasil `warning` tetap boleh lanjut dengan
+- Tidak ada sesi atau lock; proses mati lalu dibuka lagi tetap langsung ke Home.
+- `DeviceCheck` berjalan sebelum Home. Hasil `warning` tetap boleh lanjut dengan
   profil `lite`/`balanced`; `unsupported` tidak membuka Home, service, atau RTSP.
   Detail pemeriksaan ada di [`device-compatibility.md`](device-compatibility.md).
 
@@ -237,7 +230,10 @@ Aturan panel:
 - Tidak ada elemen yang bergantung pada orientasi secara langsung; hanya lebar.
 ---
 
-## 3. Login
+## 3. Login (riwayat desain - tidak dipakai)
+
+> Tidak dipakai per keputusan 2026-12-14: akses pertama langsung ke Home tanpa
+> login/PIN. Isi bagian ini dipertahankan sebagai riwayat.
 
 ### 3.1 Keputusan: PIN lokal + biometrik opsional
 
@@ -631,7 +627,7 @@ android/
 ├── core/network/                      # NetworkMonitor, subnet probe (JVM-testable)
 ├── core/ui/                           # theme, komponen bersama, format
 └── feature/
-    ├── auth/                          # Login
+    ├── auth/                          # riwayat login (tidak dipakai)
     ├── home/                          # Home + Scan + Connect
     ├── tables/                        # kalibrasi poligon
     └── settings/                      # pengaturan
@@ -662,7 +658,7 @@ app/src/main/kotlin/id/warung/monitor/
 ├── MonitorApp.kt                  # Application, DI root, Crashlytics init
 ├── MainActivity.kt                # single activity, edge-to-edge, FLAG_SECURE
 ├── navigation/
-│   ├── AppNavHost.kt              # route: login, home, tables, settings
+│   ├── AppNavHost.kt              # route: home, tables, settings
 │   └── AppRoutes.kt               # konstanta route, argumen typed
 ├── engine/
 │   ├── StreamEngineGateway.kt     # interface
@@ -864,7 +860,7 @@ itu ada.
 | Jenis service | `foregroundServiceType="mediaPlayback"` (+ `dataSync` saat sinkronisasi aktif) |
 | Notifikasi | Kanal `stream` (low), aksi "Hentikan" dan "Buka" |
 | Isi notifikasi | "Memantau CCTV warung", jumlah meja kosong/terisi — **tanpa** nama file/frame |
-| Izin | `POST_NOTIFICATIONS` (Android 13+) diminta saat pertama start, bukan saat login |
+| Izin | `POST_NOTIFICATIONS` (Android 13+) diminta saat pertama start |
 | Boot | `BootReceiver` hanya menyalakan service bila pengguna menyalakan "Mulai otomatis" |
 | Doze | Foreground service saja belum cukup; kebijakan `WakeLock`/`WifiLock` dan battery optimization harus diuji di tablet target |
 
@@ -885,8 +881,8 @@ Implementasi 2026-11-26 (`app/src/main/kotlin/id/warung/monitor/service/`):
   mati belum tentu ada komposisi yang mengoleksi event.
 - `WAKE_LOCK` + `ExoPlayer.setWakeMode(WAKE_MODE_NETWORK)` supaya RTSP tidak berhenti saat
   layar mati; tanpanya service hidup tetapi frame berhenti.
-- Izin `POST_NOTIFICATIONS` diminta saat layar pertama kali `active`, tidak pernah di
-  login. Ditolak pun monitoring tetap berjalan (notifikasi tidak tampil).
+- Izin `POST_NOTIFICATIONS` diminta saat layar pertama kali `active`. Ditolak pun
+  monitoring tetap berjalan (notifikasi tidak tampil).
 - Start kedua memakai `startService`, bukan `startForegroundService`, agar Android 12+
   tidak menolak promosi dari background saat layar mati.
 
@@ -896,7 +892,7 @@ Implementasi 2026-11-26 (`app/src/main/kotlin/id/warung/monitor/service/`):
 
 | Data | Tempat | Alasan |
 | --- | --- | --- |
-| PIN hash + salt | DataStore | Kecil, sinkron, tidak butuh SQL |
+| (dihapus) PIN hash + salt | - | Login/PIN tidak dipakai |
 | `deviceId` | DataStore | Stabil, dibuat sekali |
 | Profil kamera (tanpa password) | DataStore (JSON) | Sedikit, jarang berubah |
 | Password kamera | Android Keystore (`EncryptedSharedPreferences`) | Rahasia, tidak boleh plaintext |
@@ -931,7 +927,7 @@ versi stabil terbaru berbeda, pakai yang terbaru stabil dan catat perubahan di s
 | `kotlinx.serialization` | 1.9.x | Profil kamera, DTO |
 | Room | 2.8.x | KSP |
 | DataStore | 1.1.x / 1.3.x | Preferences |
-| `androidx.biometric` | 1.2.x | Login biometrik |
+| `androidx.biometric` | 1.2.x | riwayat login biometrik (tidak dipakai) |
 | Ktor client | 3.2.x | Sinkronisasi (Fase 6), bukan sekarang |
 | `androidx.work` | 2.12.x | Outbox, heartbeat |
 | `com.google.mlkit:barcode-scanning` | 17.3.x | QR kamera (opsional; bisa diganti ZXing) |
@@ -1037,10 +1033,11 @@ lewat `onnx_runtime_path`.
 
 ---
 
-## 13. Rencana TDD Kotlin (file per file)
+## 13. Peta test Kotlin (file per file)
 
-Setiap baris: tulis test dulu (merah), lalu implementasi (hijau). Nama test menyebut
-perilaku.
+Proyek tidak memakai TDD: implementasi dikerjakan langsung, test ditulis bila diminta
+atau berguna. Setiap baris di bawah adalah cakupan test yang disarankan. Nama test
+menyebut perilaku.
 
 ### 13.1 Fase K1 — Fondasi
 
@@ -1051,7 +1048,9 @@ perilaku.
 | `core/ui/format/TimeFormat.kt` | `TimeFormatTest` (6 test, hijau) | jam lokal `HH:mm:ss` per zona pemanggil; umur data ("12 detik lalu", "1 menit lalu", fallback jam setelah 1 jam, tahan clock skew) |
 | `core/network/PrivateAddress.kt` | `PrivateAddressTest` | 10/8, 172.16/12, 192.168/16 dikenali; 100.64/10 dan publik ditolak |
 
-### 13.2 Fase K2 — Login
+### 13.2 Fase K2 — Login (tidak dipakai)
+
+Alur login/PIN sudah dihapus dari target produk; tabel di bawah adalah riwayat.
 
 | File | Test | Perilaku |
 | --- | --- | --- |
@@ -1129,7 +1128,6 @@ Mengikuti `android-sync.md`, `server-api.md`, dan `monitoring.md`; tidak memblok
 
 ```text
 K1 fondasi (model, format, network util)          ~1 hari
-K2 login                                           ~2 hari
 K3 scan + connect                                  ~3 hari
 K4 home UI (fake engine)                           ~3 hari
 K5 integrasi engine + foreground service           ~3 hari
@@ -1257,7 +1255,7 @@ K8 sinkronisasi + monitoring                       ~5 hari
 | Probe /24 di jaringan besar | Scan lambat | Batas 254 host, concurrency 32, batalkan saat sheet ditutup |
 | Android membunuh service | Monitoring berhenti | Foreground service + `START_STICKY` + `BootReceiver` opsional |
 | Kebocoran memori Media3 | Crash setelah berjam-jam | Soak 8 jam; pantau RSS di `EngineMetrics` |
-| PIN lupa | Pengguna terkunci | Reset aplikasi (hapus data) dengan konfirmasi ketik |
+| - | - | - |
 | Kredensial di log | Kebocoran | `redact` terpusat + test `log_never_contains_credentials` |
 | Toolchain AGP vs Studio lokal | Tidak bisa build via IDE | Build via CLI; upgrade Studio saat tersedia |
 | Perangkat tidak kompatibel | Engine crash atau OOM saat operasional | Diagnostik awal, profil `blocked`, dan warm-up sebelum Home |
@@ -1304,7 +1302,7 @@ tidak ada `TODO` baru di `feature/*/src/main`.
 4. Apakah pengguna mau QR di dus kamera, atau cukup input manual?
 5. Berapa jumlah meja realistis (mempengaruhi tinggi kartu dan layout landscape)?
 6. Apakah perangkat operasional diizinkan memakai kiosk/dedicated device mode?
-7. Apakah monitoring harus menyala otomatis setelah reboot, atau menunggu PIN?
+7. Apakah monitoring harus menyala otomatis setelah reboot?
 
 Jawaban ini mempengaruhi default, bukan arsitektur; semua sudah punya jalan keluar.
 

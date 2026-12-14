@@ -73,11 +73,12 @@ Kamera EZVIZ  --RTSP/802.1X Wi-Fi lokal-->  Android (edge gateway)  --JSON-->  V
   `core:network` berisi discovery CCTV dan tes koneksi empat lapis (43 test);
   `feature:tables` berisi layar mapping, editor, repository, dan ViewModel (53 test,
   termasuk 10 test Compose);
-  `feature:onboarding` menjalankan diagnostik perangkat sebelum PIN (41 test), dan
+  `feature:onboarding` menjalankan diagnostik perangkat sebelum Home (41 test), dan
   `feature:home` memakai backoff reconnect 1-2-4-8-16 dtk dan melaporkan kegagalan preview ke Rust (56 test). Room v2
   menyimpan revisi konfigurasi meja dan profil kamera (migrasi 1->2); `:app:assembleDebug`
-  menghasilkan APK dan lint 0 error. Diagnostik perangkat (onboarding), login PIN, Home
-  adaptif, Scan CCTV, tes koneksi empat lapis, preview Media3, dan backoff reconnect sudah ada.
+  menghasilkan APK dan lint 0 error. Diagnostik perangkat (onboarding), Home
+  adaptif langsung tanpa login/PIN, Scan CCTV, tes koneksi empat lapis, preview Media3,
+  dan backoff reconnect sudah ada.
   `NetworkPolicy` menampilkan `no_network`/`wrong_network` tanpa membuka RTSP, dan tidak
   pernah me-retry `auth_failed`. Foreground service sudah ada; outbox dan sinkronisasi belum ada.
 - Rencana UI: preview video, overlay poligon meja, warna status

@@ -197,7 +197,7 @@ Laporan yang disalin tidak boleh memuat URL RTSP, password, token, atau SSID.
 
 ### 6.4 Pass
 
-Jika semua lulus, lanjut ke pembuatan PIN atau Home tanpa layar tambahan. Jangan
+Jika semua lulus, lanjut langsung ke Home tanpa layar tambahan (tanpa login/PIN). Jangan
 menampilkan diagnostik lagi kecuali dipanggil dari Pengaturan.
 
 ## 7. Kapan pemeriksaan diulang

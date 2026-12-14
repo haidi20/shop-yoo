@@ -16,8 +16,9 @@ menerima metadata JSON.
 - `android/` - aplikasi Kotlin single-activity (Compose). Modul `app`,
   `core:model`, `core:network`, `core:ui`, `core:database`, `feature:cameras`,
   `feature:tables`, `feature:auth`, `feature:home`, `feature:onboarding` ada.
-  Alur utama: diagnostik perangkat -> login PIN -> Home adaptif -> tombol Scan
-  CCTV -> preview Media3/demo + total meja kosong/terisi/unknown. Mapping poligon
+  Alur utama: diagnostik perangkat -> Home adaptif langsung (tanpa login/PIN) ->
+  tombol Scan CCTV -> preview Media3/demo + total meja kosong/terisi/unknown.
+  Login/PIN tidak dipakai: akses pertama langsung ke halaman utama. Mapping poligon
   per `camera_id`, Room v3 + outbox lokal, dan binding FFI tersedia. Discovery CCTV
   (WS-Discovery + probe port /24) sudah diimplementasikan di `core:network` dan
   baru teruji di host, bukan di jaringan nyata. Foreground service sudah ada;
@@ -36,7 +37,7 @@ Dokumen yang **wajib dibaca** sesuai topik:
 | --- | --- |
 | Alur UI/UX Kotlin, wireframe, urutan fase | `docs/android-app-plan.md` |
 | Mapping meja per kamera, profil banyak CCTV, satu sesi aktif | `docs/table-mapping-plan.md`, `docs/multi-camera-plan.md` |
-| Batas UI vs core, peta file test, urutan TDD | `docs/tdd-plan.md` |
+| Batas UI vs core, peta file test | `docs/tdd-plan.md` |
 | Status implementasi dan bukti | `docs/status.md` |
 | Prioritas MVP, urutan P0/P1/P2 Kotlin & Rust, gate resource | `docs/mvp-priority.md` |
 | Simulasi & rencana uji 24 FPS di perangkat 4 GB | `docs/fps-24-4gb-plan.md` |
@@ -72,7 +73,7 @@ Peta cepat permintaan produk ke skill:
 
 | Kebutuhan | Skill utama |
 | --- | --- |
-| Login, form PIN, navigasi layar | `navigation-3`, `kotlin-api-design`, `compose-state-and-effects` |
+| Navigasi layar, routing Home dan layar pendukung (tanpa login/PIN) | `navigation-3`, `kotlin-api-design`, `compose-state-and-effects` |
 | Tombol Scan CCTV, state sheet, koneksi kamera | `compose-state-and-effects`, `kotlin-concurrency-and-flow`, `kotlin-control-flow` |
 | Stream CCTV + overlay kanvas, pinch/pan, koordinat 0..1 | `compose-component-design`, `compose-performance`, `compose-ui-testing-patterns` |
 | Kartu total meja kosong/terisi di bawah stream | `compose-performance`, `compose-state-and-effects`, `adaptive` |
@@ -176,20 +177,23 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
 
 ## 4. Aturan kerja
 
-1. **Test dulu** (red-green-refactor). Satu commit berisi test + implementasi untuk
-   perilaku yang sama. Nama test menyebut perilaku, bukan nama fungsi.
+1. **Tanpa TDD: langsung ke kode utama.** Kerjakan implementasi di kode produksi
+   lebih dulu (bukan test dulu / red-green-refactor). Test tetap boleh ditambah bila
+   diminta atau bila berguna menjaga perilaku, dengan nama test yang menyebut
+   perilaku, bukan nama fungsi.
 2. **UI tidak menghitung status meja.** Poligon, debounce, dan status final ada di Rust;
    Kotlin hanya memetakan event ke tampilan (`docs/tdd-plan.md` §2).
-3. **Offline-first.** Jangan menambah ketergantungan jaringan pada alur login, scan, atau
+3. **Offline-first.** Jangan menambah ketergantungan jaringan pada alur Home, scan, atau
    tampilan status. VPS opsional.
-4. **Tanpa bottom navigation/drawer.** Alur: login -> home -> tombol Scan CCTV -> stream
-   + total meja kosong/terisi/unknown. Layout adaptif berdasarkan lebar, bukan orientasi.
+4. **Tanpa login/PIN dan tanpa bottom navigation/drawer.** Akses pertama langsung ke
+   halaman utama (Home) -> tombol Scan CCTV -> stream + total meja kosong/terisi/unknown.
+   Layout adaptif berdasarkan lebar, bukan orientasi.
 5. **`unknown` tidak boleh dilebur menjadi kosong.** Kamera mati tidak sama dengan meja
    kosong.
 6. **Jangan commit** media besar (`*.mp4`, `*.mkv`, frame), model (`*.onnx`),
    `jniLibs/`, `local.properties`, atau kredensial. Sudah ada di `.gitignore`; jangan
    melemahkannya.
-7. **Jangan log kredensial.** URL RTSP lengkap, password, PIN, dan token tidak boleh
+7. **Jangan log kredensial.** URL RTSP lengkap, password, dan token tidak boleh
    muncul di log, pesan error, atau crash report. Gunakan redaksi terpusat.
 8. **Jangan menurunkan versi pin** (`ort`, `pretty-hex`, MSRV 1.96) tanpa menjalankan
    seluruh gate dan mencatat alasannya.
@@ -298,8 +302,9 @@ Status gate pada 2026-11-26 (lewat wrapper `gradle-run`): 383 test hijau
 Warning lint yang tersisa: 25 soal versi dependensi yang sengaja dipin
 (`GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion`).
 Tidak ada warning kode; `InflateParams` di `CameraPreviewSurface` sudah diperbaiki
-dengan parent `FrameLayout` pada `inflate`, dan haptic/biometrik login sudah diuji
-di host (`PinKeypadHapticTest`, `BiometricUnlockerTest`, `LoginScreenTest`).
+dengan parent `FrameLayout` pada `inflate`. Test lama `feature:auth`
+(`PinKeypadHapticTest`, `BiometricUnlockerTest`, `LoginScreenTest`) berasal dari alur
+login yang kini tidak dipakai.
 
 Gate satu perintah (opsional, disarankan sebelum merge):
 
@@ -334,8 +339,8 @@ tidak ada kredensial di diff. Perubahan sudah ter-commit per task lewat `gitpush
   Seluruh perintah Rust di bagian gate dijalankan ulang 2026-11-27 setelah guard
   kamera bergeser (`spatial-engine::view`, `EngineHealth.view_moved`, ADR 0011),
   dan hijau.
-- Android: aplikasi Compose terbangun. Alur diagnostik perangkat -> login PIN -> Home
-  adaptif -> Scan CCTV -> preview Media3/demo + total meja kosong/terisi/unknown
+- Android: aplikasi Compose terbangun. Alur diagnostik perangkat -> Home adaptif
+  langsung (tanpa login/PIN) -> Scan CCTV -> preview Media3/demo + total meja kosong/terisi/unknown
   sudah ada, begitu juga editor polygon per `camera_id`, Room v3 + outbox lokal,
   `EngineStartPlanner`, dan `EngineFramePump` (frame `TextureView` 2 FPS ke Rust).
   `feature:onboarding` menilai platform/memori/engine/penyimpanan, memanggil

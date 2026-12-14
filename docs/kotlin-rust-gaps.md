@@ -18,11 +18,11 @@ Cara membaca tiap butir:
 - **Gejala diam** - apa yang terlihat pengguna/perangkat kalau celah ini tidak ditambal.
   Semua gejala di sini tidak memunculkan crash; itu sebabnya tidak pernah muncul di gate.
 - **Tambalan** - perubahan minimum, tanpa menambah dependensi baru.
-- **Uji penjaga** - test yang harus ada supaya celah tidak kembali (red-green, nama test
+- **Uji penjaga** - test yang disarankan supaya celah tidak kembali (nama test
   menyebut perilaku).
 - **Bukti selesai** - artefak yang harus ada di repo atau di perangkat.
 
-Aturan: butir tidak boleh ditutup tanpa uji penjaga dan bukti selesai. Item ber-tanda
+Aturan: butir sebaiknya ditutup dengan uji penjaga dan bukti selesai. Item ber-tanda
 **(P0)** menghalangi nilai produk; **(B)** celah diam yang murah ditambal; **(C)**
 optimalisasi setelah P0/B hijau.
 

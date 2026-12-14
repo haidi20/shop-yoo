@@ -16,9 +16,9 @@ Status: scaffold Kotlin parsial, gate host 2026-11-26 lulus 555 test dari 83 `TE
 `core:model` berisi domain/geometri/JSON + kontrak sync/heartbeat (63 test), `core:network` discovery CCTV + tes
 koneksi empat lapis (43 test), `core:sync` coordinator/backoff/endpoint (14 test), `feature:tables`
 mapping/editor/ViewModel (53 test, termasuk 10 test Compose), `feature:cameras` daftar/editor + scan +
-tes koneksi (37 test), `feature:auth` login PIN (36 test), `feature:home` Home + scan sheet +
+tes koneksi (37 test), `feature:auth` riwayat login PIN (36 test; login/PIN tidak dipakai lagi), `feature:home` Home + scan sheet +
 `NetworkPolicy` + backoff reconnect + menu pengaturan sync (66 test), `feature:onboarding` diagnostik
-perangkat sebelum PIN (41 test), `feature:settings` layar "Sinkronisasi server" (28 test), plus `app`
+perangkat sebelum Home (41 test), `feature:settings` layar "Sinkronisasi server" (28 test), plus `app`
 wiring/engine warm-up, foreground service, outbox repository, recorder, pipeline sync HTTP, dan
 heartbeat (130 test). Room v6 menyimpan revisi konfigurasi meja, profil kamera, outbox, dan
 riwayat `table_logs` (migrasi 1->2->3->4->5->6);

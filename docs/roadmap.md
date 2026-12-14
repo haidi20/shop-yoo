@@ -79,7 +79,7 @@ dinyatakan selesai.
 ## Fase 5 — Android UI & foreground service
 
 Acuan UI, alur layar, dan urutan kerja Kotlin: [`android-app-plan.md`](android-app-plan.md).
-Alur produk yang disepakati: **login → halaman utama → tombol Scan CCTV → stream tampil
+Alur produk yang disepakati: **halaman utama langsung (tanpa login/PIN) → tombol Scan CCTV → stream tampil
 → total meja kosong/terisi**, tanpa bottom navigation, mendukung portrait dan landscape.
 
 - Preview video dengan pinch-zoom 1..8x dan pan terbatas; konversi layar ke 0..1 sebelum
@@ -89,7 +89,7 @@ Alur produk yang disepakati: **login → halaman utama → tombol Scan CCTV → 
 - Foreground service + notifikasi permanen.
 - Penyimpanan konfigurasi meja dan pemulihan setelah restart.
 - **Diagnostik onboarding**: cek ABI, API, RAM, storage, model, dan warm-up sebelum
-  PIN/Home. Perangkat yang tidak didukung tidak boleh membuka stream.
+  Home. Perangkat yang tidak didukung tidak boleh membuka stream.
 - Profil perangkat `full`/`balanced`/`lite`/`blocked` mengikuti
   [`device-compatibility.md`](device-compatibility.md).
 - Perilaku no-Wi-Fi, warning perangkat, OEM autostart, dan pemulihan setelah reboot

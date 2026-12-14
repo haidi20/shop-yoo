@@ -19,7 +19,7 @@ jika aktif muncul lagi list cctvnya
 -
 
 ## login
-- page masukkan pin di hide atau kasih kondisi tidak pakai masukkan pin. jadi saat ini dev dan prod langsung masuk ke halaman utama tanpa auth
+- [x] tidak pakai login dan tidak pakai PIN. dev dan prod langsung masuk ke halaman utama tanpa auth (akses pertama langsung ke main).
 
 ## semua fitur
 - setiap proses load data, event dll wajib selalu async awaiat loading waiting disabled untuk menghindari user spam klik dan userfriendly tau bahwa ini sedang proses atau loading.
