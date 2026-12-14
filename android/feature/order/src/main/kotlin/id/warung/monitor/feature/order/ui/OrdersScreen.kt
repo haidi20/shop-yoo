@@ -1,0 +1,1286 @@
+package id.warung.monitor.feature.order.ui
+
+import android.content.Context
+import android.net.Uri
+import android.provider.ContactsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.warung.monitor.feature.order.data.OrderShareHelper
+import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.OrderItem
+import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.formatIdr
+import id.warung.monitor.feature.order.domain.formatNumberOnly
+import id.warung.monitor.feature.order.domain.normalizePhoneTo62
+
+/**
+ * Stateful Create order screen: WhatsApp Business style order form with
+ * catalog, charge-without-catalog, discounts, payment method and receipt share.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrdersScreen(
+    darkTheme: Boolean = true,
+    onToggleTheme: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val colors = if (darkTheme) DarkOrderColors else LightOrderColors
+    val context = LocalContext.current
+    var uiState by remember { mutableStateOf(CreateOrderUiState()) }
+
+    val contactPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickContact(),
+    ) { contactUri: Uri? ->
+        contactUri?.let { uri ->
+            val picked = readContactFromUri(context, uri)
+            if (picked != null) {
+                uiState = uiState.copy(
+                    customer = uiState.customer.copy(name = picked.first, phone = picked.second),
+                )
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(colors.background)) {
+        TopBar(
+            colors = colors,
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
+            onCancel = {
+                if (uiState.mode == OrderScreenMode.ChargeWithoutCatalog) {
+                    uiState = uiState.copy(
+                        mode = OrderScreenMode.CatalogOrder,
+                        customChargeAmount = "",
+                        customChargeDesc = "",
+                    )
+                }
+            },
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+        ) {
+            item {
+                SendToSection(
+                    colors = colors,
+                    customerName = uiState.customer.name,
+                    dateText = uiState.customer.dateText,
+                    onPickContact = { contactPickerLauncher.launch(null) },
+                )
+            }
+            if (uiState.mode == OrderScreenMode.ChargeWithoutCatalog) {
+                item {
+                    ChargeWithoutCatalogSection(
+                        colors = colors,
+                        amount = uiState.customChargeAmount,
+                        description = uiState.customChargeDesc,
+                        onAmountChange = { input ->
+                            uiState = uiState.copy(
+                                customChargeAmount = input.filter { it.isDigit() },
+                            )
+                        },
+                        onDescChange = { desc -> uiState = uiState.copy(customChargeDesc = desc) },
+                    )
+                }
+            } else {
+                item {
+                    ItemsSection(
+                        colors = colors,
+                        state = uiState,
+                        onAddItem = { uiState = uiState.copy(showAddItemsModal = true) },
+                        onIncrease = { id -> uiState = uiState.increase(id) },
+                        onDecrease = { id -> uiState = uiState.decrease(id) },
+                        onOpenCharges = {
+                            uiState = uiState.copy(showAdditionalChargesModal = true)
+                        },
+                    )
+                }
+                item {
+                    PaymentMethodRow(
+                        colors = colors,
+                        paymentMethod = uiState.paymentMethod,
+                        instructions = uiState.customInstructions,
+                        onClick = { uiState = uiState.copy(showPaymentModal = true) },
+                    )
+                }
+            }
+        }
+        BottomOrderActionBar(
+            colors = colors,
+            state = uiState,
+            onChargeWithoutCatalog = {
+                uiState = uiState.copy(mode = OrderScreenMode.ChargeWithoutCatalog)
+            },
+            onSendOrder = { OrderShareHelper.shareOrderToWhatsApp(context, uiState) },
+        )
+    }
+
+    if (uiState.showAddItemsModal) {
+        ModalBottomSheet(
+            onDismissRequest = { uiState = uiState.copy(showAddItemsModal = false) },
+            containerColor = colors.background,
+            dragHandle = null,
+        ) {
+            AddItemsSheetContent(
+                colors = colors,
+                catalog = uiState.catalog,
+                initialSelected = uiState.selectedItems,
+                onCancel = { uiState = uiState.copy(showAddItemsModal = false) },
+                onOpenCustomItem = {
+                    uiState = uiState.copy(showCustomItemModal = true)
+                },
+                onAddToOrder = { newSelection ->
+                    uiState = uiState.copy(
+                        selectedItems = newSelection,
+                        showAddItemsModal = false,
+                    )
+                },
+            )
+        }
+    }
+    if (uiState.showCustomItemModal) {
+        ModalBottomSheet(
+            onDismissRequest = { uiState = uiState.copy(showCustomItemModal = false) },
+            containerColor = colors.background,
+        ) {
+            CreateCustomItemSheetContent(
+                colors = colors,
+                onCancel = { uiState = uiState.copy(showCustomItemModal = false) },
+                onSaveCustomItem = { name, price ->
+                    val customProduct = CatalogProduct(
+                        id = "custom_${System.currentTimeMillis()}",
+                        name = name,
+                        price = price,
+                        badgeColor1 = Color(0xFF4CAF50),
+                        badgeColor2 = Color(0xFF1B5E20),
+                        badgeLabel = name.take(2).uppercase(),
+                    )
+                    uiState = uiState.addCustomItem(customProduct).copy(
+                        showCustomItemModal = false,
+                        showAddItemsModal = false,
+                    )
+                },
+            )
+        }
+    }
+    if (uiState.showAdditionalChargesModal) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                uiState = uiState.copy(showAdditionalChargesModal = false)
+            },
+            containerColor = colors.background,
+            dragHandle = null,
+        ) {
+            AdditionalChargesSheetContent(
+                colors = colors,
+                initialDiscount = uiState.discountPercent,
+                initialShipping = uiState.shippingIdr,
+                initialTax = uiState.taxPercent,
+                onCancel = { uiState = uiState.copy(showAdditionalChargesModal = false) },
+                onSave = { disc, ship, tax ->
+                    uiState = uiState.copy(
+                        discountPercent = disc,
+                        shippingIdr = ship,
+                        taxPercent = tax,
+                        showAdditionalChargesModal = false,
+                    )
+                },
+            )
+        }
+    }
+    if (uiState.showPaymentModal) {
+        ModalBottomSheet(
+            onDismissRequest = { uiState = uiState.copy(showPaymentModal = false) },
+            containerColor = colors.background,
+        ) {
+            PaymentMethodSheetContent(
+                colors = colors,
+                selectedMethod = uiState.paymentMethod,
+                instructions = uiState.customInstructions,
+                onSave = { method, note ->
+                    uiState = uiState.copy(
+                        paymentMethod = method,
+                        customInstructions = note,
+                        showPaymentModal = false,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopBar(
+    colors: OrderColors,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Batal",
+            color = colors.textPrimary,
+            fontSize = 16.sp,
+            modifier = Modifier.clickable { onCancel() },
+        )
+        Text(
+            text = "Buat pesanan",
+            color = colors.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onToggleTheme,
+            modifier = Modifier.testTag("order-theme-toggle"),
+        ) {
+            Icon(
+                imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                contentDescription = if (darkTheme) "Mode terang" else "Mode gelap",
+                tint = colors.textPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SendToSection(
+    colors: OrderColors,
+    customerName: String,
+    dateText: String,
+    onPickContact: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Kirim ke",
+            color = colors.textSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.card)
+                .clickable { onPickContact() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xFF9E9E9E), Color(0xFF1F1F1F)),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = customerName.trim().take(2).uppercase().ifBlank { "?" },
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = customerName.ifBlank { "Pilih pelanggan" },
+                    color = colors.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = dateText, color = colors.textSecondary, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemsSection(
+    colors: OrderColors,
+    state: CreateOrderUiState,
+    onAddItem: () -> Unit,
+    onIncrease: (String) -> Unit,
+    onDecrease: (String) -> Unit,
+    onOpenCharges: () -> Unit,
+) {
+    val hasItems = state.selectedItems.isNotEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = if (hasItems) "Item" else "Katalog",
+            color = colors.textSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.card)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onAddItem() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddCircleOutline,
+                        contentDescription = "Tambah item",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Text(text = "Tambah item", color = colors.textPrimary, fontSize = 16.sp)
+            }
+            state.selectedItems.forEach { orderItem ->
+                SelectedOrderItemRow(
+                    colors = colors,
+                    item = orderItem,
+                    onDecrease = { onDecrease(orderItem.product.id) },
+                    onIncrease = { onIncrease(orderItem.product.id) },
+                )
+            }
+            if (hasItems) {
+                HorizontalDivider(color = colors.divider, thickness = 1.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = "Subtotal", color = colors.textSecondary, fontSize = 15.sp)
+                    Text(
+                        text = formatIdr(state.itemsSubtotal),
+                        color = colors.textSecondary,
+                        fontSize = 15.sp,
+                    )
+                }
+                if (state.discountValue > 0L) {
+                    ChargeSummaryRow(
+                        colors = colors,
+                        label = "Diskon (${state.discountPercent} %)",
+                        value = "-${formatIdr(state.discountValue)}",
+                    )
+                }
+                if (state.shippingValue > 0L) {
+                    ChargeSummaryRow(
+                        colors = colors,
+                        label = "Ongkir",
+                        value = formatIdr(state.shippingValue),
+                    )
+                }
+                if (state.taxValue > 0L) {
+                    ChargeSummaryRow(
+                        colors = colors,
+                        label = "Pajak (${state.taxPercent} %)",
+                        value = formatIdr(state.taxValue),
+                    )
+                }
+                Text(
+                    text = if (state.discountValue > 0L || state.shippingValue > 0L ||
+                        state.taxValue > 0L
+                    ) {
+                        "Ubah diskon, ongkir, atau pajak"
+                    } else {
+                        "Tambah diskon, ongkir, atau pajak"
+                    },
+                    color = colors.accent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { onOpenCharges() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedOrderItemRow(
+    colors: OrderColors,
+    item: OrderItem,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        ProductThumbnailBox(product = item.product, size = 48.dp)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = item.product.name,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                Text(
+                    text = formatIdr(item.product.price * item.qty),
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                StepperBox(
+                    colors = colors,
+                    description = "Kurangi",
+                    onClick = onDecrease,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    text = item.qty.toString(),
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                StepperBox(
+                    colors = colors,
+                    description = "Tambah",
+                    onClick = onIncrease,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepperBox(
+    colors: OrderColors,
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceElevated)
+            .clickable(onClick = onClick)
+            .testTag("order-stepper-$description"),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ChargeWithoutCatalogSection(
+    colors: OrderColors,
+    amount: String,
+    description: String,
+    onAmountChange: (String) -> Unit,
+    onDescChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Nominal",
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.card),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicTextField(
+                    value = amount,
+                    onValueChange = onAmountChange,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    cursorBrush = SolidColor(colors.accent),
+                    textStyle = TextStyle(color = Color.Transparent),
+                    decorationBox = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "IDR ",
+                                color = colors.textPrimary,
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            val formatted = amount.toLongOrNull()?.let { formatNumberOnly(it) }
+                            Text(
+                                text = formatted ?: "0",
+                                color = if (formatted == null) colors.textSecondary
+                                else colors.textPrimary,
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Detail tambahan",
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.card)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BasicTextField(
+                    value = description,
+                    onValueChange = onDescChange,
+                    cursorBrush = SolidColor(colors.accent),
+                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 16.sp),
+                    decorationBox = { innerTextField ->
+                        if (description.isEmpty()) {
+                            Text(
+                                text = "Tambah deskripsi",
+                                color = colors.textSecondary,
+                                fontSize = 16.sp,
+                            )
+                        }
+                        innerTextField()
+                    },
+                )
+                Text(
+                    text = "Untuk apa biaya ini?",
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentMethodRow(
+    colors: OrderColors,
+    paymentMethod: String,
+    instructions: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("order-payment-row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = if (paymentMethod.isBlank()) {
+                    "Metode pembayaran"
+                } else {
+                    "Metode pembayaran • $paymentMethod"
+                },
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+            )
+            Text(
+                text = instructions.ifBlank { "Tambah instruksi khusus" },
+                color = colors.accent,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Pilih metode pembayaran",
+            tint = colors.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun BottomOrderActionBar(
+    colors: OrderColors,
+    state: CreateOrderUiState,
+    onChargeWithoutCatalog: () -> Unit,
+    onSendOrder: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.mode == OrderScreenMode.CatalogOrder && state.selectedItems.isEmpty()) {
+            Button(
+                onClick = onChargeWithoutCatalog,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("order-charge"),
+                shape = RoundedCornerShape(25.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.textPrimary,
+                    contentColor = colors.background,
+                ),
+            ) {
+                Text(text = "Charge tanpa katalog", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            if (state.mode == OrderScreenMode.CatalogOrder) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Total",
+                        color = colors.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = formatIdr(state.grandTotal),
+                        color = colors.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Button(
+                onClick = onSendOrder,
+                enabled = state.canSendOrder,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("order-send"),
+                shape = RoundedCornerShape(25.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.textPrimary,
+                    contentColor = colors.background,
+                    disabledContainerColor = colors.disabledContainer,
+                    disabledContentColor = colors.disabledContent,
+                ),
+            ) {
+                Text(text = "Kirim pesanan", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddItemsSheetContent(
+    colors: OrderColors,
+    catalog: List<CatalogProduct>,
+    initialSelected: List<OrderItem>,
+    onCancel: () -> Unit,
+    onOpenCustomItem: () -> Unit,
+    onAddToOrder: (List<OrderItem>) -> Unit,
+) {
+    val qtyMap = remember {
+        mutableStateMapOf<String, Int>().apply {
+            initialSelected.forEach { put(it.product.id, it.qty) }
+        }
+    }
+    val sheetSubtotal = catalog.sumOf { prod -> (qtyMap[prod.id] ?: 0) * prod.price }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.92f)
+            .background(colors.background),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Batal",
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                modifier = Modifier.clickable { onCancel() },
+            )
+            Text(
+                text = "Tambah item",
+                color = colors.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            Text(text = "Batal", color = Color.Transparent, fontSize = 16.sp)
+        }
+        HorizontalDivider(color = colors.divider, thickness = 1.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenCustomItem() }
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "Buat item kustom", color = colors.textPrimary, fontSize = 16.sp)
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.textSecondary,
+            )
+        }
+        HorizontalDivider(color = colors.divider, thickness = 1.dp)
+        Text(
+            text = "KATALOG",
+            color = colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            items(catalog, key = { it.id }) { product ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProductThumbnailBox(product = product, size = 44.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = product.name,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (product.subtitle != null) {
+                            Text(
+                                text = product.subtitle,
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Text(
+                            text = formatIdr(product.price),
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    val qty = qtyMap[product.id] ?: 0
+                    if (qty == 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surfaceElevated)
+                                .clickable { qtyMap[product.id] = 1 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Tambah ${product.name}",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            StepperBox(colors = colors, description = "Kurangi", onClick = {
+                                if (qty <= 1) qtyMap.remove(product.id)
+                                else qtyMap[product.id] = qty - 1
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Remove,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = qty.toString(),
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            StepperBox(colors = colors, description = "Tambah", onClick = {
+                                qtyMap[product.id] = qty + 1
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(text = "Subtotal", color = colors.textSecondary, fontSize = 15.sp)
+                Text(
+                    text = formatIdr(sheetSubtotal),
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Button(
+                onClick = {
+                    val selection = catalog.mapNotNull { prod ->
+                        (qtyMap[prod.id] ?: 0).let { qty ->
+                            if (qty > 0) OrderItem(prod, qty) else null
+                        }
+                    }
+                    onAddToOrder(selection)
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                ),
+            ) {
+                Text(text = "Tambahkan ke pesanan", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateCustomItemSheetContent(
+    colors: OrderColors,
+    onCancel: () -> Unit,
+    onSaveCustomItem: (String, Long) -> Unit,
+) {
+    var itemName by rememberSaveable { mutableStateOf("") }
+    var itemPrice by rememberSaveable { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = "Buat item kustom",
+            color = colors.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        ChargeInputField(
+            colors = colors,
+            label = "Nama item",
+            value = itemName,
+            placeholder = "Contoh: Pempek Kapal Selam",
+            onValueChange = { itemName = it },
+        )
+        ChargeInputField(
+            colors = colors,
+            label = "Harga (IDR)",
+            value = itemPrice,
+            placeholder = "25000",
+            onValueChange = { itemPrice = it.filter { c -> c.isDigit() } },
+            keyboardType = KeyboardType.Number,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.surfaceElevated,
+                    contentColor = colors.textPrimary,
+                ),
+            ) {
+                Text("Batal", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            Button(
+                onClick = {
+                    val price = itemPrice.toLongOrNull() ?: 0L
+                    if (itemName.isNotBlank() && price > 0L) onSaveCustomItem(itemName, price)
+                },
+                enabled = itemName.isNotBlank() && (itemPrice.toLongOrNull() ?: 0L) > 0L,
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                ),
+            ) {
+                Text("Simpan", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdditionalChargesSheetContent(
+    colors: OrderColors,
+    initialDiscount: String,
+    initialShipping: String,
+    initialTax: String,
+    onCancel: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+) {
+    var discount by rememberSaveable { mutableStateOf(initialDiscount) }
+    var shipping by rememberSaveable { mutableStateOf(initialShipping) }
+    var tax by rememberSaveable { mutableStateOf(initialTax) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = "Diskon, ongkir, dan pajak",
+            color = colors.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        ChargeInputField(
+            colors = colors,
+            label = "Diskon (%)",
+            value = discount,
+            placeholder = "0",
+            onValueChange = { discount = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
+            keyboardType = KeyboardType.Decimal,
+        )
+        ChargeInputField(
+            colors = colors,
+            label = "Ongkir (IDR)",
+            value = shipping,
+            placeholder = "0",
+            onValueChange = { shipping = it.filter { c -> c.isDigit() } },
+            keyboardType = KeyboardType.Number,
+        )
+        ChargeInputField(
+            colors = colors,
+            label = "Pajak (%)",
+            value = tax,
+            placeholder = "0",
+            onValueChange = { tax = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
+            keyboardType = KeyboardType.Decimal,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.surfaceElevated,
+                    contentColor = colors.textPrimary,
+                ),
+            ) {
+                Text("Batal", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            Button(
+                onClick = { onSave(discount, shipping, tax) },
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                ),
+            ) {
+                Text("Simpan", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentMethodSheetContent(
+    colors: OrderColors,
+    selectedMethod: String,
+    instructions: String,
+    onSave: (String, String) -> Unit,
+) {
+    val methods = listOf(
+        "QRIS",
+        "Transfer Bank (BCA / Mandiri)",
+        "COD / Tunai",
+        "E-Wallet (GoPay / DANA)",
+    )
+    var currentMethod by rememberSaveable {
+        mutableStateOf(selectedMethod.ifBlank { "QRIS" })
+    }
+    var currentNote by rememberSaveable { mutableStateOf(instructions) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = "Metode pembayaran & instruksi",
+            color = colors.textPrimary,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        methods.forEach { method ->
+            val selected = currentMethod == method
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) colors.surfaceElevated else colors.card)
+                    .clickable { currentMethod = method }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = method, color = colors.textPrimary, fontSize = 15.sp)
+                RadioButton(
+                    selected = selected,
+                    onClick = { currentMethod = method },
+                    colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
+                )
+            }
+        }
+        ChargeInputField(
+            colors = colors,
+            label = "Instruksi khusus",
+            value = currentNote,
+            placeholder = "Contoh: Cuko pedas dipisah",
+            onValueChange = { currentNote = it },
+        )
+        Button(
+            onClick = { onSave(currentMethod, currentNote) },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.accent,
+                contentColor = colors.onAccent,
+            ),
+        ) {
+            Text("Simpan", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun ChargeInputField(
+    colors: OrderColors,
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.inputBox)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                cursorBrush = SolidColor(colors.accent),
+                textStyle = TextStyle(color = colors.textPrimary, fontSize = 16.sp),
+                decorationBox = { innerTextField ->
+                    if (value.isEmpty()) {
+                        Text(text = placeholder, color = colors.textSecondary, fontSize = 16.sp)
+                    }
+                    innerTextField()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChargeSummaryRow(colors: OrderColors, label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = label, color = colors.textSecondary, fontSize = 14.sp)
+        Text(text = value, color = colors.textSecondary, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun ProductThumbnailBox(product: CatalogProduct, size: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Brush.linearGradient(colors = listOf(product.badgeColor1, product.badgeColor2))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = product.badgeLabel,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/** Reads name and phone from a picked contact URI. */
+private fun readContactFromUri(context: Context, contactUri: Uri): Pair<String, String>? {
+    val cursor = context.contentResolver.query(contactUri, null, null, null, null) ?: return null
+    cursor.use { c ->
+        if (c.moveToFirst()) {
+            val idIdx = c.getColumnIndex(ContactsContract.Contacts._ID)
+            val nameIdx = c.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+            val hasPhoneIdx = c.getColumnIndex(ContactsContract.Contacts.HAS_PHONE_NUMBER)
+            val id = if (idIdx >= 0) c.getString(idIdx) else return null
+            val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "Pelanggan" else "Pelanggan"
+            val hasPhone = if (hasPhoneIdx >= 0) c.getInt(hasPhoneIdx) else 0
+            var phone = ""
+            if (hasPhone > 0) {
+                val phoneCursor = context.contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    null,
+                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                    arrayOf(id),
+                    null,
+                )
+                phoneCursor?.use { pc ->
+                    if (pc.moveToFirst()) {
+                        val numIdx = pc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        if (numIdx >= 0) {
+                            phone = normalizePhoneTo62(pc.getString(numIdx) ?: "")
+                        }
+                    }
+                }
+            }
+            return Pair(name, phone)
+        }
+    }
+    return null
+}

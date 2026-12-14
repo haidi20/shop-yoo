@@ -95,6 +95,7 @@ dependencies {
     implementation(project(":feature:home"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:order"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

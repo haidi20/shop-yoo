@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -50,6 +52,7 @@ import id.warung.monitor.feature.onboarding.ui.DeviceCheckRoute
 import id.warung.monitor.feature.settings.ui.DetectionRoute
 import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
+import id.warung.monitor.feature.order.ui.OrdersScreen
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
 import id.warung.monitor.service.NotificationPermission
@@ -103,20 +106,21 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         setContent {
-            MonitorTheme {
-                AppShell(
-                    session = session,
-                    preview = preview,
-                    framePump = framePump,
-                    cameras = cameras,
-                    auth = auth,
-                    monitoring = monitoring,
-                    secrets = secrets,
+            var darkTheme by rememberSaveable { mutableStateOf(true) }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = !darkTheme
+            }
+            MonitorTheme(darkTheme = darkTheme) {
+                OrdersScreen(
+                    darkTheme = darkTheme,
+                    onToggleTheme = { darkTheme = !darkTheme },
                 )
             }
         }
     }
 }
+
 private val DestinationSaver: Saver<ShellDestination, String> = Saver(
     save = { destination ->
         when (destination) {

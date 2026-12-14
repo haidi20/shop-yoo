@@ -160,3 +160,26 @@ memutuskan tema akhir: pilihan tersimpan menang, tanpa pilihan berarti gelap, da
 
 Gate verifikasi Android tetap mengikuti `AGENTS.md` §5 (Gradle lewat skill
 `gradle-run`, `:app:lintDebug`, `:app:assembleDebug`).
+
+## 10. Status implementasi 2026-12-15
+
+Modul `feature:order` dibuat dan halaman order sudah menjadi layar utama
+`MainActivity` (langsung terbuka, tanpa login/PIN):
+
+- `domain/OrderState.kt` - `CreateOrderUiState`, katalog bawaan, subtotal,
+  diskon, pajak, ongkir, grand total, stepper qty, normalisasi nomor HP.
+- `domain/OrderShare.kt` - `buildOrderText` dan format `IDR`.
+- `data/ReceiptRenderer.kt` - render struk PNG 720 px ke `cache/invoices`.
+- `data/OrderShareHelper.kt` - share ke WhatsApp Business/WhatsApp atau `wa.me`.
+- `ui/OrdersScreen.kt` - top bar (dengan toggle tema), kontak pelanggan,
+  charge tanpa katalog, katalog + stepper, sheet diskon/ongkir/pajak,
+  sheet pembayaran + instruksi, item kustom, bottom action bar.
+- `ui/OrderColors.kt` - palet gelap (default) dan terang.
+- `AndroidManifest.xml` - `READ_CONTACTS` + `FileProvider` dengan
+  `res/xml/file_paths.xml`.
+
+Bukti: `:feature:order:testDebugUnitTest` lulus 8 test (`OrderStateTest`),
+`:app:compileDebugKotlin` dan `:app:assembleDebug` hijau. Binding UniFFI
+digenerate dari build host Rust (`core_ffi.dll`) karena `cargo-ndk` tidak
+terpasang di mesin ini; `:app:lintDebug` belum dijalankan, dan layar belum
+dijalankan di perangkat.

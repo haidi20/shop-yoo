@@ -1,0 +1,191 @@
+package id.warung.monitor.feature.order.domain
+
+import androidx.compose.ui.graphics.Color
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Customer picked from contacts or typed manually. */
+data class CustomerInfo(
+    val name: String = "",
+    val phone: String = "",
+    val dateText: String = defaultDateText(),
+)
+
+/** One product in the catalog; thumbnails are drawn, never loaded from disk. */
+data class CatalogProduct(
+    val id: String,
+    val name: String,
+    val subtitle: String? = null,
+    val price: Long,
+    val badgeColor1: Color,
+    val badgeColor2: Color,
+    val badgeLabel: String,
+)
+
+data class OrderItem(
+    val product: CatalogProduct,
+    val qty: Int,
+)
+
+enum class OrderScreenMode { CatalogOrder, ChargeWithoutCatalog }
+
+/**
+ * Whole screen state for the Create order feature.
+ *
+ * Totals are computed here, never inside a composable, so the receipt text,
+ * the bottom bar and the tests all read the same numbers.
+ */
+data class CreateOrderUiState(
+    val customer: CustomerInfo = CustomerInfo(),
+    val mode: OrderScreenMode = OrderScreenMode.CatalogOrder,
+    val catalog: List<CatalogProduct> = defaultPempekCatalog(),
+    val selectedItems: List<OrderItem> = emptyList(),
+    val customChargeAmount: String = "",
+    val customChargeDesc: String = "",
+    val discountPercent: String = "",
+    val shippingIdr: String = "",
+    val taxPercent: String = "",
+    val paymentMethod: String = "",
+    val customInstructions: String = "",
+    val showAddItemsModal: Boolean = false,
+    val showCustomItemModal: Boolean = false,
+    val showAdditionalChargesModal: Boolean = false,
+    val showPaymentModal: Boolean = false,
+) {
+    val itemsSubtotal: Long
+        get() = selectedItems.sumOf { it.product.price * it.qty }
+
+    val activeSubtotal: Long
+        get() = if (mode == OrderScreenMode.ChargeWithoutCatalog) {
+            customChargeAmount.toLongOrNull() ?: 0L
+        } else {
+            itemsSubtotal
+        }
+
+    val discountValue: Long
+        get() {
+            val pct = discountPercent.replace(",", ".").toDoubleOrNull() ?: 0.0
+            return ((activeSubtotal * pct) / 100.0).toLong()
+        }
+
+    val shippingValue: Long
+        get() = shippingIdr.toLongOrNull() ?: 0L
+
+    val taxValue: Long
+        get() {
+            val afterDiscount = (activeSubtotal - discountValue).coerceAtLeast(0L)
+            val pct = taxPercent.replace(",", ".").toDoubleOrNull() ?: 0.0
+            return ((afterDiscount * pct) / 100.0).toLong()
+        }
+
+    val grandTotal: Long
+        get() = (activeSubtotal - discountValue + shippingValue + taxValue).coerceAtLeast(0L)
+
+    val canSendOrder: Boolean
+        get() = if (mode == OrderScreenMode.ChargeWithoutCatalog) {
+            (customChargeAmount.toLongOrNull() ?: 0L) > 0L
+        } else {
+            selectedItems.isNotEmpty()
+        }
+
+    fun increase(productId: String): CreateOrderUiState = copy(
+        selectedItems = selectedItems.map {
+            if (it.product.id == productId) it.copy(qty = it.qty + 1) else it
+        },
+    )
+
+    fun decrease(productId: String): CreateOrderUiState {
+        val target = selectedItems.firstOrNull { it.product.id == productId } ?: return this
+        val updated = if (target.qty <= 1) {
+            selectedItems.filterNot { it.product.id == productId }
+        } else {
+            selectedItems.map {
+                if (it.product.id == productId) it.copy(qty = it.qty - 1) else it
+            }
+        }
+        return copy(selectedItems = updated)
+    }
+
+    fun addCustomItem(product: CatalogProduct): CreateOrderUiState = copy(
+        catalog = listOf(product) + catalog,
+        selectedItems = selectedItems + OrderItem(product, 1),
+    )
+}
+
+private fun defaultDateText(): String =
+    SimpleDateFormat("dd MMMM yyyy", Locale.forLanguageTag("id-ID")).format(Date())
+
+/** Default Cemilin Pempek Samarinda catalog. */
+fun defaultPempekCatalog(): List<CatalogProduct> = listOf(
+    CatalogProduct(
+        id = "1",
+        name = "Pempek bulat",
+        price = 80_000L,
+        badgeColor1 = Color(0xFFD6A874),
+        badgeColor2 = Color(0xFF7D5836),
+        badgeLabel = "PB",
+    ),
+    CatalogProduct(
+        id = "2",
+        name = "Pempek siomay (pemsoy)",
+        price = 50_000L,
+        badgeColor1 = Color(0xFFC29B6B),
+        badgeColor2 = Color(0xFF5D432C),
+        badgeLabel = "PS",
+    ),
+    CatalogProduct(
+        id = "3",
+        name = "Extra cuko 250ml (bulat, selam, lenjer)",
+        price = 15_000L,
+        badgeColor1 = Color(0xFF5A2D18),
+        badgeColor2 = Color(0xFF2B1309),
+        badgeLabel = "250ml",
+    ),
+    CatalogProduct(
+        id = "4",
+        name = "Extra cuko 150ml (pemsoy)",
+        price = 9_000L,
+        badgeColor1 = Color(0xFF6B371E),
+        badgeColor2 = Color(0xFF34180B),
+        badgeLabel = "150ml",
+    ),
+    CatalogProduct(
+        id = "5",
+        name = "Kentang Mustofa (PESAN DULU)",
+        subtitle = "2 varian",
+        price = 87_000L,
+        badgeColor1 = Color(0xFFE0A952),
+        badgeColor2 = Color(0xFF8C5A19),
+        badgeLabel = "KM",
+    ),
+    CatalogProduct(
+        id = "6",
+        name = "Kapal selam (isi telur)",
+        subtitle = "± 900 gram",
+        price = 87_000L,
+        badgeColor1 = Color(0xFFD9C3A3),
+        badgeColor2 = Color(0xFF7A6852),
+        badgeLabel = "KS",
+    ),
+    CatalogProduct(
+        id = "7",
+        name = "Pempek lenjer",
+        subtitle = "±900 gram",
+        price = 85_000L,
+        badgeColor1 = Color(0xFFCBB18B),
+        badgeColor2 = Color(0xFF6E5B41),
+        badgeLabel = "PL",
+    ),
+)
+
+/** `0` prefix becomes `62`; an existing `62` prefix is kept. */
+fun normalizePhoneTo62(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    return when {
+        digits.startsWith("0") -> "62" + digits.substring(1)
+        digits.startsWith("62") -> digits
+        digits.isNotEmpty() -> "62$digits"
+        else -> ""
+    }
+}
