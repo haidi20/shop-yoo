@@ -1,0 +1,20 @@
+[package]
+name = "stream-engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+futures = { workspace = true, optional = true }
+retina = { workspace = true, optional = true }
+pretty-hex = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+openh264 = "0.5"
+
+[features]
+default = []
+rtsp = ["dep:futures", "dep:retina", "dep:tokio", "dep:url"]

@@ -1,0 +1,56 @@
+﻿# Rust
+/target/
+**/target/
+*.rlib
+*.rmeta
+
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Native libs built from Rust
+android/app/src/main/jniLibs/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# JVM crash dumps from Gradle/Kotlin daemons
+hs_err_pid*.log
+replay_pid*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Large media & models
+testdata/videos/
+testdata/frames/
+*.onnx
+*.mp4
+*.mkv

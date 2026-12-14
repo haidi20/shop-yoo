@@ -1,0 +1,1 @@
+| M-1 | **Keputusan ADR 0009** (jalur pipeline video) | satu kalimat: A (Media3 penuh), B (Rust penuh), C (hybrid, debug-only), atau 	unda | ~1 menit | R-P1-2: decoder H.264/H.265 + ANativeWindow, atau kontrak frame untuk opsi A (Rust masih memegang validasi width * height * 3 dan kebijakan frame terbaru) | ~1 menit
