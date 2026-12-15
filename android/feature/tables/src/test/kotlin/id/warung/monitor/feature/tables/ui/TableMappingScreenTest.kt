@@ -3,6 +3,7 @@ package id.warung.monitor.feature.tables.ui
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -60,6 +61,8 @@ class TableMappingScreenTest {
         onSave: () -> Unit = {},
         onAddTable: () -> Unit = {},
         onLabelChange: (TableId, String) -> Unit = { _, _ -> },
+        onRemoveTable: (TableId) -> Unit = {},
+        onRemoveVertex: (TableId, Int) -> Unit = { _, _ -> },
         onResetMap: () -> Unit = {},
         onBack: () -> Unit = {},
     ) {
@@ -74,8 +77,8 @@ class TableMappingScreenTest {
                 onSelectVertex = {},
                 onAddPoint = {},
                 onMoveVertex = { _, _, _ -> },
-                onRemoveVertex = { _, _ -> },
-                onRemoveTable = {},
+                onRemoveVertex = onRemoveVertex,
+                onRemoveTable = onRemoveTable,
                 onLabelChange = onLabelChange,
                 onUndo = {},
                 onRedo = {},
@@ -155,7 +158,28 @@ class TableMappingScreenTest {
 
         composeRule.onNodeWithText("Peta dibuat untuk 16:9", substring = true).assertExists()
         composeRule.onNodeWithText("Mulai ulang").performClick()
+        composeRule.onNodeWithTag("confirm-reset-map").assertExists()
+        composeRule.runOnIdle { assertEquals(0, reset) }
+        composeRule.onNodeWithTag("confirm-reset-map").performClick()
         composeRule.runOnIdle { assertEquals(1, reset) }
+    }
+
+    @Test
+    fun removing_a_table_waits_for_confirmation() {
+        var removed: TableId? = null
+        render(
+            state(tables = listOf(validTable)),
+            onRemoveTable = { removed = it },
+        )
+
+        composeRule.onNodeWithContentDescription("Hapus Meja 01").performClick()
+
+        composeRule.onNodeWithTag("confirm-remove-table").assertExists()
+        composeRule.runOnIdle { assertEquals(null, removed) }
+
+        composeRule.onNodeWithTag("confirm-remove-table").performClick()
+
+        composeRule.runOnIdle { assertEquals(TableId("meja-01"), removed) }
     }
 
     @Test

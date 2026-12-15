@@ -96,7 +96,7 @@ class SyncSettingsScreenTest {
     }
 
     @Test
-    fun a_stored_token_can_be_removed_from_the_screen() {
+    fun a_stored_token_is_removed_only_after_confirmation() {
         var cleared = 0
         render(
             state = SyncSettingsState(
@@ -108,6 +108,11 @@ class SyncSettingsScreenTest {
         )
 
         composeRule.onNodeWithTag("sync-clear-token").performClick()
+
+        composeRule.onNodeWithTag("sync-clear-token-confirm").assertExists()
+        assertEquals(0, cleared)
+
+        composeRule.onNodeWithTag("sync-clear-token-confirm").performClick()
 
         assertEquals(1, cleared)
     }

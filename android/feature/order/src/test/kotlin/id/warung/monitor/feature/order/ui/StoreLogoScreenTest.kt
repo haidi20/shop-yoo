@@ -46,7 +46,7 @@ class StoreLogoScreenTest {
     }
 
     @Test
-    fun stored_logo_is_previewed_and_delete_clears_it() {
+    fun stored_logo_is_previewed_and_delete_clears_it_after_confirmation() {
         var saved: StoreSettings? = null
         composeRule.setContent {
             StoreLogoScreen(
@@ -58,6 +58,11 @@ class StoreLogoScreenTest {
 
         composeRule.onNodeWithTag("logo-preview").assertExists()
         composeRule.onNodeWithTag("logo-delete").assertIsEnabled().performClick()
+
+        composeRule.onNodeWithTag("logo-delete-confirm").assertExists()
+        assertEquals(null, saved)
+
+        composeRule.onNodeWithTag("logo-delete-confirm").performClick()
 
         assertEquals(null, saved?.logo)
     }

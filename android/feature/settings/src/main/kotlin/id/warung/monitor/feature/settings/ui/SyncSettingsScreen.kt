@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,10 +30,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -64,6 +69,7 @@ fun SyncSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var confirmingClearToken by remember { mutableStateOf(false) }
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -170,7 +176,7 @@ fun SyncSettingsScreen(
 
                 if (state.hasSavedToken) {
                     OutlinedButton(
-                        onClick = onClearToken,
+                        onClick = { confirmingClearToken = true },
                         enabled = !state.saving,
                         modifier = Modifier.fillMaxWidth().testTag("sync-clear-token"),
                     ) {
@@ -207,5 +213,32 @@ fun SyncSettingsScreen(
                 }
             }
         }
+    }
+
+    if (confirmingClearToken) {
+        AlertDialog(
+            onDismissRequest = { confirmingClearToken = false },
+            title = { Text("Hapus token tersimpan?") },
+            text = {
+                Text(
+                    "Token perangkat dihapus dari perangkat ini. Alamat server tetap " +
+                        "disimpan; masukkan token baru untuk sinkronisasi lagi.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingClearToken = false
+                        onClearToken()
+                    },
+                    modifier = Modifier.testTag("sync-clear-token-confirm"),
+                ) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingClearToken = false }) { Text("Batal") }
+            },
+        )
     }
 }
