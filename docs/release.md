@@ -51,6 +51,12 @@ Aturan:
 APK debug membengkak 186 MB tanpa perangkat target. Setelah filter: 143 MB. Jangan
 menambah ABI tanpa memperbarui tabel ini dan menguji perangkat nyata.
 
+Build rilis memakai ABI split: `:app:assembleRelease` menghasilkan satu APK per ABI
+(`app-<abi>-release.apk`) tanpa APK universal, jadi perangkat warung hanya memasang
+library native untuk ABI-nya sendiri. Build debug tetap satu APK universal
+(`app-universal-debug.apk`) untuk instalasi cepat saat pengembangan. APK rilis harus
+di-sign sebelum dipasang.
+
 Perangkat minimum mengikuti [`device-compatibility.md`](device-compatibility.md):
 Android 10, RAM 3 GB, storage 1 GB, dan warm-up model lulus. Untuk operasional,
 disarankan tablet 4 GB+ dengan charger permanen dan ventilasi.

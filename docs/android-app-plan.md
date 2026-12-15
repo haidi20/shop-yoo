@@ -1274,7 +1274,7 @@ K8 sinkronisasi + monitoring                       ~5 hari
 | Lint | `./gradlew :app:lintDebug` |
 | Instrumented (butuh perangkat) | `./gradlew :app:connectedDebugAndroidTest` |
 | Format | `./gradlew ktlintCheck detekt` |
-| APK ke perangkat | `adb install -r app/build/outputs/apk/debug/app-debug.apk` |
+| APK ke perangkat | `adb install -r app/build/outputs/apk/debug/app-universal-debug.apk` |
 | Log stream | `adb logcat -s StreamService:* HomeViewModel:*` |
 
 Gate sebelum merge: `assembleDebug` + `testDebugUnitTest` + `lintDebug` hijau, dan

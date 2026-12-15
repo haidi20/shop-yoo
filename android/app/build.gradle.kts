@@ -27,6 +27,18 @@ android {
         }
     }
 
+    // The prod build ships one APK per ABI so a shop device installs only its
+    // own native libraries. The per-variant wiring below keeps the debug build
+    // as a single universal APK, so existing install scripts keep working.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -76,6 +88,19 @@ android {
         release {
             isMinifyEnabled = false
             buildConfigField("boolean", "DEV_MODE", "false")
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val isRelease = variant.buildType == "release"
+        variant.outputs.forEach { output ->
+            val isAbiSplit = output.filters.any {
+                it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+            }
+            // Release: only the per-ABI APKs. Debug: only the universal APK.
+            output.enabled.set(if (isRelease) isAbiSplit else !isAbiSplit)
         }
     }
 }

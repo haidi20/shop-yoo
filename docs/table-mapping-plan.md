@@ -450,7 +450,7 @@ repo terkini ada di [`status.md`](status.md)):
   `:app:testDebugUnitTest`, `:app:assembleDebug`, dan `:app:lintDebug`.
 - 81 test hijau (0 gagal): `core:model` 29, `core:database` 5,
   `feature:tables` 47 (termasuk 10 test Compose `TableMappingScreenTest`).
-- `:app:assembleDebug` menghasilkan `android/app/build/outputs/apk/debug/app-debug.apk`
+- `:app:assembleDebug` menghasilkan `android/app/build/outputs/apk/debug/app-universal-debug.apk`
   (32.3 MB).
 - `:app:lintDebug` nol error; 21 warning sisa semuanya versi dependensi
   (`NewerVersionAvailable`, `GradleDependency`, `AndroidGradlePluginVersion`)
