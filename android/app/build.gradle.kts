@@ -6,6 +6,22 @@
     alias(libs.plugins.hilt)
 }
 
+// Optional release keystore, read from keystore.properties at the android/
+// root (git-ignored). Without it the release build is signed with the debug key.
+val releaseKeystore: Map<String, String>? = rootProject.file("keystore.properties")
+    .takeIf { it.exists() }
+    ?.readLines()
+    ?.mapNotNull { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+            null
+        } else {
+            val (key, value) = trimmed.split("=", limit = 2)
+            key.trim() to value.trim()
+        }
+    }
+    ?.toMap()
+
 android {
     namespace = "id.warung.monitor"
     compileSdk = 36
@@ -79,6 +95,20 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
+    // Release signing: the real key lives in CI (docs/release.md). Locally the
+    // release variant falls back to the debug key so a split APK can be
+    // sideloaded for testing; never distribute a debug-signed release APK.
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore["storeFile"])
+                storePassword = releaseKeystore["storePassword"]
+                keyAlias = releaseKeystore["keyAlias"]
+                keyPassword = releaseKeystore["keyPassword"]
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // Dev mode adds a "devel" label and seeds a local video camera.
@@ -88,6 +118,11 @@ android {
         release {
             isMinifyEnabled = false
             buildConfigField("boolean", "DEV_MODE", "false")
+            signingConfig = if (releaseKeystore != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
