@@ -388,3 +388,15 @@ pemilih kontak:
   dihapus serta tidak bisa dibatalkan. Tombol "Hapus" di dialog juga merah
   (`settings-delete-confirm`); "Batal" tetap ada (`settings-delete-cancel`).
 - Konfirmasi memanggil `onDelete`, lalu pengaturan kembali ke default.
+
+## 20. Dialog "Kompatibilitas Aplikasi Android" tidak ditampilkan (2026-12-15)
+
+Android 16 di perangkat 16 KB menampilkan dialog peringatan
+"Kompatibilitas Aplikasi Android" saat app memakai backcompat 16 KB. Manifest
+aplikasi kini menyetel `android:pageSizeCompat="enabled"` pada `<application>`,
+sehingga app tetap berjalan dalam mode kompatibilitas tetapi dialog peringatan
+itu tidak muncul lagi (sesuai dokumentasi Android "Support 16 KB page sizes").
+
+Dipakai `enabled`, bukan `disabled`: `disabled` mematikan mode kompatibilitas
+dan library native 4 KB yang ada (mis. `libdecoder_jni.so`) berisiko gagal
+dimuat. Solusi jangka panjangnya tetap menyelaraskan semua `.so` ke 16 KB.
