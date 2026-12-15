@@ -254,6 +254,15 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     tersimpan. Mode terang harus tetap terbaca (kontras teks/latar memadai);
     palet gelap MVP mengikuti `docs/mvp-order-struk.md` (BgBlack `0xFF0B0B0B`,
     CardDark `0xFF171717`, WaGreen `0xFF25D366`).
+17. **`versionCode` di perangkat tidak boleh turun.** Setiap build yang
+    dibagikan atau dipasang harus punya `versionCode` lebih tinggi dari yang
+    sudah terpasang di perangkat uji, karena Android menolak instalasi dengan
+    versionCode lebih rendah ("App not installed" tanpa detail). Sebelum
+    menurunkan atau mempertahankan `versionCode`, cek dulu versi terpasang
+    (`adb shell dumpsys package <applicationId>`); bila perangkat sudah memegang
+    versi lebih tinggi, naikkan `versionCode` di
+    `android/app/build.gradle.kts` atau minta pengguna menghapus aplikasi lama,
+    dan sebutkan konsekuensinya (data lokal hilang saat uninstall).
 
 ## 5. Gate verifikasi
 
