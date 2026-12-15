@@ -33,7 +33,10 @@ android {
         // Nothing has been uploaded to Play Store yet, so the counter starts
         // at 1. Every later sideload or upload must increase it.
         versionCode = 1
-        versionName = "0.2.0-dev"
+        // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
+        // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
+        // The `-dev` suffix is added only by the debug build below.
+        versionName = "0.2.0"
         // The on-device benchmark is an instrumented test, so it needs a runner.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -116,6 +119,9 @@ android {
             // Dev mode adds a "devel" label and seeds a local video camera.
             // Release keeps it off so a shop device never shows test footage.
             buildConfigField("boolean", "DEV_MODE", "true")
+            // The APK shared with a warung is a release build without this
+            // suffix; debug installs stay clearly marked as dev.
+            versionNameSuffix = "-dev"
         }
         release {
             isMinifyEnabled = false
