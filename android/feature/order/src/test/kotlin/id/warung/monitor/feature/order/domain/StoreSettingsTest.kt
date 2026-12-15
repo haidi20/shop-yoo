@@ -2,6 +2,7 @@ package id.warung.monitor.feature.order.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +49,19 @@ class StoreSettingsTest {
         assertFalse(text.contains("No HP Toko :"))
         assertEquals("0812", hidden.phone)
         assertEquals("warunga", hidden.tiktok)
+    }
+
+    @Test
+    fun logo_is_compared_by_content_and_reports_when_present() {
+        val png = byteArrayOf(1, 2, 3)
+        val withLogo = StoreSettings(logo = png)
+
+        assertTrue(withLogo.hasLogo)
+        assertFalse(StoreSettings().hasLogo)
+        assertFalse(StoreSettings(logo = byteArrayOf()).hasLogo)
+        // A Room round trip yields a new array with the same bytes.
+        assertEquals(withLogo, StoreSettings(logo = png.copyOf()))
+        assertEquals(withLogo.hashCode(), StoreSettings(logo = png.copyOf()).hashCode())
+        assertNotEquals(withLogo, StoreSettings(logo = byteArrayOf(1, 2)))
     }
 }

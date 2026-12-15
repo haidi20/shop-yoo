@@ -1,0 +1,79 @@
+package id.warung.monitor.feature.order.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+
+/**
+ * Loads a picked logo and stores it as a small PNG.
+ *
+ * The logo goes into one Room row and is drawn at most 120 px wide on the
+ * receipt, so the picker result is decoded with a sample size that keeps the
+ * long edge near [MAX_EDGE_PX]. A 12 MP phone photo therefore becomes a few
+ * kilobytes instead of tens of megabytes, and the BLOB stays cheap to read on
+ * every store-settings emission.
+ */
+object LogoImage {
+
+    /** Longest edge kept in the database. */
+    const val MAX_EDGE_PX: Int = 480
+
+    /** Hard cap after compression; anything larger is rejected. */
+    const val MAX_BYTES: Int = 512 * 1024
+
+    /** Decodes [uri] and returns a downscaled PNG, or null when unreadable. */
+    fun loadPng(context: Context, uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input)
+        }?.let { source ->
+            val scaled = downscale(source)
+            ByteArrayOutputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                if (scaled !== source) scaled.recycle()
+                out.toByteArray().takeIf { it.size <= MAX_BYTES }
+            }
+        }
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    /** Decodes a stored PNG for preview or receipt drawing; null when invalid. */
+    fun decode(bytes: ByteArray?): Bitmap? {
+        if (bytes == null || bytes.isEmpty()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+
+    /** Power-of-two sample that keeps the decoded long edge at or under [maxEdge]. */
+    private fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= maxEdge) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun downscale(source: Bitmap): Bitmap {
+        val longest = maxOf(source.width, source.height)
+        if (longest <= MAX_EDGE_PX) return source
+        val ratio = MAX_EDGE_PX.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            source,
+            (source.width * ratio).toInt().coerceAtLeast(1),
+            (source.height * ratio).toInt().coerceAtLeast(1),
+            true,
+        )
+    }
+}

@@ -27,7 +27,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Create order screen; it is additive and old tables are untouched.
  * Version 9 adds the single-row `store_settings` table used by the receipt
  * header and the store settings screen. Version 10 adds its `time_zone`
- * column; existing rows default to WITA.
+ * column; existing rows default to WITA. Version 11 adds the optional store
+ * `logo` PNG to the same row.
  */
 @Database(
     entities = [
@@ -60,7 +61,7 @@ abstract class MonitorDatabase : RoomDatabase() {
     abstract fun storeSettings(): StoreSettingsDao
 
     companion object {
-        const val VERSION: Int = 10
+        const val VERSION: Int = 11
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -281,6 +282,13 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the optional receipt logo; existing rows simply have none. */
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `store_settings` ADD COLUMN `logo` BLOB")
+            }
+        }
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -293,6 +301,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
                 .build()
     }

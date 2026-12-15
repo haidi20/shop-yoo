@@ -11,6 +11,9 @@ import androidx.room.PrimaryKey
  * row on the receipt; the saved value stays so the cashier can show it again.
  * `time_zone` is an IANA id (default `Asia/Makassar`) applied only when data
  * is displayed; timestamps themselves stay UTC epoch millis.
+ * `logo` is the already-downscaled PNG shown on the receipt header, null when
+ * the store has no logo. It lives in this row so a logo can never outlive the
+ * settings it belongs to.
  */
 @Entity(tableName = "store_settings")
 data class StoreSettingsEntity(
@@ -29,7 +32,35 @@ data class StoreSettingsEntity(
     val showTiktok: Boolean,
     @ColumnInfo(name = "time_zone", defaultValue = "Asia/Makassar")
     val timeZone: String = DEFAULT_TIME_ZONE,
+    @ColumnInfo(name = "logo")
+    val logo: ByteArray? = null,
 ) {
+    // Room entities compare by value; the logo needs its own equals/hashCode.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is StoreSettingsEntity) return false
+        return id == other.id &&
+            name == other.name &&
+            phone == other.phone &&
+            tiktok == other.tiktok &&
+            showPhone == other.showPhone &&
+            showTiktok == other.showTiktok &&
+            timeZone == other.timeZone &&
+            logo.contentEquals(other.logo)
+    }
+
+    override fun hashCode(): Int {
+        var result = id
+        result = 31 * result + name.hashCode()
+        result = 31 * result + phone.hashCode()
+        result = 31 * result + tiktok.hashCode()
+        result = 31 * result + showPhone.hashCode()
+        result = 31 * result + showTiktok.hashCode()
+        result = 31 * result + timeZone.hashCode()
+        result = 31 * result + (logo?.contentHashCode() ?: 0)
+        return result
+    }
+
     companion object {
         /** The table holds exactly one row; this is its key. */
         const val SINGLETON_ID: Int = 1

@@ -32,6 +32,13 @@ class ReceiptRenderer(private val context: Context) {
             textSize = 25f
             typeface = Typeface.MONOSPACE
         }
+        // The logo sits above the title, centered and capped so a square or
+        // wide image never pushes the receipt text off the page.
+        val logo = LogoImage.decode(store.logo)
+        val logoRatio = logo?.let { image ->
+            minOf((width - padding * 2) / image.width, MAX_LOGO_HEIGHT / image.height, 1f)
+        }
+        val logoHeight = logo?.let { (it.height * (logoRatio ?: 1f)).toInt() } ?: 0
         // Wrap long product names so no text is cut off at the right edge.
         val wrapped = lines.flatMap { line ->
             var rest = line
@@ -45,11 +52,25 @@ class ReceiptRenderer(private val context: Context) {
             if (out.isEmpty()) out += ""
             out
         }
-        val height = (wrapped.size * lineHeight + 140f).toInt().coerceAtLeast(480)
+        val height = (wrapped.size * lineHeight + 140f + logoHeight + LOGO_GAP)
+            .toInt().coerceAtLeast(480)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.parseColor("#F8F8F6"))
         var y = 70f
+        if (logo != null && logoRatio != null) {
+            val drawWidth = (logo.width * logoRatio).toInt()
+            val drawHeight = (logo.height * logoRatio).toInt()
+            val left = ((width - drawWidth) / 2f)
+            canvas.drawBitmap(
+                logo,
+                null,
+                android.graphics.RectF(left, y - 40f, left + drawWidth, y - 40f + drawHeight),
+                null,
+            )
+            y += drawHeight + LOGO_GAP
+            logo.recycle()
+        }
         wrapped.forEachIndexed { index, line ->
             paint.isFakeBoldText = index == 0 || line.startsWith("Total Harga")
             canvas.drawText(line, padding, y, paint)
@@ -63,5 +84,13 @@ class ReceiptRenderer(private val context: Context) {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     } catch (_: Exception) {
         null
+    }
+
+    private companion object {
+        /** Tallest the logo may be drawn, so the text keeps most of the page. */
+        const val MAX_LOGO_HEIGHT = 160f
+
+        /** Space between the logo and the receipt title. */
+        const val LOGO_GAP = 24f
     }
 }

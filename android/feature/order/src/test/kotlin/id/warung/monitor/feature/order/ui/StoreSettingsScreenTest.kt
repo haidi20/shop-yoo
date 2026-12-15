@@ -66,4 +66,37 @@ class StoreSettingsScreenTest {
         assertEquals(false, saved?.showPhone)
         assertEquals(false, saved?.showTiktok)
     }
+
+    @Test
+    fun logo_card_offers_pick_only_and_remove_when_a_logo_exists() {
+        // 1x1 PNG is enough: the preview only decodes the stored bytes.
+        val onePixelPng = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            android.util.Base64.DEFAULT,
+        )
+        val current = mutableStateOf(StoreSettings(logo = onePixelPng))
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = current.value,
+                onChange = { current.value = it },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-logo-preview").assertExists()
+        composeRule.onNodeWithTag("settings-logo-remove").assertExists()
+
+        composeRule.onNodeWithTag("settings-logo-remove").performClick()
+        assertEquals(null, current.value.logo)
+    }
+
+    @Test
+    fun logo_card_hides_preview_and_remove_without_a_logo() {
+        composeRule.setContent {
+            StoreSettingsScreen(settings = StoreSettings(), onChange = {})
+        }
+
+        composeRule.onNodeWithTag("settings-logo-pick").assertExists()
+        composeRule.onNodeWithTag("settings-logo-preview").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-logo-remove").assertDoesNotExist()
+    }
 }

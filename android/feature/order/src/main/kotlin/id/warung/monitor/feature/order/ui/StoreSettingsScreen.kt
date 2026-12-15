@@ -1,7 +1,12 @@
 package id.warung.monitor.feature.order.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,19 +41,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 
@@ -58,7 +71,8 @@ private val DeleteRed = Color(0xFFD32F2F)
  * The two switches only hide a row on the receipt; the typed value stays so it
  * can be shown again. There is no save button: every edit is reported through
  * [onChange], and the caller debounces it into the local database. [onDelete]
- * removes the row so the app falls back to the default store identity.
+ * removes the row so the app falls back to the default store identity. The
+ * logo is picked from the gallery and stored with the same row.
  */
 @Composable
 fun StoreSettingsScreen(
@@ -72,6 +86,16 @@ fun StoreSettingsScreen(
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        uri?.let { picked ->
+            LogoImage.loadPng(context, picked)?.let { png ->
+                onChange(settings.copy(logo = png))
+            }
+        }
+    }
 
     // Leaving the screen flushes the last edit that may still be inside the
     // caller's debounce window.
@@ -141,6 +165,18 @@ fun StoreSettingsScreen(
             placeholder = "@cemilinpempek",
             onValueChange = { onChange(settings.copy(tiktok = it)) },
             tag = "settings-tiktok",
+        )
+        StoreLogoCard(
+            colors = colors,
+            settings = settings,
+            onPick = {
+                logoPicker.launch(
+                    PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            },
+            onRemove = { onChange(settings.copy(logo = null)) },
         )
         ToggleRow(
             colors = colors,
@@ -284,7 +320,7 @@ fun StoreSettingsScreen(
             title = { Text("Hapus pengaturan toko?") },
             text = {
                 Text(
-                    "Nama toko, no HP, TikTok, zona waktu, dan pilihan tampil akan " +
+                    "Nama toko, logo, no HP, TikTok, zona waktu, dan pilihan tampil akan " +
                         "dihapus. Pengaturan kembali ke default dan tidak bisa dibatalkan.",
                 )
             },
@@ -312,6 +348,76 @@ fun StoreSettingsScreen(
                 }
             },
         )
+    }
+}
+
+/**
+ * Logo row: preview of the stored PNG plus pick/remove actions.
+ *
+ * The logo is optional; without one the receipt keeps its text-only header.
+ */
+@Composable
+private fun StoreLogoCard(
+    colors: OrderColors,
+    settings: StoreSettings,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val logo = remember(settings.logo) {
+        LogoImage.decode(settings.logo)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "Logo toko", color = colors.textPrimary, fontSize = 15.sp)
+            Text(
+                text = if (settings.hasLogo) {
+                    "Logo tampil di atas judul struk"
+                } else {
+                    "Belum ada logo; struk hanya berisi teks"
+                },
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        if (logo != null) {
+            Image(
+                bitmap = logo.asImageBitmap(),
+                contentDescription = "Pratinjau logo toko",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .testTag("settings-logo-preview"),
+            )
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.testTag("settings-logo-remove"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = "Hapus logo toko",
+                    tint = colors.textSecondary,
+                )
+            }
+        }
+        IconButton(
+            onClick = onPick,
+            modifier = Modifier.testTag("settings-logo-pick"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AddPhotoAlternate,
+                contentDescription = "Pilih logo toko",
+                tint = colors.accent,
+            )
+        }
     }
 }
 
