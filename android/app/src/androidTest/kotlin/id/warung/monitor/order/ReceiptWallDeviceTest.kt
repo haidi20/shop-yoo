@@ -24,7 +24,8 @@ import org.junit.Test
  */
 class ReceiptWallDeviceTest {
 
-    private val padding = 44f
+    /** Side margin of the receipt bitmap; keep in sync with ReceiptRenderer. */
+    private val padding = 20f
     private val separator = "==============================="
 
     private fun wall(): Int {
@@ -106,5 +107,23 @@ class ReceiptWallDeviceTest {
                 showPhone = false,
             ),
         )
+    }
+
+    @Test
+    fun long_tiktok_handle_and_phone_are_drawn_whole() {
+        val handle = "cemilinpempek_samarinda"
+        val phone = "081234567890"
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+        }
+        val row = "TikTok: @$handle  No HP Toko: $phone"
+
+        // At the contact size the row fits the wall, so no ellipsis is needed.
+        assertTrue(
+            "contact row ${paint.measureText(row)} crosses the wall ${wall()}",
+            paint.measureText(row) <= wall(),
+        )
+        renderAndCheck(StoreSettings(name = "Warung A", tiktok = handle, phone = phone))
     }
 }

@@ -163,8 +163,8 @@ class OrderRepositoryTest {
         val text = buildOrderText(receiptState, store)
 
         assertTrue(text.startsWith("*WARUNG A*"))
-        assertTrue(text.contains("No HP Toko : 0812"))
-        assertFalse(text.contains("TikTok :"))
+        assertTrue(text.contains("No HP Toko: 0812"))
+        assertFalse(text.contains("TikTok:"))
         // Date only: the receipt drops the clock from the zone format.
         val dateOnly = store.timeZone.format(1_000L).substringBeforeLast(' ')
         val dateLine = text.lines().single { it.startsWith("Tgl Pesanan") }

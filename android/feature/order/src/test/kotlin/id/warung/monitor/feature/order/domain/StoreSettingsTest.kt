@@ -30,13 +30,13 @@ class StoreSettingsTest {
         )
         assertTrue(text.startsWith("*WARUNG A*"))
         // One line: TikTok on the left, the store phone on the right edge.
-        val contactLine = text.lines().single { it.contains("TikTok :") }
-        assertTrue(contactLine.startsWith("TikTok : @warunga"))
-        assertTrue(contactLine.endsWith("No HP Toko : 0812"))
+        val contactLine = text.lines().single { it.contains("TikTok:") }
+        assertTrue(contactLine.startsWith("TikTok: @warunga"))
+        assertTrue(contactLine.endsWith("No HP Toko: 0812"))
         // Long pairs fall back to a single space; the PNG still draws the
         // phone at the right edge of the wall.
         assertTrue(contactLine.length >= 31)
-        assertFalse(text.lines().any { it.trimStart().startsWith("No HP Toko :") })
+        assertFalse(text.lines().any { it.trimStart().startsWith("No HP Toko:") })
     }
 
     @Test
@@ -45,11 +45,11 @@ class StoreSettingsTest {
             CreateOrderUiState(),
             StoreSettings(name = "Warung A", phone = "08", tiktok = "w"),
         )
-        val contactLine = text.lines().single { it.contains("TikTok :") }
+        val contactLine = text.lines().single { it.contains("TikTok:") }
 
         assertEquals(31, contactLine.length)
-        assertTrue(contactLine.startsWith("TikTok : @w"))
-        assertTrue(contactLine.endsWith("No HP Toko : 08"))
+        assertTrue(contactLine.startsWith("TikTok: @w"))
+        assertTrue(contactLine.endsWith("No HP Toko: 08"))
     }
 
     @Test
@@ -58,7 +58,7 @@ class StoreSettingsTest {
             CreateOrderUiState(),
             StoreSettings(name = "Warung A", phone = "0812", showTiktok = false),
         )
-        val line = text.lines().single { it.contains("No HP Toko :") }
+        val line = text.lines().single { it.contains("No HP Toko:") }
 
         assertEquals(31, line.length)
         assertTrue(line.endsWith("0812"))
@@ -107,8 +107,8 @@ class StoreSettingsTest {
             showTiktok = false,
         )
         val text = buildOrderText(CreateOrderUiState(), hidden)
-        assertFalse(text.contains("TikTok :"))
-        assertFalse(text.contains("No HP Toko :"))
+        assertFalse(text.contains("TikTok:"))
+        assertFalse(text.contains("No HP Toko:"))
         assertEquals("0812", hidden.phone)
         assertEquals("warunga", hidden.tiktok)
     }

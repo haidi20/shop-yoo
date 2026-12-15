@@ -49,7 +49,9 @@ class ReceiptRenderer(private val context: Context) {
         state: CreateOrderUiState,
         store: StoreSettings = StoreSettings(),
     ): Bitmap {
-        val padding = 44f
+        // Thin side margin: the receipt is shared as a photo, so a wide
+        // white band around the text only made the content look smaller.
+        val padding = 20f
         // 30 px spacing for the 20 px monospace text: still airy enough to
         // read a wrapped product name as separate lines, without the gaps of
         // the old 25/38 pairing.
@@ -155,34 +157,45 @@ class ReceiptRenderer(private val context: Context) {
             val contactLine = isStoreContact(line)
             paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
             // The store contact line is an annotation: smaller than the
-            // customer info and the product list. TikTok stays on the left;
-            // the store phone is right-aligned on the same row.
+            // customer info and the product list. TikTok stays on the left
+            // and the store phone follows it on the same row.
             paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
             if (contactLine) {
                 val (leftRaw, phone) = splitContactRow(line)
+                // Both columns sit next to each other, so the space between
+                // the TikTok and phone colons stays tight instead of being
+                // stretched to the right wall.
+                val gap = if (leftRaw.isEmpty() || phone.isEmpty()) 0f else CONTACT_COLUMN_GAP
+                // The row shrinks a step before any text is cut, so a long
+                // TikTok handle still appears in full.
+                paint.textSize = contactTextSize(
+                    tiktok = leftRaw,
+                    phone = phone,
+                    wall = wall,
+                    gap = gap,
+                    measure = measure,
+                    base = STORE_CONTACT_TEXT_SIZE,
+                    min = MIN_STORE_CONTACT_TEXT_SIZE,
+                )
                 val (left, right) = storeContactColumns(
                     tiktok = leftRaw,
                     phone = phone,
                     wall = wall,
-                    gap = CONTACT_COLUMN_GAP,
+                    gap = gap,
                     measure = measure,
                 )
-                if (phone.isEmpty()) {
-                    canvas.drawText(left, padding, baseline, paint)
-                } else {
-                    if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
-                    if (right.isNotEmpty()) {
-                        // Right edge is the wall, not the image edge: when
-                        // the page is wider than the wall the phone still
-                        // stops at the same column as the separator.
-                        val rightEdge = minOf(padding + wall, width - padding)
-                        canvas.drawText(
-                            right,
-                            (rightEdge - measure(right)).coerceAtLeast(padding),
-                            baseline,
-                            paint,
-                        )
-                    }
+                if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
+                if (right.isNotEmpty()) {
+                    val x = storeContactX(
+                        left = left,
+                        right = right,
+                        wall = wall,
+                        gap = gap,
+                        padding = padding,
+                        pageWidth = width,
+                        measure = measure,
+                    )
+                    canvas.drawText(right, x.coerceAtLeast(padding), baseline, paint)
                 }
             } else {
                 val x = if (isTitle || line.startsWith(THANK_YOU)) {
@@ -210,12 +223,15 @@ class ReceiptRenderer(private val context: Context) {
         /** Store phone/TikTok rows, a step smaller than the body text. */
         const val STORE_CONTACT_TEXT_SIZE = 13f
 
+        /** Smallest contact size before the row is cut instead of shrunk. */
+        const val MIN_STORE_CONTACT_TEXT_SIZE = 9f
+
         /** Smallest blank space between TikTok and the store phone. */
         private const val CONTACT_COLUMN_GAP = 8f
 
         /** True for the single store contact row (`TikTok`/`No HP Toko`). */
         fun isStoreContact(line: String): Boolean =
-            line.startsWith("TikTok :") || line.contains("No HP Toko :")
+            line.startsWith("TikTok:") || line.contains("No HP Toko:")
 
         /** Space above the logo or the first text line. */
         const val TOP_PADDING = 40f
@@ -351,7 +367,7 @@ internal fun shrinkToFit(
         val space = text.lastIndexOf(' ', startIndex = cut - 1)
         if (space > 0) cut = space
     }
-    // Never drop the entire payload behind a label: `No HP Toko : ...` with
+    // Never drop the entire payload behind a label: `No HP Toko: ...` with
     // every digit gone would hide the phone. When the word boundary lands
     // right after the colon, keep one character of the value instead, but
     // only if it still fits.
@@ -396,6 +412,58 @@ internal fun storeContactColumns(
 }
 
 /**
+ * Text size for the store contact row: [base] when both columns fit [wall],
+ * smaller when they do not, so the TikTok handle and the store phone are
+ * drawn whole instead of being cut. Never goes below [min]; if even that is
+ * too wide, [storeContactColumns] still keeps the row inside the wall.
+ *
+ * Monospace advance scales linearly with the text size, so the size that
+ * makes the pair fit is a ratio; the fixed [gap] is subtracted first.
+ */
+internal fun contactTextSize(
+    tiktok: String,
+    phone: String,
+    wall: Float,
+    gap: Float,
+    measure: (String) -> Float,
+    base: Float,
+    min: Float,
+): Float {
+    val textWidth = measure(tiktok) + measure(phone)
+    if (textWidth <= 0f) return base
+    val available = wall - (if (tiktok.isEmpty() || phone.isEmpty()) 0f else gap)
+    if (textWidth <= available || available <= 0f) return base
+    // A 5% slack absorbs the rounding of the measured glyph advances: at the
+    // exact ratio the pair can still measure a hair wider than the wall.
+    val fit = base * available / textWidth * 0.95f
+    return fit.coerceIn(min, base)
+}
+
+/**
+ * x of the phone column of the store contact row.
+ *
+ * With TikTok drawn, the phone starts right after it plus [gap], so the two
+ * colons are close together instead of being stretched across the page. With
+ * no TikTok, the phone ends on the separator column ([wall] from [padding]),
+ * capped at the page edge so nothing crosses it.
+ */
+internal fun storeContactX(
+    left: String,
+    right: String,
+    wall: Float,
+    gap: Float,
+    padding: Float,
+    pageWidth: Int,
+    measure: (String) -> Float,
+): Float {
+    if (left.isEmpty()) {
+        val rightEdge = minOf(padding + wall, pageWidth - padding)
+        return rightEdge - measure(right)
+    }
+    return padding + measure(left) + gap
+}
+
+/**
  * Splits a store contact row into its TikTok column and its phone column.
  *
  * The phone-only row is padded on the left so it ends at the wall; taking the
@@ -403,7 +471,7 @@ internal fun storeContactColumns(
  * left column is trimmed, and the phone keeps its exact text.
  */
 internal fun splitContactRow(line: String): Pair<String, String> {
-    val phoneAt = line.indexOf("No HP Toko :")
+    val phoneAt = line.indexOf("No HP Toko:")
     return if (phoneAt < 0) {
         line.trim() to ""
     } else {

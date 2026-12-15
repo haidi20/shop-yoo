@@ -50,9 +50,9 @@ fun buildOrderText(
     // One contact line under the title: TikTok on the left, the store phone on
     // the right edge. The renderer draws it smaller than the customer info
     // and the product list.
-    val tiktokRow = "TikTok : ${store.tiktokHandle}"
+    val tiktokRow = "TikTok: ${store.tiktokHandle}"
         .takeIf { store.showTiktok && store.tiktokHandle.isNotEmpty() }
-    val phoneRow = "No HP Toko : ${store.phone.trim()}"
+    val phoneRow = "No HP Toko: ${store.phone.trim()}"
         .takeIf { store.showPhone && store.phone.isNotBlank() }
     when {
         tiktokRow != null && phoneRow != null ->

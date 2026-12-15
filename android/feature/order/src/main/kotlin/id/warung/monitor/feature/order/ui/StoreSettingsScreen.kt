@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -327,15 +326,16 @@ fun StoreSettingsScreen(
             // Same row as the receipt: TikTok on the left, the store phone on
             // the right. A preview that stacks them would not show what the
             // customer actually receives.
-            val tiktokRow = "TikTok : ${settings.tiktokHandle}"
+            val tiktokRow = "TikTok: ${settings.tiktokHandle}"
                 .takeIf { settings.showTiktok && settings.tiktok.isNotBlank() }
-            val phoneRow = "No HP Toko : ${settings.phone.trim()}"
+            val phoneRow = "No HP Toko: ${settings.phone.trim()}"
                 .takeIf { settings.showPhone && settings.phone.isNotBlank() }
             if (tiktokRow != null || phoneRow != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("settings-contact-preview"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = tiktokRow.orEmpty(),
@@ -351,7 +351,6 @@ fun StoreSettingsScreen(
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
                     )
                 }
             }
