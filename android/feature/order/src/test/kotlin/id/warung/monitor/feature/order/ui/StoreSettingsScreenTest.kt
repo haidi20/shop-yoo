@@ -83,6 +83,39 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun contact_preview_shows_tiktok_and_phone_on_one_row() {
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(
+                    name = "Warung A",
+                    tiktok = "warunga",
+                    phone = "0812",
+                ),
+                onChange = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-contact-preview").assertExists()
+    }
+
+    @Test
+    fun contact_preview_is_hidden_when_both_rows_are_switched_off() {
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(
+                    tiktok = "warunga",
+                    phone = "0812",
+                    showTiktok = false,
+                    showPhone = false,
+                ),
+                onChange = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-contact-preview").assertDoesNotExist()
+    }
+
+    @Test
     fun logo_row_shows_the_preview_and_opens_the_logo_page() {
         // 1x1 PNG is enough: the preview only decodes the stored bytes.
         val onePixelPng = android.util.Base64.decode(

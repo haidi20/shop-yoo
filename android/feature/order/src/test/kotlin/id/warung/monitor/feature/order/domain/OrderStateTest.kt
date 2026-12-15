@@ -88,6 +88,50 @@ class OrderStateTest {
     }
 
     @Test
+    fun aligned_line_with_one_free_space_keeps_the_price_at_the_wall() {
+        val left = "Qty 2"
+        val right = "Rp 160.000"
+        val filler = 31 - left.length - right.length - 1
+        val shortLeft = left + " ".repeat(filler)
+
+        val exact = alignedReceiptLine(shortLeft, right)
+
+        assertEquals(31, exact.length)
+        assertEquals(right, exact.takeLast(right.length))
+        assertEquals(shortLeft, exact.take(shortLeft.length))
+    }
+
+    @Test
+    fun a_completely_full_column_falls_back_to_one_space() {
+        // gap == 0 is not "room left": the documented fallback is one space,
+        // so the price is still separated even though the line grows to 32.
+        val left = "Qty 2" + " ".repeat(31 - 5 - "Rp 160.000".length)
+
+        val line = alignedReceiptLine(left, "Rp 160.000")
+
+        assertEquals(32, line.length)
+        assertEquals("$left Rp 160.000", line)
+    }
+
+    @Test
+    fun a_left_value_alone_wider_than_the_column_keeps_a_single_space() {
+        val line = alignedReceiptLine("A".repeat(40), "Rp 1.000")
+
+        assertEquals("A".repeat(40) + " Rp 1.000", line)
+    }
+
+    @Test
+    fun a_very_long_price_is_still_right_aligned_when_room_exists() {
+        val right = "Rp 9.999.999.999"
+
+        val line = alignedReceiptLine("Qty 9", right)
+
+        assertEquals(31, line.length)
+        assertTrue(line.startsWith("Qty 9"))
+        assertTrue(line.endsWith(right))
+    }
+
+    @Test
     fun phone_normalization_handles_zero_and_62_prefixes() {
         assertEquals("6281234", normalizePhoneTo62("081234"))
         assertEquals("6281234", normalizePhoneTo62("6281234"))

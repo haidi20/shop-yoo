@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -322,19 +324,36 @@ fun StoreSettingsScreen(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (settings.showTiktok && settings.tiktok.isNotBlank()) {
-                Text(
-                    text = "TikTok : ${settings.tiktokHandle}",
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                )
-            }
-            if (settings.showPhone && settings.phone.isNotBlank()) {
-                Text(
-                    text = "No HP Toko : ${settings.phone.trim()}",
-                    color = colors.textSecondary,
-                    fontSize = 13.sp,
-                )
+            // Same row as the receipt: TikTok on the left, the store phone on
+            // the right. A preview that stacks them would not show what the
+            // customer actually receives.
+            val tiktokRow = "TikTok : ${settings.tiktokHandle}"
+                .takeIf { settings.showTiktok && settings.tiktok.isNotBlank() }
+            val phoneRow = "No HP Toko : ${settings.phone.trim()}"
+                .takeIf { settings.showPhone && settings.phone.isNotBlank() }
+            if (tiktokRow != null || phoneRow != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings-contact-preview"),
+                ) {
+                    Text(
+                        text = tiktokRow.orEmpty(),
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = phoneRow.orEmpty(),
+                        color = colors.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         }
         Text(
