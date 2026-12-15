@@ -1,10 +1,5 @@
 package id.warung.monitor.feature.order.ui
 
-import android.net.Uri
-import androidx.core.content.FileProvider
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -20,13 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
-import java.io.File
 
 /** Destructive action color, readable on both themes with white text. */
 private val DeleteRed = Color(0xFFD32F2F)
@@ -75,8 +67,8 @@ private val DeleteRed = Color(0xFFD32F2F)
  * can be shown again. There is no save button: every edit is reported through
  * [onChange], and the caller debounces it into the local database. [onDelete]
  * removes the row so the app falls back to the default store identity. The
- * logo comes from the gallery or the camera and is stored with the same row;
- * its own switch hides it on the receipt without deleting it.
+ * logo row only summarizes the stored logo; picking, replacing, hiding or
+ * deleting it happens on [StoreLogoScreen], opened through [onOpenLogo].
  */
 @Composable
 fun StoreSettingsScreen(
@@ -84,39 +76,13 @@ fun StoreSettingsScreen(
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     onChange: (StoreSettings) -> Unit,
+    onOpenLogo: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
-    fun applyPickedLogo(uri: Uri) {
-        LogoImage.loadPng(context, uri)?.let { png ->
-            // A new logo is meant to be seen, so choosing one turns the switch on.
-            onChange(settings.copy(logo = png, showLogo = true))
-        }
-    }
-    val galleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri: Uri? ->
-        uri?.let(::applyPickedLogo)
-    }
-    // The camera app writes into a FileProvider URI in the app cache; the file
-    // is read back here and deleted afterwards either way.
-    var cameraTarget by remember { mutableStateOf<File?>(null) }
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture(),
-    ) { captured ->
-        val file = cameraTarget
-        cameraTarget = null
-        if (captured && file != null) {
-            applyPickedLogo(
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file),
-            )
-        }
-        file?.delete()
-    }
 
     // Leaving the screen flushes the last edit that may still be inside the
     // caller's debounce window.
@@ -187,37 +153,10 @@ fun StoreSettingsScreen(
             onValueChange = { onChange(settings.copy(tiktok = it)) },
             tag = "settings-tiktok",
         )
-        StoreLogoCard(
+        StoreLogoRow(
             colors = colors,
             settings = settings,
-            onPickGallery = {
-                galleryPicker.launch(
-                    PickVisualMediaRequest(
-                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                    ),
-                )
-            },
-            onTakePhoto = {
-                val dir = File(context.cacheDir, "logos").apply { mkdirs() }
-                val file = File(dir, "logo_${System.currentTimeMillis()}.jpg")
-                cameraTarget = file
-                cameraLauncher.launch(
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file),
-                )
-            },
-            onRemove = { onChange(settings.copy(logo = null)) },
-        )
-        ToggleRow(
-            colors = colors,
-            title = "Tampilkan logo di struk",
-            subtitle = if (settings.showsLogoOnReceipt) {
-                "Logo tampil di atas judul struk"
-            } else {
-                "Logo disembunyikan dari struk"
-            },
-            checked = settings.showLogo,
-            onCheckedChange = { onChange(settings.copy(showLogo = it)) },
-            tag = "settings-show-logo",
+            onOpen = onOpenLogo,
         )
         ToggleRow(
             colors = colors,
@@ -392,18 +331,12 @@ fun StoreSettingsScreen(
     }
 }
 
-/**
- * Logo row: preview of the stored PNG plus pick/remove actions.
- *
- * The logo is optional; without one the receipt keeps its text-only header.
- */
+/** Summary row; every logo change happens on the dedicated logo page. */
 @Composable
-private fun StoreLogoCard(
+private fun StoreLogoRow(
     colors: OrderColors,
     settings: StoreSettings,
-    onPickGallery: () -> Unit,
-    onTakePhoto: () -> Unit,
-    onRemove: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val logo = remember(settings.logo) {
         LogoImage.decode(settings.logo)
@@ -413,7 +346,9 @@ private fun StoreLogoCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.card)
-            .padding(14.dp),
+            .clickable(onClick = onOpen)
+            .padding(14.dp)
+            .testTag("settings-logo-row"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -422,8 +357,8 @@ private fun StoreLogoCard(
             Text(
                 text = when {
                     !settings.hasLogo -> "Belum ada logo; struk hanya berisi teks"
-                    settings.showLogo -> "Logo tampil di atas judul struk"
-                    else -> "Logo disembunyikan dari struk"
+                    !settings.showLogo -> "Logo disembunyikan dari struk"
+                    else -> "Logo tampil di atas judul struk"
                 },
                 color = colors.textSecondary,
                 fontSize = 12.sp,
@@ -433,43 +368,18 @@ private fun StoreLogoCard(
             Image(
                 bitmap = logo.asImageBitmap(),
                 contentDescription = "Pratinjau logo toko",
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(40.dp)
+                    .clip(CircleShape)
                     .testTag("settings-logo-preview"),
             )
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.testTag("settings-logo-remove"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DeleteOutline,
-                    contentDescription = "Hapus logo toko",
-                    tint = colors.textSecondary,
-                )
-            }
         }
-        IconButton(
-            onClick = onPickGallery,
-            modifier = Modifier.testTag("settings-logo-pick"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.AddPhotoAlternate,
-                contentDescription = "Pilih logo dari galeri",
-                tint = colors.accent,
-            )
-        }
-        IconButton(
-            onClick = onTakePhoto,
-            modifier = Modifier.testTag("settings-logo-camera"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.CameraAlt,
-                contentDescription = "Ambil foto logo",
-                tint = colors.accent,
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Kelola logo toko",
+            tint = colors.textSecondary,
+        )
     }
 }
 

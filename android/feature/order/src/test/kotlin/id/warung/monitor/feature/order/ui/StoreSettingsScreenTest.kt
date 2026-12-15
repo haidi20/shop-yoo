@@ -1,7 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -68,57 +67,35 @@ class StoreSettingsScreenTest {
     }
 
     @Test
-    fun logo_card_offers_pick_only_and_remove_when_a_logo_exists() {
+    fun logo_row_shows_the_preview_and_opens_the_logo_page() {
         // 1x1 PNG is enough: the preview only decodes the stored bytes.
         val onePixelPng = android.util.Base64.decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
             android.util.Base64.DEFAULT,
         )
-        val current = mutableStateOf(StoreSettings(logo = onePixelPng))
+        var opened = 0
         composeRule.setContent {
             StoreSettingsScreen(
-                settings = current.value,
-                onChange = { current.value = it },
+                settings = StoreSettings(logo = onePixelPng),
+                onChange = {},
+                onOpenLogo = { opened += 1 },
             )
         }
 
-        composeRule.onNodeWithTag("settings-logo-preview").assertExists()
-        composeRule.onNodeWithTag("settings-logo-remove").assertExists()
-
-        composeRule.onNodeWithTag("settings-logo-remove").performClick()
-        assertEquals(null, current.value.logo)
+        // The row is clickable, so the preview tag only exists unmerged.
+        composeRule.onNodeWithTag("settings-logo-preview", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("settings-logo-row").performClick()
+        assertEquals(1, opened)
     }
 
     @Test
-    fun logo_card_hides_preview_and_remove_without_a_logo() {
+    fun logo_row_has_no_preview_without_a_logo() {
         composeRule.setContent {
             StoreSettingsScreen(settings = StoreSettings(), onChange = {})
         }
 
-        composeRule.onNodeWithTag("settings-logo-pick").assertExists()
-        composeRule.onNodeWithTag("settings-logo-camera").assertExists()
-        composeRule.onNodeWithTag("settings-logo-preview").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings-logo-remove").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings-show-logo").assertIsOn()
-    }
-
-    @Test
-    fun logo_switch_is_reported_and_reflects_the_saved_value() {
-        var saved: StoreSettings? = null
-        composeRule.setContent {
-            var current by remember { mutableStateOf(StoreSettings(showLogo = true)) }
-            StoreSettingsScreen(
-                settings = current,
-                onChange = {
-                    current = it
-                    saved = it
-                },
-            )
-        }
-
-        composeRule.onNodeWithTag("settings-show-logo").assertIsOn()
-        composeRule.onNodeWithTag("settings-show-logo").performClick()
-
-        assertEquals(false, saved?.showLogo)
+        composeRule.onNodeWithTag("settings-logo-row").assertExists()
+        composeRule.onNodeWithTag("settings-logo-preview", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 }

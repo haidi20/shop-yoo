@@ -20,8 +20,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Screens of the order feature; `Form` and `History` are opened from Home. */
-private enum class OrderDestination { Home, Form, History, Settings }
+/**
+ * Screens of the order feature; `Form` and `History` are opened from Home,
+ * and `Logo` from the Home avatar or the logo row in Settings.
+ */
+private enum class OrderDestination { Home, Form, History, Settings, Logo }
 
 /**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
@@ -32,7 +35,8 @@ private enum class OrderDestination { Home, Form, History, Settings }
  * [StoreSettingsSaveDebounceMs] of idle time. It is remembered per repository
  * because the screen is recreated whenever the bottom bar switches tabs.
  * Opening a saved order loads it into the form with its id so Save updates it
- * instead of duplicating.
+ * instead of duplicating. The logo page is opened from the round Home avatar
+ * or the logo row in Settings, and returns to whichever screen opened it.
  */
 @Composable
 fun OrderRoute(
@@ -42,6 +46,7 @@ fun OrderRoute(
     modifier: Modifier = Modifier,
 ) {
     var destination by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
+    var logoReturn by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
     var formState by remember { mutableStateOf(CreateOrderUiState()) }
     var formId by remember { mutableStateOf<Long?>(null) }
     val fallbackOrders = remember { MutableStateFlow<List<OrderWithItems>>(emptyList()) }
@@ -79,6 +84,11 @@ fun OrderRoute(
         }
     }
 
+    fun openLogo(from: OrderDestination) {
+        logoReturn = from.name
+        destination = OrderDestination.Logo.name
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             when (OrderDestination.valueOf(destination)) {
@@ -87,6 +97,7 @@ fun OrderRoute(
                     store = effectiveStore,
                     darkTheme = darkTheme,
                     onOpenOrder = { id -> openSavedOrder(id) },
+                    onOpenLogo = { openLogo(OrderDestination.Home) },
                 )
                 OrderDestination.Form -> OrdersScreen(
                     darkTheme = darkTheme,
@@ -114,6 +125,7 @@ fun OrderRoute(
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
                     onChange = autosave::submit,
+                    onOpenLogo = { openLogo(OrderDestination.Settings) },
                     onLeave = autosave::flush,
                     onDelete = {
                         autosave.cancel()
@@ -123,6 +135,15 @@ fun OrderRoute(
                         }
                     },
                 )
+                OrderDestination.Logo -> StoreLogoScreen(
+                    settings = effectiveStore,
+                    darkTheme = darkTheme,
+                    onChange = autosave::submit,
+                    onBack = {
+                        autosave.flush()
+                        destination = logoReturn
+                    },
+                )
             }
         }
         OrderBottomBar(
@@ -130,6 +151,11 @@ fun OrderRoute(
             selected = when (OrderDestination.valueOf(destination)) {
                 OrderDestination.Home -> OrderTab.Home
                 OrderDestination.Settings -> OrderTab.Settings
+                OrderDestination.Logo -> when (OrderDestination.valueOf(logoReturn)) {
+                    OrderDestination.Home -> OrderTab.Home
+                    OrderDestination.Settings -> OrderTab.Settings
+                    else -> null
+                }
                 else -> null
             },
             onSelectHome = { destination = OrderDestination.Home.name },

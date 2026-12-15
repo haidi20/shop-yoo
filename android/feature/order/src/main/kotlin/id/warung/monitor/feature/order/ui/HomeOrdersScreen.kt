@@ -2,6 +2,7 @@ package id.warung.monitor.feature.order.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
@@ -23,10 +26,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.DailySales
 import id.warung.monitor.feature.order.domain.HomeStats
@@ -47,7 +54,8 @@ import id.warung.monitor.feature.order.domain.formatIdr
  * Home tab: totals, the daily order chart, and the saved-order list below it.
  *
  * Tapping a row reopens the order form with that saved order; the share icon
- * sends the receipt again without leaving Home.
+ * sends the receipt again without leaving Home. The round store logo sits
+ * centered above the store name; tapping it opens the logo CRUD page.
  */
 @Composable
 fun HomeOrdersScreen(
@@ -55,6 +63,7 @@ fun HomeOrdersScreen(
     store: StoreSettings = StoreSettings(),
     darkTheme: Boolean = true,
     onOpenOrder: (Long) -> Unit,
+    onOpenLogo: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
@@ -71,13 +80,20 @@ fun HomeOrdersScreen(
         item {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                StoreLogoAvatar(
+                    colors = colors,
+                    store = store,
+                    onClick = onOpenLogo,
+                )
                 Text(
                     text = "Halo, ${store.name.trim().ifBlank { "Warung" }}",
                     color = colors.textPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 10.dp),
                 )
                 Text(
                     text = "Ringkasan warung hari ini",
@@ -172,6 +188,46 @@ fun HomeOrdersScreen(
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * Round logo above the greeting.
+ *
+ * Falls back to the first letter of the store name when no logo is stored,
+ * so the tap target exists from the first launch.
+ */
+@Composable
+private fun StoreLogoAvatar(
+    colors: OrderColors,
+    store: StoreSettings,
+    onClick: () -> Unit,
+) {
+    val logo = remember(store.logo) { LogoImage.decode(store.logo) }
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(colors.surfaceElevated)
+            .clickable(onClick = onClick)
+            .testTag("home-logo-avatar"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (logo != null) {
+            Image(
+                bitmap = logo.asImageBitmap(),
+                contentDescription = "Logo toko",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = store.name.trim().firstOrNull()?.uppercase() ?: "?",
+                color = colors.textSecondary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 

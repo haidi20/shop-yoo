@@ -454,3 +454,24 @@ Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
 hijau (90 test, termasuk migrasi 10->12 dengan logo tetap terlihat dan test
 switch logo di layar pengaturan), `:app:lintDebug` dan `:app:assembleDebug`
 hijau. Ambil foto dari kamera dan pemilihan file galeri belum diuji di perangkat.
+## 23. Halaman CRUD logo toko dari avatar Home (2026-12-15)
+
+Logo toko dipindah keluar dari layar pengaturan ke halaman khusus.
+
+- Home menampilkan avatar bulat 56 dp tepat di atas nama toko
+  (`home-logo-avatar`). Tanpa logo, avatar berisi huruf pertama nama toko.
+  Avatar membuka `StoreLogoScreen`.
+- Baris "Logo toko" di pengaturan kini hanya ringkasan plus pratinjau bulat;
+  mengetuknya juga membuka halaman logo.
+- `StoreLogoScreen` (`store-logo-screen`) berisi pratinjau besar bulat, tombol
+  "Galeri" dan "Kamera", switch "Tampilkan logo di struk", dan tombol
+  "Hapus logo". Semua aksi memakai onChange yang sama dengan autosave, jadi
+  tetap tersimpan ke `store_settings` di Room dan langsung memengaruhi struk.
+- `LogoPickerActions.kt` menyatukan launcher galeri/kamera supaya layar
+  pengaturan dan halaman logo memakai alur yang sama.
+- Navigasi kembali dari halaman logo mengembalikan ke layar yang membukanya
+  (Home atau Setting).
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (46 test, termasuk
+`StoreLogoScreenTest` 5 test dan `HomeOrdersScreenTest`), `:app:lintDebug` dan
+`:app:assembleDebug` hijau. Belum dijalankan di perangkat (tidak ada perangkat ADB).
