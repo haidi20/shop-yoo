@@ -447,6 +447,57 @@ class ReceiptWrapTest {
     }
 
     @Test
+    fun a_twelve_digit_phone_is_drawn_whole_next_to_tiktok() {
+        val tiktok = "TikTok: @cemilin"
+        val phone = "No HP Toko: 081234567890"
+
+        val (left, right) = storeContactColumns(
+            tiktok,
+            phone,
+            wall = bodyWall,
+            gap = 8f,
+            measure = contactMeasure,
+        )
+
+        assertEquals(tiktok, left)
+        assertEquals(phone, right)
+        assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
+    }
+
+    @Test
+    fun a_thirteen_digit_phone_is_drawn_whole_next_to_tiktok() {
+        val tiktok = "TikTok: @cemilin"
+        val phone = "No HP Toko: 6281234567890"
+
+        val (left, right) = storeContactColumns(
+            tiktok,
+            phone,
+            wall = bodyWall,
+            gap = 8f,
+            measure = contactMeasure,
+        )
+
+        assertEquals(tiktok, left)
+        assertEquals(phone, right)
+        assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
+    }
+
+    @Test
+    fun a_long_phone_alone_keeps_its_right_edge_on_the_wall() {
+        // No TikTok: the phone is right-aligned, so a longer number grows to
+        // the left instead of crossing the wall.
+        val short = "No HP Toko: 081234567890"
+        val long = "No HP Toko: 081234567890123"
+
+        val shortX = storeContactX("", short, bodyWall, 8f, 20f, 400, contactMeasure)
+        val longX = storeContactX("", long, bodyWall, 8f, 20f, 400, contactMeasure)
+
+        assertEquals(20f + bodyWall, shortX + contactMeasure(short))
+        assertEquals(20f + bodyWall, longX + contactMeasure(long))
+        assertTrue("a longer number starts further left", longX < shortX)
+    }
+
+    @Test
     fun a_phone_only_row_is_split_once_so_it_is_not_drawn_twice() {
         // buildOrderText pads the phone-only row so it ends at the wall.
         val line = " ".repeat(31 - "No HP Toko: 0812".length) + "No HP Toko: 0812"
