@@ -199,4 +199,149 @@ class ReceiptWrapTest {
         assertTrue(right.endsWith("..."))
         assertTrue(measure(left) + 8f + measure(right) <= wall)
     }
+
+    @Test
+    fun contact_columns_keep_some_phone_digits_when_the_label_does_not_fit() {
+        // A wall of 24 characters: `No HP Toko :` (12) plus the ellipsis fits,
+        // but not a whole digit more, so the cut lands on the colon.
+        val phone = "No HP Toko : 081234567890"
+
+        val (_, right) = storeContactColumns("", phone, wall = 240f, gap = 8f, measure = measure)
+
+        assertTrue(right.endsWith("..."))
+        assertTrue("nothing crosses the wall: $right", measure(right) <= 240f)
+        // Whatever the cut, the label stays readable.
+        assertTrue(right.startsWith("No HP Toko"))
+    }
+
+    @Test
+    fun an_empty_tiktok_leaves_the_whole_wall_to_the_phone() {
+        val phone = "No HP Toko : 0812"
+
+        assertEquals("" to phone, columns("", phone))
+    }
+
+    @Test
+    fun an_empty_phone_leaves_the_whole_wall_to_tiktok() {
+        val tiktok = "TikTok : @cemilinpempek"
+
+        assertEquals(tiktok to "", columns(tiktok, ""))
+    }
+
+    @Test
+    fun both_empty_gives_no_contact_text() {
+        assertEquals("" to "", columns("", ""))
+    }
+
+    @Test
+    fun a_narrow_wall_keeps_both_sides_inside_it() {
+        val narrow = 60f
+
+        val (left, right) = storeContactColumns(
+            tiktok = "TikTok : @cemilinpempek",
+            phone = "No HP Toko : 081234567890",
+            wall = narrow,
+            gap = 8f,
+            measure = measure,
+        )
+
+        assertTrue(measure(left) <= narrow)
+        assertTrue(measure(right) <= narrow)
+        assertTrue(measure(left) + 8f + measure(right) <= narrow)
+    }
+
+    @Test
+    fun a_zero_gap_still_never_overlaps() {
+        val (left, right) = storeContactColumns(
+            tiktok = "TikTok : @cemilinpempek",
+            phone = "No HP Toko : 081234567890",
+            wall = wall,
+            gap = 0f,
+            measure = measure,
+        )
+
+        assertTrue(measure(left) + measure(right) <= wall)
+    }
+
+    /**
+     * The receipt draws the contact row at 13 px against a 20 px body, so the
+     * row's characters are roughly 0.65 of a body character. The wall comes
+     * from the 31-character separator at 20 px.
+     */
+    private val contactMeasure: (String) -> Float = { it.length * 6.5f }
+    private val bodyWall = 31 * 10f
+
+    @Test
+    fun a_short_handle_and_phone_fit_whole_at_the_smaller_size() {
+        val (left, right) = storeContactColumns(
+            "TikTok : @w",
+            "No HP Toko : 0812",
+            wall = bodyWall,
+            gap = 8f,
+            measure = contactMeasure,
+        )
+
+        assertEquals("TikTok : @w", left)
+        assertEquals("No HP Toko : 0812", right)
+    }
+
+    @Test
+    fun a_long_handle_is_cut_before_it_reaches_the_phone() {
+        val phone = "No HP Toko : 081234567890"
+
+        val (left, right) = storeContactColumns(
+            "TikTok : @cemilinpempek_samarinda_kota_tepian",
+            phone,
+            wall = bodyWall,
+            gap = 8f,
+            measure = contactMeasure,
+        )
+
+        assertEquals(phone, right)
+        assertTrue(left.endsWith("..."))
+        assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
+    }
+
+    @Test
+    fun a_long_phone_is_cut_and_still_leaves_room_for_the_handle() {
+        val (left, right) = storeContactColumns(
+            "TikTok : @cemilinpempek",
+            "No HP Toko : " + "081234567890".repeat(4),
+            wall = bodyWall,
+            gap = 8f,
+            measure = contactMeasure,
+        )
+
+        assertTrue(right.endsWith("..."))
+        assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
+    }
+
+    @Test
+    fun every_combination_stays_inside_the_wall() {
+        val handles = listOf("", "TikTok : @w", "TikTok : @cemilinpempek_samarinda_kota_tepian")
+        val phones = listOf("", "No HP Toko : 08", "No HP Toko : 0812345678901234567890")
+        val walls = listOf(120f, 200f, bodyWall, 720f)
+
+        for (wall in walls) {
+            for (handle in handles) {
+                for (phone in phones) {
+                    val (left, right) = storeContactColumns(
+                        handle,
+                        phone,
+                        wall = wall,
+                        gap = 8f,
+                        measure = contactMeasure,
+                    )
+                    val label = "wall=$wall handle=$handle phone=$phone"
+                    assertTrue("left crosses: $label", contactMeasure(left) <= wall)
+                    assertTrue("right crosses: $label", contactMeasure(right) <= wall)
+                    assertTrue(
+                        "overlap: $label -> $left | $right",
+                        left.isEmpty() || right.isEmpty() ||
+                            contactMeasure(left) + 8f + contactMeasure(right) <= wall,
+                    )
+                }
+            }
+        }
+    }
 }

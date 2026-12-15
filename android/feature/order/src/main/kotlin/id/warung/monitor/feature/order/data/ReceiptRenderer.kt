@@ -72,6 +72,16 @@ class ReceiptRenderer(private val context: Context) {
         // crosses their right end: a long product name wraps to the next line
         // instead of running past the "wall" and making the photo asymmetric.
         val measure: (String) -> Float = { text -> paint.measureText(text) }
+        // The store contact row is drawn smaller than the body, so its width
+        // must be measured at its own size; measuring it at 20 px would widen
+        // the page past the wall and leave a white band on the right.
+        val measureAt: (String, Float) -> Float = { text, size ->
+            val saved = paint.textSize
+            paint.textSize = size
+            val result = paint.measureText(text)
+            paint.textSize = saved
+            result
+        }
         val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
         // The store contact row is drawn at the smaller size, so it is never
         // wrapped: splitting it would put TikTok and the store phone on
@@ -91,7 +101,15 @@ class ReceiptRenderer(private val context: Context) {
         // The image is exactly the content plus equal padding on both sides,
         // so the receipt is symmetric instead of left-aligned in a fixed
         // 720 px page with a wide empty band on the right.
-        val contentWidth = wrapped.maxOfOrNull(measure) ?: 0f
+        val contentWidth = wrapped.maxOfOrNull { line ->
+            if (isStoreContact(line)) {
+                // The row is cut to the wall when drawn, so it can never
+                // widen the page past the separator column.
+                measureAt(line, STORE_CONTACT_TEXT_SIZE).coerceAtMost(wall)
+            } else {
+                measure(line)
+            }
+        } ?: 0f
         val width = (contentWidth + padding * 2).toInt().coerceAtLeast(MIN_RECEIPT_WIDTH)
         // The logo sits above the title, centered and capped so a square or
         // wide image never pushes the receipt text off the page.
@@ -154,9 +172,13 @@ class ReceiptRenderer(private val context: Context) {
                 } else {
                     if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
                     if (right.isNotEmpty()) {
+                        // Right edge is the wall, not the image edge: when
+                        // the page is wider than the wall the phone still
+                        // stops at the same column as the separator.
+                        val rightEdge = minOf(padding + wall, width - padding)
                         canvas.drawText(
                             right,
-                            (width - padding - measure(right)).coerceAtLeast(padding),
+                            (rightEdge - measure(right)).coerceAtLeast(padding),
                             baseline,
                             paint,
                         )
@@ -325,6 +347,17 @@ internal fun shrinkToFit(
     if (cut < text.length && cut > 0 && text[cut] != ' ') {
         val space = text.lastIndexOf(' ', startIndex = cut - 1)
         if (space > 0) cut = space
+    }
+    // Never drop the entire payload behind a label: `No HP Toko : ...` with
+    // every digit gone would hide the phone. When the word boundary lands
+    // right after the colon, keep one character of the value instead, but
+    // only if it still fits.
+    if (cut > 0 && text.take(cut).trimEnd().endsWith(":")) {
+        var next = cut
+        while (next < text.length && text[next] == ' ') next++
+        if (next < text.length && measure(text.take(next + 1) + ellipsis) <= maxWidth) {
+            cut = next + 1
+        }
     }
     return text.take(cut).trimEnd() + ellipsis
 }
