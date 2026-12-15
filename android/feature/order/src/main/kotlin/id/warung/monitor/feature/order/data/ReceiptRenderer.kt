@@ -142,13 +142,28 @@ class ReceiptRenderer(private val context: Context) {
             paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
             if (contactLine) {
                 val phoneAt = line.indexOf("No HP Toko :")
-                val left = if (phoneAt > 0) line.take(phoneAt).trimEnd() else line
-                val right = if (phoneAt >= 0) line.substring(phoneAt) else ""
+                val left = shrinkToFit(
+                    if (phoneAt > 0) line.take(phoneAt).trimEnd() else line,
+                    maxWidth = wall,
+                    measure = measure,
+                )
+                val right = shrinkToFit(
+                    if (phoneAt >= 0) line.substring(phoneAt) else "",
+                    maxWidth = wall,
+                    measure = measure,
+                )
                 if (phoneAt < 0) {
                     canvas.drawText(left, padding, baseline, paint)
                 } else {
                     if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
-                    canvas.drawText(right, width - padding - measure(right), baseline, paint)
+                    if (right.isNotEmpty()) {
+                        canvas.drawText(
+                            right,
+                            (width - padding - measure(right)).coerceAtLeast(padding),
+                            baseline,
+                            paint,
+                        )
+                    }
                 }
             } else {
                 val x = if (isTitle || line.startsWith(THANK_YOU)) {
@@ -174,7 +189,7 @@ class ReceiptRenderer(private val context: Context) {
         const val RECEIPT_TEXT_SIZE = 20f
 
         /** Store phone/TikTok rows, a step smaller than the body text. */
-        const val STORE_CONTACT_TEXT_SIZE = 16f
+        const val STORE_CONTACT_TEXT_SIZE = 13f
 
         /** True for the single store contact row (`TikTok`/`No HP Toko`). */
         fun isStoreContact(line: String): Boolean =
@@ -288,4 +303,28 @@ private fun longestPrefixThatFits(
         if (measure(text.substring(0, mid)) <= maxWidth) low = mid else high = mid - 1
     }
     return low
+}
+
+/**
+ * Keeps [text] inside [maxWidth] without wrapping it.
+ *
+ * Used for the store contact row, which must stay on one line: the text is cut
+ * at a word boundary (or mid-word as a last resort) and an ellipsis marks the
+ * cut, so TikTok or the store phone can never cross the right wall.
+ */
+internal fun shrinkToFit(
+    text: String,
+    maxWidth: Float,
+    measure: (String) -> Float,
+): String {
+    if (text.isEmpty() || measure(text) <= maxWidth) return text
+    val ellipsis = "..."
+    val room = maxWidth - measure(ellipsis)
+    if (room <= 0f) return ""
+    var cut = longestPrefixThatFits(text, room, measure)
+    if (cut < text.length && cut > 0 && text[cut] != ' ') {
+        val space = text.lastIndexOf(' ', startIndex = cut - 1)
+        if (space > 0) cut = space
+    }
+    return text.take(cut).trimEnd() + ellipsis
 }

@@ -125,4 +125,22 @@ class ReceiptWrapTest {
 
         assertEquals(120f, receiptWall(lines, 120f, measure))
     }
+
+    @Test
+    fun contact_text_is_cut_with_an_ellipsis_instead_of_crossing_the_wall() {
+        val wall = 100f
+        val longPhone = "No HP Toko : 081234567890"
+
+        val fitted = shrinkToFit(longPhone, wall, measure)
+
+        assertTrue(measure(fitted) <= wall)
+        assertTrue(fitted.endsWith("..."))
+        // The visible text is a prefix of the original: nothing is invented.
+        assertTrue(longPhone.startsWith(fitted.removeSuffix("...")))
+    }
+
+    @Test
+    fun contact_text_that_fits_is_left_untouched() {
+        assertEquals("TikTok : @w", shrinkToFit("TikTok : @w", 200f, measure))
+    }
 }
