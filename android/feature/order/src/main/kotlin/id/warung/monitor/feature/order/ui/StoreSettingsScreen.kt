@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
+
+/** Destructive action color, readable on both themes with white text. */
+private val DeleteRed = Color(0xFFD32F2F)
 
 /**
  * Store identity used on the receipt header.
@@ -268,15 +272,22 @@ fun StoreSettingsScreen(
             color = colors.textSecondary,
             fontSize = 12.sp,
         )
-        TextButton(
+        Button(
             onClick = { confirmingDelete = true },
-            modifier = Modifier.testTag("settings-delete"),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("settings-delete"),
+            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = DeleteRed,
+                contentColor = Color.White,
+            ),
         ) {
             Text(
                 text = "Hapus pengaturan toko",
-                color = colors.textSecondary,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(bottom = 24.dp),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
             )
         }
     }
@@ -290,7 +301,8 @@ fun StoreSettingsScreen(
             title = { Text("Hapus pengaturan toko?") },
             text = {
                 Text(
-                    "Nama toko, no HP, TikTok, dan pilihan tampil dikembalikan ke default.",
+                    "Nama toko, no HP, TikTok, zona waktu, dan pilihan tampil akan " +
+                        "dihapus. Pengaturan kembali ke default dan tidak bisa dibatalkan.",
                 )
             },
             confirmButton = {
@@ -299,16 +311,20 @@ fun StoreSettingsScreen(
                         confirmingDelete = false
                         onDelete()
                     },
+                    modifier = Modifier.testTag("settings-delete-confirm"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent,
+                        containerColor = DeleteRed,
+                        contentColor = Color.White,
                     ),
                 ) {
                     Text("Hapus", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDelete = false }) {
+                TextButton(
+                    onClick = { confirmingDelete = false },
+                    modifier = Modifier.testTag("settings-delete-cancel"),
+                ) {
                     Text("Batal", color = colors.textPrimary)
                 }
             },

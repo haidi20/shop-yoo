@@ -377,3 +377,14 @@ pemilih kontak:
 - `readContactFromUri` menangkap `SecurityException`/error provider dan
   mengembalikan null, jadi hasil picker yang tidak bisa dibaca menampilkan
   toast, bukan crash (dulu `SecurityException` menutup aplikasi).
+
+## 19. Tombol hapus pengaturan toko (2026-12-15)
+
+- "Hapus pengaturan toko" kini tombol penuh merah destruktif
+  (`DeleteRed` `0xFFD32F2F`, teks putih) alih-alih teks abu-abu, dengan
+  `testTag("settings-delete")`.
+- Menekannya membuka dialog konfirmasi "Hapus pengaturan toko?" yang
+  menyebut nama toko, no HP, TikTok, zona waktu, dan pilihan tampil akan
+  dihapus serta tidak bisa dibatalkan. Tombol "Hapus" di dialog juga merah
+  (`settings-delete-confirm`); "Batal" tetap ada (`settings-delete-cancel`).
+- Konfirmasi memanggil `onDelete`, lalu pengaturan kembali ke default.
