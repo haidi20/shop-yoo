@@ -137,7 +137,7 @@ fun StoreSettingsScreen(
             colors = colors,
             label = "Nama toko",
             value = shownText("settings-name", settings.name),
-            placeholder = "Cemilin Pempek Samarinda",
+            placeholder = "Nama toko",
             onValueChange = { text ->
                 val updated = settings.copy(name = text)
                 if (onTextChange != null) {
