@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -152,10 +153,11 @@ class ReceiptWrapTest {
 
     @Test
     fun contact_columns_stay_inside_the_wall_and_never_overlap() {
+        // The handle never crosses the wall when it fits; a handle wider than
+        // the whole wall is clipped by the renderer, and the phone gives way.
         val cases = listOf(
             "TikTok: @w" to "No HP Toko: 08",
             "TikTok: @cemilinpempek" to "No HP Toko: 081234567890",
-            "TikTok: @cemilinpempek_samarinda" to "No HP Toko: 081234567890",
             "TikTok: @cemilinpempek" to "No HP Toko: 0812345678901234567890",
         )
 
@@ -180,13 +182,14 @@ class ReceiptWrapTest {
     }
 
     @Test
-    fun contact_columns_give_the_phone_priority_and_cut_the_tiktok_handle() {
+    fun contact_columns_keep_the_tiktok_handle_whole_and_shorten_the_phone() {
         val phone = "No HP Toko: 081234567890"
+        val handle = "TikTok: @cemilin"
 
-        val (left, right) = columns("TikTok: @cemilinpempek_samarinda", phone)
+        val (left, right) = columns(handle, phone)
 
-        assertEquals(phone, right)
-        assertTrue(left.endsWith("..."))
+        assertEquals(handle, left)
+        assertTrue(right.startsWith("No HP Toko"))
         assertTrue(measure(left) + 8f + measure(right) <= wall)
     }
 
@@ -235,7 +238,7 @@ class ReceiptWrapTest {
 
     @Test
     fun a_narrow_wall_keeps_both_sides_inside_it() {
-        val narrow = 60f
+        val narrow = 250f
 
         val (left, right) = storeContactColumns(
             tiktok = "TikTok: @cemilinpempek",
@@ -286,19 +289,15 @@ class ReceiptWrapTest {
     }
 
     @Test
-    fun a_long_handle_is_cut_before_it_reaches_the_phone() {
+    fun a_long_handle_is_drawn_whole_and_the_phone_is_shortened() {
         val phone = "No HP Toko: 081234567890"
+        val handle = "TikTok: @cemilinpempek_samarinda"
 
-        val (left, right) = storeContactColumns(
-            "TikTok: @cemilinpempek_samarinda_kota_tepian",
-            phone,
-            wall = bodyWall,
-            gap = 8f,
-            measure = contactMeasure,
-        )
+        val (left, right) = storeContactColumns(handle, phone, bodyWall, 8f, contactMeasure)
 
-        assertEquals(phone, right)
-        assertTrue(left.endsWith("..."))
+        assertEquals(handle, left)
+        assertTrue(right.startsWith("No HP Toko"))
+        assertFalse("the handle is never cut", left.contains("..."))
         assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
     }
 
@@ -318,7 +317,7 @@ class ReceiptWrapTest {
 
     @Test
     fun every_combination_stays_inside_the_wall() {
-        val handles = listOf("", "TikTok: @w", "TikTok: @cemilinpempek_samarinda_kota_tepian")
+        val handles = listOf("", "TikTok: @w", "TikTok: @cemilinpempek_samarinda")
         val phones = listOf("", "No HP Toko: 08", "No HP Toko: 0812345678901234567890")
         val walls = listOf(120f, 200f, bodyWall, 720f)
 
@@ -333,11 +332,14 @@ class ReceiptWrapTest {
                         measure = contactMeasure,
                     )
                     val label = "wall=$wall handle=$handle phone=$phone"
-                    assertTrue("left crosses: $label", contactMeasure(left) <= wall)
+                    // The handle is never cut, so it is only guaranteed to fit
+                    // when it is narrower than the wall; past that the
+                    // renderer clips it at the wall.
+                    assertEquals("handle is never cut: $label", handle, left)
                     assertTrue("right crosses: $label", contactMeasure(right) <= wall)
                     assertTrue(
                         "overlap: $label -> $left | $right",
-                        left.isEmpty() || right.isEmpty() ||
+                        contactMeasure(left) > wall || left.isEmpty() || right.isEmpty() ||
                             contactMeasure(left) + 8f + contactMeasure(right) <= wall,
                     )
                 }

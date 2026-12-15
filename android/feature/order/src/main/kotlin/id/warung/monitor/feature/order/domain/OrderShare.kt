@@ -63,7 +63,9 @@ fun buildOrderText(
     appendLine("===============================")
     appendLine(receiptField("Nama", state.customer.name))
     if (state.customer.phone.isNotBlank()) {
-        appendLine(receiptField("No. HP", "+${state.customer.phone}"))
+        // The cashier types the number by hand, already with its `08`/`62`
+        // prefix, so the receipt prints it exactly as entered: no `+`.
+        appendLine(receiptField("No. HP", state.customer.phone))
     }
     appendLine(receiptField("Tgl Pesanan", state.customer.dateText))
     if (state.paymentMethod.isNotBlank()) {

@@ -84,7 +84,7 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 TikTok: @cemilinpempek  No HP Toko: 0812...
 ===============================
 Nama         : <nama pelanggan>
-No. HP       : +62...
+No. HP       : <nomor yang diketik kasir, apa adanya>
 Tgl Pesanan  : <tanggal pesanan>
 Pembayaran   : <metode>
 -------------------------------
@@ -105,6 +105,8 @@ Aturan dari revisi terakhir:
 - Hanya nama, nomor HP, tanggal pesanan, daftar produk, ongkir, diskon, total,
   lalu ucapan terima kasih.
 - Tanggal masuk/keluar dihapus; alamat dihapus.
+- Nomor HP pelanggan dicetak persis seperti yang diketik kasir (biasanya
+  `08...` atau `62...`), tanpa awalan `+` yang ditambahkan otomatis.
 - Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
 - TikTok dan No HP toko berada dalam satu baris di bawah judul toko: TikTok
   rata kiri dan No HP toko langsung mengikuti TikTok (jarak 8 px), sehingga

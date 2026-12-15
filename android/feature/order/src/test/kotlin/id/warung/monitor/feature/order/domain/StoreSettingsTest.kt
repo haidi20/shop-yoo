@@ -114,6 +114,15 @@ class StoreSettingsTest {
     }
 
     @Test
+    fun the_customer_phone_is_printed_as_typed_without_a_plus() {
+        val state = CreateOrderUiState(customer = CustomerInfo(name = "Ahmad", phone = "081234"))
+        val line = buildOrderText(state).lines().single { it.startsWith("No. HP") }
+
+        assertEquals("No. HP      : 081234", line)
+        assertFalse(line.contains("+"))
+    }
+
+    @Test
     fun logo_is_compared_by_content_and_reports_when_present() {
         val png = byteArrayOf(1, 2, 3)
         val withLogo = StoreSettings(logo = png)

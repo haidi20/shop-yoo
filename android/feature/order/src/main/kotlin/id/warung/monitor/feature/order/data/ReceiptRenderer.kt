@@ -161,6 +161,12 @@ class ReceiptRenderer(private val context: Context) {
             // and the store phone follows it on the same row.
             paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
             if (contactLine) {
+                // Hard wall for the contact row: even when the TikTok handle
+                // alone is wider than the separator column (an extreme case),
+                // nothing is painted past the right edge.
+                val rowRight = minOf(padding + wall, width - padding)
+                canvas.save()
+                canvas.clipRect(padding, 0f, rowRight, height.toFloat())
                 val (leftRaw, phone) = splitContactRow(line)
                 // Both columns sit next to each other, so the space between
                 // the TikTok and phone colons stays tight instead of being
@@ -177,13 +183,8 @@ class ReceiptRenderer(private val context: Context) {
                     base = STORE_CONTACT_TEXT_SIZE,
                     min = MIN_STORE_CONTACT_TEXT_SIZE,
                 )
-                val (left, right) = storeContactColumns(
-                    tiktok = leftRaw,
-                    phone = phone,
-                    wall = wall,
-                    gap = gap,
-                    measure = measure,
-                )
+                val (left, right) =
+                    storeContactColumns(leftRaw, phone, wall, gap, measure)
                 if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
                 if (right.isNotEmpty()) {
                     val x = storeContactX(
@@ -197,6 +198,7 @@ class ReceiptRenderer(private val context: Context) {
                     )
                     canvas.drawText(right, x.coerceAtLeast(padding), baseline, paint)
                 }
+                canvas.restore()
             } else {
                 val x = if (isTitle || line.startsWith(THANK_YOU)) {
                     (width - measure(line)) / 2f
@@ -382,13 +384,13 @@ internal fun shrinkToFit(
 }
 
 /**
- * Places TikTok on the left and the store phone on the right without either
+ * Places TikTok on the left and the store phone next to it without either
  * crossing the wall or colliding with the other.
  *
- * The phone keeps its full text when it fits, and the left column gets only
- * the room left after the phone and [gap]; only when the phone alone is wider
- * than the wall is it cut. That keeps the right edge exactly on the wall and
- * makes overlap impossible for any pair of values.
+ * The TikTok handle is never cut with `...`: it keeps its full text, and the
+ * phone gets the room left after it and [gap]. Only when the phone alone is
+ * wider than the wall is it cut. That keeps the row inside the wall and makes
+ * overlap impossible for any pair of values.
  */
 internal fun storeContactColumns(
     tiktok: String,
@@ -397,17 +399,13 @@ internal fun storeContactColumns(
     gap: Float,
     measure: (String) -> Float,
 ): Pair<String, String> {
-    val right = shrinkToFit(phone, maxWidth = wall, measure = measure)
-    val rightWidth = if (right.isEmpty()) 0f else measure(right) + gap
-    val left = if (tiktok.isEmpty()) {
-        ""
+    val left = tiktok
+    val phoneRoom = if (left.isEmpty()) {
+        wall
     } else {
-        shrinkToFit(
-            tiktok,
-            maxWidth = (wall - rightWidth).coerceAtLeast(0f),
-            measure = measure,
-        )
+        (wall - measure(left) - gap).coerceAtLeast(0f)
     }
+    val right = shrinkToFit(phone, maxWidth = phoneRoom, measure = measure)
     return left to right
 }
 
