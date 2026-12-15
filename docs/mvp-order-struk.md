@@ -492,3 +492,19 @@ Bukti: `:feature:order:testDebugUnitTest` hijau (46 test, termasuk
 Bukti: `:feature:order:testDebugUnitTest` hijau (47 test, termasuk test
 lipatan zona waktu), `:app:lintDebug` dan `:app:assembleDebug` hijau.
 Belum dijalankan di perangkat (tidak ada perangkat ADB).
+
+## 25. Pembungkusan struk PNG per kata (2026-12-15)
+
+- `ReceiptRenderer.wrapLine` membungkus teks per kata, bukan per karakter:
+  nama produk panjang turun ke baris berikutnya dengan indentasi dua spasi,
+  jadi kelanjutannya terbaca sebagai satu item. Kata yang lebih lebar dari
+  halaman baru dipotong sebagai pilihan terakhir.
+- Baris qty/harga dipisah tepat sebelum `IDR`, sehingga label qty dan nominal
+  tetap utuh di baris masing-masing.
+- Pengukuran lebar di-inject sebagai fungsi, karena Paint di Robolectric tidak
+  mengukur teks; test `ReceiptWrapTest` memakai pengukur deterministik.
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (51 test, termasuk
+`ReceiptWrapTest` 4 test), `:app:lintDebug` dan `:app:assembleDebug` hijau.
+Render struk di perangkat belum diverifikasi ulang untuk perubahan ini (ADB
+terputus saat akan dipasang).

@@ -14,6 +14,12 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
+ * Spaces a product name continuation is indented by, so a wrapped name reads
+ * as one item instead of a new product.
+ */
+private const val WRAP_INDENT = "  "
+
+/**
  * Renders the receipt text to a PNG in the app cache and returns a
  * shareable `FileProvider` URI.
  *
@@ -39,18 +45,8 @@ class ReceiptRenderer(private val context: Context) {
             minOf((width - padding * 2) / image.width, MAX_LOGO_HEIGHT / image.height, 1f)
         }
         val logoHeight = logo?.let { (it.height * (logoRatio ?: 1f)).toInt() } ?: 0
-        // Wrap long product names so no text is cut off at the right edge.
         val wrapped = lines.flatMap { line ->
-            var rest = line
-            val out = mutableListOf<String>()
-            while (rest.isNotEmpty()) {
-                val fit = paint.breakText(rest, true, width - padding * 2, null)
-                    .coerceAtLeast(1)
-                out += rest.take(fit)
-                rest = rest.drop(fit)
-            }
-            if (out.isEmpty()) out += ""
-            out
+            wrapLine(line, width - padding * 2) { text -> paint.measureText(text) }
         }
         val height = (wrapped.size * lineHeight + 140f + logoHeight + LOGO_GAP)
             .toInt().coerceAtLeast(480)
@@ -92,5 +88,64 @@ class ReceiptRenderer(private val context: Context) {
 
         /** Space between the logo and the receipt title. */
         const val LOGO_GAP = 24f
+
     }
+}
+
+/**
+ * Splits [line] into lines that fit [maxWidth] pixels at word boundaries.
+ *
+ * A qty line (`Qty 2 ... IDR 160.000`) is split at the last space before the
+ * price so the amount stays whole on the right; any other line wraps word by
+ * word, and a single word wider than the page is cut as a last resort.
+ * Continuation lines of a product name get [WRAP_INDENT].
+ */
+internal fun wrapLine(
+    line: String,
+    maxWidth: Float,
+    measure: (String) -> Float,
+): List<String> {
+    if (line.isEmpty()) return listOf("")
+    if (measure(line) <= maxWidth) return listOf(line)
+    // A qty line is split before the amount so "IDR 160.000" moves as a whole
+    // to the next line instead of being cut mid-number.
+    val qtySplit = if (line.startsWith("Qty ")) line.indexOf(" IDR ") + 1 else -1
+    if (qtySplit > 0 && measure(line.take(qtySplit).trimEnd()) <= maxWidth) {
+        return listOf(line.take(qtySplit).trimEnd(), line.substring(qtySplit))
+    }
+    val indent = WRAP_INDENT
+    val out = mutableListOf<String>()
+    var rest = line
+    while (measure(rest) > maxWidth) {
+        // Wrapping is done on the content without its indent, so a line made
+        // only of spaces can never loop without shrinking.
+        val prefix = rest.takeWhile { it == ' ' }
+        val content = rest.substring(prefix.length)
+        val room = maxWidth - measure(prefix)
+        var cut = longestPrefixThatFits(content, room, measure).coerceAtLeast(1)
+        // Cut at a word boundary unless the whole word already fits.
+        if (cut < content.length && content[cut] != ' ') {
+            val space = content.lastIndexOf(' ', startIndex = cut - 1)
+            if (space > 0) cut = space
+        }
+        out += prefix + content.take(cut).trimEnd()
+        rest = indent + content.drop(cut).trimStart()
+    }
+    out += rest
+    return out
+}
+
+/** Length of the longest prefix of [text] that fits [maxWidth]. */
+private fun longestPrefixThatFits(
+    text: String,
+    maxWidth: Float,
+    measure: (String) -> Float,
+): Int {
+    var low = 0
+    var high = text.length
+    while (low < high) {
+        val mid = (low + high + 1) / 2
+        if (measure(text.substring(0, mid)) <= maxWidth) low = mid else high = mid - 1
+    }
+    return low
 }
