@@ -429,3 +429,26 @@ saat keluar, cancel saat hapus; `StoreSettingsScreenTest` 2 test: switch dari
 baris tersimpan dibaca ulang dan tiap toggle dilaporkan tanpa tombol simpan),
 `:core:database:testDebugUnitTest` hijau, `:app:assembleDebug` dan
 `:app:lintDebug` hijau. Belum dijalankan di perangkat (tidak ada perangkat ADB).
+
+
+## 22. Logo toko di struk: galeri, kamera, dan switch tampil (2026-12-15)
+
+Logo toko opsional tampil di atas judul struk PNG.
+
+- Sumber logo: galeri (`PickVisualMedia`) atau kamera (`TakePicture`).
+  Kamera menulis ke `cache/logos` lewat FileProvider yang sama dengan struk,
+  lalu file dihapus setelah dibaca.
+- `LogoImage.loadPng` memperkecil gambar ke sisi terpanjang 480 px, memutar
+  sesuai EXIF (foto kamera sering tersimpan miring), dan menyimpannya sebagai
+  PNG maksimal 512 KB di kolom `store_settings.logo` (Room v11).
+- Switch "Tampilkan logo di struk" menyimpan `show_logo` (Room v12,
+  `MIGRATION_11_12`, default 1). Logo tetap tersimpan saat disembunyikan;
+  `ReceiptRenderer` menggambar logo hanya bila `showsLogoOnReceipt`.
+- Switch "Tampilkan No HP toko" dan "Tampilkan TikTok" sudah tersimpan lewat
+  autosave dan sudah memengaruhi header struk: `buildOrderText` melewati
+  baris yang disembunyikan, dan renderer struk memakai fungsi yang sama.
+
+Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
+hijau (90 test, termasuk migrasi 10->12 dengan logo tetap terlihat dan test
+switch logo di layar pengaturan), `:app:lintDebug` dan `:app:assembleDebug`
+hijau. Ambil foto dari kamera dan pemilihan file galeri belum diuji di perangkat.

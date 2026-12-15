@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.LightMode
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
+import java.io.File
 
 /** Destructive action color, readable on both themes with white text. */
 private val DeleteRed = Color(0xFFD32F2F)
@@ -72,7 +75,8 @@ private val DeleteRed = Color(0xFFD32F2F)
  * can be shown again. There is no save button: every edit is reported through
  * [onChange], and the caller debounces it into the local database. [onDelete]
  * removes the row so the app falls back to the default store identity. The
- * logo is picked from the gallery and stored with the same row.
+ * logo comes from the gallery or the camera and is stored with the same row;
+ * its own switch hides it on the receipt without deleting it.
  */
 @Composable
 fun StoreSettingsScreen(
@@ -87,14 +91,31 @@ fun StoreSettingsScreen(
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val logoPicker = rememberLauncherForActivityResult(
+    fun applyPickedLogo(uri: Uri) {
+        LogoImage.loadPng(context, uri)?.let { png ->
+            // A new logo is meant to be seen, so choosing one turns the switch on.
+            onChange(settings.copy(logo = png, showLogo = true))
+        }
+    }
+    val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri: Uri? ->
-        uri?.let { picked ->
-            LogoImage.loadPng(context, picked)?.let { png ->
-                onChange(settings.copy(logo = png))
-            }
+        uri?.let(::applyPickedLogo)
+    }
+    // The camera app writes into a FileProvider URI in the app cache; the file
+    // is read back here and deleted afterwards either way.
+    var cameraTarget by remember { mutableStateOf<File?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { captured ->
+        val file = cameraTarget
+        cameraTarget = null
+        if (captured && file != null) {
+            applyPickedLogo(
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file),
+            )
         }
+        file?.delete()
     }
 
     // Leaving the screen flushes the last edit that may still be inside the
@@ -169,14 +190,34 @@ fun StoreSettingsScreen(
         StoreLogoCard(
             colors = colors,
             settings = settings,
-            onPick = {
-                logoPicker.launch(
+            onPickGallery = {
+                galleryPicker.launch(
                     PickVisualMediaRequest(
                         ActivityResultContracts.PickVisualMedia.ImageOnly,
                     ),
                 )
             },
+            onTakePhoto = {
+                val dir = File(context.cacheDir, "logos").apply { mkdirs() }
+                val file = File(dir, "logo_${System.currentTimeMillis()}.jpg")
+                cameraTarget = file
+                cameraLauncher.launch(
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file),
+                )
+            },
             onRemove = { onChange(settings.copy(logo = null)) },
+        )
+        ToggleRow(
+            colors = colors,
+            title = "Tampilkan logo di struk",
+            subtitle = if (settings.showsLogoOnReceipt) {
+                "Logo tampil di atas judul struk"
+            } else {
+                "Logo disembunyikan dari struk"
+            },
+            checked = settings.showLogo,
+            onCheckedChange = { onChange(settings.copy(showLogo = it)) },
+            tag = "settings-show-logo",
         )
         ToggleRow(
             colors = colors,
@@ -360,7 +401,8 @@ fun StoreSettingsScreen(
 private fun StoreLogoCard(
     colors: OrderColors,
     settings: StoreSettings,
-    onPick: () -> Unit,
+    onPickGallery: () -> Unit,
+    onTakePhoto: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val logo = remember(settings.logo) {
@@ -378,10 +420,10 @@ private fun StoreLogoCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(text = "Logo toko", color = colors.textPrimary, fontSize = 15.sp)
             Text(
-                text = if (settings.hasLogo) {
-                    "Logo tampil di atas judul struk"
-                } else {
-                    "Belum ada logo; struk hanya berisi teks"
+                text = when {
+                    !settings.hasLogo -> "Belum ada logo; struk hanya berisi teks"
+                    settings.showLogo -> "Logo tampil di atas judul struk"
+                    else -> "Logo disembunyikan dari struk"
                 },
                 color = colors.textSecondary,
                 fontSize = 12.sp,
@@ -409,12 +451,22 @@ private fun StoreLogoCard(
             }
         }
         IconButton(
-            onClick = onPick,
+            onClick = onPickGallery,
             modifier = Modifier.testTag("settings-logo-pick"),
         ) {
             Icon(
                 imageVector = Icons.Filled.AddPhotoAlternate,
-                contentDescription = "Pilih logo toko",
+                contentDescription = "Pilih logo dari galeri",
+                tint = colors.accent,
+            )
+        }
+        IconButton(
+            onClick = onTakePhoto,
+            modifier = Modifier.testTag("settings-logo-camera"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CameraAlt,
+                contentDescription = "Ambil foto logo",
                 tint = colors.accent,
             )
         }

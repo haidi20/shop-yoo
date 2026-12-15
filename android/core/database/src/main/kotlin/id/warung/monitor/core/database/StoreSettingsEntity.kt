@@ -14,6 +14,7 @@ import androidx.room.PrimaryKey
  * `logo` is the already-downscaled PNG shown on the receipt header, null when
  * the store has no logo. It lives in this row so a logo can never outlive the
  * settings it belongs to.
+ * `show_logo` hides the logo on the receipt without deleting it.
  */
 @Entity(tableName = "store_settings")
 data class StoreSettingsEntity(
@@ -34,6 +35,8 @@ data class StoreSettingsEntity(
     val timeZone: String = DEFAULT_TIME_ZONE,
     @ColumnInfo(name = "logo")
     val logo: ByteArray? = null,
+    @ColumnInfo(name = "show_logo", defaultValue = "1")
+    val showLogo: Boolean = true,
 ) {
     // Room entities compare by value; the logo needs its own equals/hashCode.
     override fun equals(other: Any?): Boolean {
@@ -46,7 +49,8 @@ data class StoreSettingsEntity(
             showPhone == other.showPhone &&
             showTiktok == other.showTiktok &&
             timeZone == other.timeZone &&
-            logo.contentEquals(other.logo)
+            logo.contentEquals(other.logo) &&
+            showLogo == other.showLogo
     }
 
     override fun hashCode(): Int {
@@ -58,6 +62,7 @@ data class StoreSettingsEntity(
         result = 31 * result + showTiktok.hashCode()
         result = 31 * result + timeZone.hashCode()
         result = 31 * result + (logo?.contentHashCode() ?: 0)
+        result = 31 * result + showLogo.hashCode()
         return result
     }
 

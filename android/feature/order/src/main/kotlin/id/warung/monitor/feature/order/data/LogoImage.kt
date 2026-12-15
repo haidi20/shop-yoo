@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import java.io.ByteArrayOutputStream
 
@@ -27,11 +28,15 @@ object LogoImage {
     fun loadPng(context: Context, uri: Uri): ByteArray? = try {
         context.contentResolver.openInputStream(uri)?.use { input ->
             BitmapFactory.decodeStream(input)
-        }?.let { source ->
+        }?.let { decoded ->
+            // Camera apps often save in display orientation; the receipt
+            // ignores EXIF, so the pixels are rotated once here instead.
+            val source = applyExifRotation(context, uri, decoded)
             val scaled = downscale(source)
             ByteArrayOutputStream().use { out ->
                 scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
                 if (scaled !== source) scaled.recycle()
+                source.recycle()
                 out.toByteArray().takeIf { it.size <= MAX_BYTES }
             }
         }
@@ -75,5 +80,37 @@ object LogoImage {
             (source.height * ratio).toInt().coerceAtLeast(1),
             true,
         )
+    }
+
+    /** Rotates [bitmap] per EXIF; returns it unchanged when there is no rotation. */
+    private fun applyExifRotation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+        val degrees = try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                when (androidx.exifinterface.media.ExifInterface(input)
+                    .getAttributeInt(
+                        androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                        androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL,
+                    )) {
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        } catch (_: Exception) {
+            0f
+        }
+        if (degrees == 0f) return bitmap
+        val rotated = Bitmap.createBitmap(
+            bitmap,
+            0,
+            0,
+            bitmap.width,
+            bitmap.height,
+            Matrix().apply { postRotate(degrees) },
+            true,
+        )
+        if (rotated !== bitmap) bitmap.recycle()
+        return rotated
     }
 }

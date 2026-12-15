@@ -64,4 +64,17 @@ class StoreSettingsTest {
         assertEquals(withLogo.hashCode(), StoreSettings(logo = png.copyOf()).hashCode())
         assertNotEquals(withLogo, StoreSettings(logo = byteArrayOf(1, 2)))
     }
+
+    @Test
+    fun hidden_logo_stays_saved_but_is_not_shown_on_the_receipt() {
+        val png = byteArrayOf(1, 2, 3)
+        val hidden = StoreSettings(logo = png, showLogo = false)
+
+        assertTrue(hidden.hasLogo)
+        assertFalse(hidden.showsLogoOnReceipt)
+        assertTrue(StoreSettings(logo = png).showsLogoOnReceipt)
+        assertFalse(StoreSettings().showsLogoOnReceipt)
+        // The switch is part of the value, so a change reaches the database.
+        assertNotEquals(StoreSettings(logo = png), hidden)
+    }
 }

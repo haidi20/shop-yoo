@@ -96,7 +96,29 @@ class StoreSettingsScreenTest {
         }
 
         composeRule.onNodeWithTag("settings-logo-pick").assertExists()
+        composeRule.onNodeWithTag("settings-logo-camera").assertExists()
         composeRule.onNodeWithTag("settings-logo-preview").assertDoesNotExist()
         composeRule.onNodeWithTag("settings-logo-remove").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings-show-logo").assertIsOn()
+    }
+
+    @Test
+    fun logo_switch_is_reported_and_reflects_the_saved_value() {
+        var saved: StoreSettings? = null
+        composeRule.setContent {
+            var current by remember { mutableStateOf(StoreSettings(showLogo = true)) }
+            StoreSettingsScreen(
+                settings = current,
+                onChange = {
+                    current = it
+                    saved = it
+                },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-show-logo").assertIsOn()
+        composeRule.onNodeWithTag("settings-show-logo").performClick()
+
+        assertEquals(false, saved?.showLogo)
     }
 }

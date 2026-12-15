@@ -86,6 +86,7 @@ private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(
     showTiktok = showTiktok,
     timeZone = TimeZoneSetting.fromSaved(timeZone),
     logo = logo,
+    showLogo = showLogo,
 )
 
 private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
@@ -96,4 +97,5 @@ private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
     showTiktok = showTiktok,
     timeZone = timeZone.zoneId,
     logo = logo,
+    showLogo = showLogo,
 )

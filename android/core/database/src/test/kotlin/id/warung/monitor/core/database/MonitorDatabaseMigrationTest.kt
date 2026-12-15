@@ -8,6 +8,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -217,6 +218,32 @@ class MonitorDatabaseMigrationTest {
                 assertEquals(false, settings?.showPhone)
                 // Additive only: an upgraded install keeps its identity and has no logo.
                 assertNull(settings?.logo)
+                // Version 12: a saved logo is visible until the cashier hides it.
+                assertEquals(true, settings?.showLogo)
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun version_eleven_rows_keep_their_logo_visible_after_the_show_logo_migration() {
+        // Version 10 runs through MIGRATION_10_11 and MIGRATION_11_12; the row is
+        // saved again as version 11 would have left it (logo present, no switch).
+        createVersionTenDatabase()
+
+        val database = database()
+        try {
+            runBlocking {
+                val dao = database.storeSettings()
+                val existing = dao.settings()
+                assertNotNull(existing)
+                val logo = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+                dao.save(existing!!.copy(logo = logo))
+                val reopened = dao.settings()
+                assertNotNull(reopened)
+                assertTrue(logo.contentEquals(reopened?.logo))
+                assertEquals(true, reopened?.showLogo)
             }
         } finally {
             database.close()
@@ -497,6 +524,7 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_8_9,
                 MonitorDatabase.MIGRATION_9_10,
                 MonitorDatabase.MIGRATION_10_11,
+                MonitorDatabase.MIGRATION_11_12,
             )
             .allowMainThreadQueries()
             .build()

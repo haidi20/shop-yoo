@@ -34,7 +34,7 @@ class ReceiptRenderer(private val context: Context) {
         }
         // The logo sits above the title, centered and capped so a square or
         // wide image never pushes the receipt text off the page.
-        val logo = LogoImage.decode(store.logo)
+        val logo = if (store.showsLogoOnReceipt) LogoImage.decode(store.logo) else null
         val logoRatio = logo?.let { image ->
             minOf((width - padding * 2) / image.width, MAX_LOGO_HEIGHT / image.height, 1f)
         }
