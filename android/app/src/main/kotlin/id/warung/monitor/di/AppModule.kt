@@ -127,8 +127,8 @@ object AppModule {
     @Provides
     @Singleton
     fun providePaymentMethodRepository(dao: PaymentMethodDao): PaymentMethodRepository =
-        // Dev builds seed the starting methods; production starts empty.
-        RoomPaymentMethodRepository(dao, seedDefaults = BuildConfig.DEV_MODE)
+        // The starting methods are seeded once in every build, dev or production.
+        RoomPaymentMethodRepository(dao)
 
     @Provides
     @Singleton

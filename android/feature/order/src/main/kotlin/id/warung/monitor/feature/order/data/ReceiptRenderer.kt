@@ -55,6 +55,7 @@ class ReceiptRenderer(private val context: Context) {
         // empty line at the end; keeping it would draw a blank line and grow
         // the image by a full lineHeight for nothing.
         val lines = buildOrderText(state, store).replace("*", "").lines()
+            .dropWhile { it.isBlank() }
             .dropLastWhile { it.isEmpty() }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")

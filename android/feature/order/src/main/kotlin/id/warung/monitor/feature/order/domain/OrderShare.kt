@@ -35,7 +35,7 @@ fun buildOrderText(
     state: CreateOrderUiState,
     store: StoreSettings = StoreSettings(),
 ): String = buildString {
-    appendLine("*${store.receiptTitle}*")
+    if (store.receiptTitle.isNotEmpty()) appendLine("*${store.receiptTitle}*")
     if (store.showTiktok && store.tiktokHandle.isNotEmpty()) {
         appendLine("TikTok : ${store.tiktokHandle}")
     }

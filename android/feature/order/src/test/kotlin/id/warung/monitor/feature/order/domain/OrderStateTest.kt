@@ -64,8 +64,11 @@ class OrderStateTest {
             paymentMethod = "QRIS",
             shippingIdr = "10000",
         )
-        val text = buildOrderText(state)
+        val text = buildOrderText(state, StoreSettings(name = "Cemilin Pempek Samarinda"))
         assertTrue(text.startsWith("*CEMILIN PEMPEK SAMARINDA*"))
+        // Without a store name the receipt starts with the separator, not a
+        // placeholder title.
+        assertTrue(buildOrderText(state).startsWith("=================="))
         assertTrue(text.contains("Pempek bulat"))
         // The price is right-aligned on the qty line, not appended after it.
         val qtyLine = text.lines().single { it.startsWith("Qty 2") }

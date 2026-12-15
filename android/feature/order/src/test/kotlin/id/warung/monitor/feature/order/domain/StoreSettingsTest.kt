@@ -9,12 +9,10 @@ import org.junit.Test
 class StoreSettingsTest {
 
     @Test
-    fun receipt_title_is_uppercase_and_falls_back_when_blank() {
+    fun receipt_title_is_uppercase_and_empty_when_the_store_has_no_name() {
         assertEquals("WARUNG SEDERHANA", StoreSettings(name = " warung sederhana ").receiptTitle)
-        assertEquals(
-            "CEMILIN PEMPEK SAMARINDA",
-            StoreSettings(name = "   ").receiptTitle,
-        )
+        assertEquals("", StoreSettings().receiptTitle)
+        assertEquals("", StoreSettings(name = "   ").receiptTitle)
     }
 
     @Test

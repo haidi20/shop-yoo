@@ -9,8 +9,8 @@ data class PaymentMethod(
 /**
  * Starting list for a fresh install.
  *
- * Only dev builds copy it into Room; production starts empty and the cashier
- * adds methods from Settings.
+ * Every build copies it into Room once (dev and production alike); afterwards
+ * the cashier edits the list from Settings.
  */
 fun defaultPaymentMethods(): List<PaymentMethod> = listOf(
     PaymentMethod(id = "qris", name = "QRIS"),

@@ -10,7 +10,7 @@ package id.warung.monitor.feature.order.domain
  * [showLogo] hides it on the receipt without deleting it.
  */
 data class StoreSettings(
-    val name: String = "Cemilin Pempek Samarinda",
+    val name: String = "",
     val phone: String = "",
     val tiktok: String = "",
     val showPhone: Boolean = true,
@@ -19,9 +19,9 @@ data class StoreSettings(
     val logo: ByteArray? = null,
     val showLogo: Boolean = true,
 ) {
-    /** Receipt title; never empty even when the name field is cleared. */
+    /** Receipt title; empty when the cashier has not named the store yet. */
     val receiptTitle: String
-        get() = name.trim().ifBlank { "Cemilin Pempek Samarinda" }.uppercase()
+        get() = name.trim().uppercase()
 
     /** `@handle`, adding the `@` when the cashier typed only the username. */
     val tiktokHandle: String

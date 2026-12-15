@@ -18,14 +18,14 @@ interface PaymentMethodRepository {
 /**
  * Room implementation.
  *
- * [seedDefaults] comes from the build's dev flag. Dev builds copy the starting
- * list once (guarded by the `payment_method_meta` marker); production starts
- * empty. Afterwards the table is the only source: an edited, emptied or
- * extended list survives restarts and is never overwritten by the defaults.
+ * The starting list is copied into Room exactly once in every build, dev or
+ * production, guarded by the `payment_method_meta` marker, so a fresh install
+ * always has the common methods ready. Afterwards the table is the only
+ * source: an edited, emptied or extended list survives restarts and is never
+ * overwritten by the defaults.
  */
 class RoomPaymentMethodRepository(
     private val dao: PaymentMethodDao,
-    private val seedDefaults: Boolean = false,
 ) : PaymentMethodRepository {
 
     override fun observeAll(): Flow<List<PaymentMethod>> =
@@ -48,7 +48,6 @@ class RoomPaymentMethodRepository(
     }
 
     private suspend fun ensureSeeded() {
-        if (!seedDefaults) return
         dao.seedIfUnseeded(
             defaults = defaultPaymentMethods().mapIndexed { index, method ->
                 PaymentMethodEntity(id = method.id, name = method.name, position = index + 1)
