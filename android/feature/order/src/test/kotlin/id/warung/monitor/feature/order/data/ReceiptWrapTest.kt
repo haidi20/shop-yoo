@@ -143,4 +143,60 @@ class ReceiptWrapTest {
     fun contact_text_that_fits_is_left_untouched() {
         assertEquals("TikTok : @w", shrinkToFit("TikTok : @w", 200f, measure))
     }
+
+    /** A real wall: the 31-character separator of the receipt text. */
+    private val wall = 310f
+
+    private fun columns(tiktok: String, phone: String) =
+        storeContactColumns(tiktok, phone, wall, gap = 8f, measure = measure)
+
+    @Test
+    fun contact_columns_stay_inside_the_wall_and_never_overlap() {
+        val cases = listOf(
+            "TikTok : @w" to "No HP Toko : 08",
+            "TikTok : @cemilinpempek" to "No HP Toko : 081234567890",
+            "TikTok : @cemilinpempek_samarinda" to "No HP Toko : 081234567890",
+            "TikTok : @cemilinpempek" to "No HP Toko : 0812345678901234567890",
+        )
+
+        cases.forEach { (tiktok, phone) ->
+            val (left, right) = columns(tiktok, phone)
+
+            assertTrue("left fits: $left", measure(left) <= wall)
+            assertTrue("right fits: $right", measure(right) <= wall)
+            assertTrue(
+                "columns do not overlap: $left | $right",
+                measure(left) + 8f + measure(right) <= wall || left.isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun contact_columns_keep_short_values_whole() {
+        assertEquals(
+            "TikTok : @w" to "No HP Toko : 08",
+            columns("TikTok : @w", "No HP Toko : 08"),
+        )
+    }
+
+    @Test
+    fun contact_columns_give_the_phone_priority_and_cut_the_tiktok_handle() {
+        val phone = "No HP Toko : 081234567890"
+
+        val (left, right) = columns("TikTok : @cemilinpempek_samarinda", phone)
+
+        assertEquals(phone, right)
+        assertTrue(left.endsWith("..."))
+        assertTrue(measure(left) + 8f + measure(right) <= wall)
+    }
+
+    @Test
+    fun contact_columns_cut_a_phone_wider_than_the_wall() {
+        val (left, right) =
+            columns("TikTok : @w", "No HP Toko : 08123456789012345678901234567890")
+
+        assertTrue(measure(right) <= wall)
+        assertTrue(right.endsWith("..."))
+        assertTrue(measure(left) + 8f + measure(right) <= wall)
+    }
 }
