@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +91,9 @@ import id.warung.monitor.feature.order.domain.formatNumberOnly
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
 import kotlinx.coroutines.launch
 
+/** Confirm-button color for deleting a saved order; matches the other delete dialogs. */
+private val OrderDeleteRed = Color(0xFFD32F2F)
+
 /**
  * Stateful Create order screen: WhatsApp Business style order form with
  * catalog, charge-without-catalog, discounts, payment method and receipt share.
@@ -116,6 +121,7 @@ fun OrdersScreen(
     val scope = rememberCoroutineScope()
     var uiState by remember { mutableStateOf(initialState) }
     var savedOrderId by remember { mutableStateOf(initialOrderId) }
+    var pendingDelete by remember { mutableStateOf(false) }
 
     // The saved catalog replaces the built-in fallback as soon as Room emits.
     // Null means "not loaded yet", so an empty saved catalog is applied as
@@ -188,14 +194,7 @@ fun OrdersScreen(
             // order has nothing to remove, and the bottom bar still saves it.
             onDelete = repository?.let { repo ->
                 savedOrderId?.let { id ->
-                    {
-                        scope.launch {
-                            repo.delete(id)
-                            savedOrderId = null
-                            Toast.makeText(context, "Pesanan dihapus", Toast.LENGTH_SHORT).show()
-                            onDeleted?.invoke()
-                        }
-                    }
+                    { pendingDelete = true }
                 }
             },
         )
@@ -373,6 +372,47 @@ fun OrdersScreen(
                 },
             )
         }
+    }
+    if (pendingDelete) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text("Hapus pesanan?") },
+            text = {
+                Text(
+                    "Pesanan ${uiState.customer.name.ifBlank { "tanpa nama" }} " +
+                        "(${formatIdr(uiState.grandTotal)}) akan dihapus dari perangkat.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDelete = false
+                        val id = savedOrderId ?: return@Button
+                        scope.launch {
+                            repository?.delete(id)
+                            savedOrderId = null
+                            Toast.makeText(context, "Pesanan dihapus", Toast.LENGTH_SHORT).show()
+                            onDeleted?.invoke()
+                        }
+                    },
+                    modifier = Modifier.testTag("order-delete-confirm"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OrderDeleteRed,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Hapus", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = false }) {
+                    Text("Batal", color = colors.textPrimary)
+                }
+            },
+        )
     }
 }
 
