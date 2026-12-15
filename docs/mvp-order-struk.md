@@ -81,8 +81,7 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 
 ```
 *CEMILIN PEMPEK SAMARINDA*
-            TikTok : @cemilinpempek
-            No HP Toko : 0812...
+TikTok : @cemilinpempek  No HP Toko : 0812...
 ===============================
 Nama         : <nama pelanggan>
 No. HP       : +62...
@@ -107,8 +106,11 @@ Aturan dari revisi terakhir:
   lalu ucapan terima kasih.
 - Tanggal masuk/keluar dihapus; alamat dihapus.
 - Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
-- TikTok dan No HP toko berada di bawah judul toko, rata kanan pada kolom
-  separator, dan digambar lebih kecil dari info pelanggan serta daftar produk.
+- TikTok dan No HP toko berada dalam satu baris di bawah judul toko: TikTok
+  rata kiri, No HP toko rata kanan pada kolom separator, dan baris itu
+  digambar lebih kecil dari info pelanggan serta daftar produk. Bila salah
+  satu disembunyikan, yang tersisa tetap memakai posisinya (No HP toko rata
+  kanan).
 - Semua `:` sejajar (kolom ke-12 dari label): satu kolom untuk `Nama`,
   `No. HP`, `Tgl Pesanan`, `Pembayaran`, dan kolom yang sama untuk `Ongkir`,
   `Diskon`, `Pajak`, `Total Harga`.

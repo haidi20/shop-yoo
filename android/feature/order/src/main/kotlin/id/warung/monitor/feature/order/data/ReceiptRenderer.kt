@@ -73,13 +73,20 @@ class ReceiptRenderer(private val context: Context) {
         // instead of running past the "wall" and making the photo asymmetric.
         val measure: (String) -> Float = { text -> paint.measureText(text) }
         val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
-        val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
+        // The store contact row is drawn at the smaller size, so it is never
+        // wrapped: splitting it would put TikTok and the store phone on
+        // separate lines.
+        val wrapped = lines.flatMap { line ->
+            if (isStoreContact(line)) listOf(line) else wrapLine(line, wall, measure)
+        }
         // The store name is the first line and may wrap; every piece of it is
         // centered over the receipt column.
         // Without a store name the first line is already the separator, so
         // there is no title to center or bold.
         val firstLine = lines.firstOrNull().orEmpty()
-        val hasTitle = firstLine.isNotEmpty() && firstLine.any { it != '=' && it != '-' }
+        val hasTitle = firstLine.isNotEmpty() &&
+            firstLine.any { it != '=' && it != '-' } &&
+            !isStoreContact(firstLine)
         val titleLineCount = if (hasTitle) wrapLine(firstLine, wall, measure).size else 0
         // The image is exactly the content plus equal padding on both sides,
         // so the receipt is symmetric instead of left-aligned in a fixed
@@ -127,19 +134,30 @@ class ReceiptRenderer(private val context: Context) {
         var baseline = y - metrics.ascent
         wrapped.forEachIndexed { index, line ->
             val isTitle = index < titleLineCount
-            val isStoreContact = line.startsWith("TikTok :") || line.startsWith("No HP Toko :")
+            val contactLine = isStoreContact(line)
             paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
-            // Store contact rows are annotations: smaller than the customer
-            // info and the product list, and right-aligned to the wall.
-            paint.textSize = if (isStoreContact) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
-            val x = if (isTitle || line.startsWith(THANK_YOU)) {
-                (width - measure(line)) / 2f
-            } else if (isStoreContact) {
-                (width - padding - measure(line)).coerceAtLeast(padding)
+            // The store contact line is an annotation: smaller than the
+            // customer info and the product list. TikTok stays on the left;
+            // the store phone is right-aligned on the same row.
+            paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
+            if (contactLine) {
+                val phoneAt = line.indexOf("No HP Toko :")
+                val left = if (phoneAt > 0) line.take(phoneAt).trimEnd() else line
+                val right = if (phoneAt >= 0) line.substring(phoneAt) else ""
+                if (phoneAt < 0) {
+                    canvas.drawText(left, padding, baseline, paint)
+                } else {
+                    if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
+                    canvas.drawText(right, width - padding - measure(right), baseline, paint)
+                }
             } else {
-                padding
+                val x = if (isTitle || line.startsWith(THANK_YOU)) {
+                    (width - measure(line)) / 2f
+                } else {
+                    padding
+                }
+                canvas.drawText(line, x, baseline, paint)
             }
-            canvas.drawText(line, x, baseline, paint)
             baseline += lineHeight
         }
         return bitmap
@@ -157,6 +175,10 @@ class ReceiptRenderer(private val context: Context) {
 
         /** Store phone/TikTok rows, a step smaller than the body text. */
         const val STORE_CONTACT_TEXT_SIZE = 16f
+
+        /** True for the single store contact row (`TikTok`/`No HP Toko`). */
+        fun isStoreContact(line: String): Boolean =
+            line.startsWith("TikTok :") || line.contains("No HP Toko :")
 
         /** Space above the logo or the first text line. */
         const val TOP_PADDING = 40f

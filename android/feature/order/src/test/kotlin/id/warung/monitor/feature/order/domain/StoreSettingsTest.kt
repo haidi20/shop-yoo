@@ -29,16 +29,40 @@ class StoreSettingsTest {
             StoreSettings(name = "Warung A", phone = "0812", tiktok = "warunga"),
         )
         assertTrue(text.startsWith("*WARUNG A*"))
-        // Both store contact rows are pushed to the right edge of the receipt.
-        assertTrue(text.contains("TikTok : @warunga"))
-        assertTrue(text.contains("No HP Toko : 0812"))
-        // Right-aligned, so each row is padded to the separator width.
-        val tiktokLine = text.lines().single { it.trimStart().startsWith("TikTok :") }
-        val phoneLine = text.lines().single { it.trimStart().startsWith("No HP Toko :") }
-        assertEquals(31, tiktokLine.length)
-        assertEquals(31, phoneLine.length)
-        assertTrue(tiktokLine.endsWith("@warunga"))
-        assertTrue(phoneLine.endsWith("0812"))
+        // One line: TikTok on the left, the store phone on the right edge.
+        val contactLine = text.lines().single { it.contains("TikTok :") }
+        assertTrue(contactLine.startsWith("TikTok : @warunga"))
+        assertTrue(contactLine.endsWith("No HP Toko : 0812"))
+        // Long pairs fall back to a single space; the PNG still draws the
+        // phone at the right edge of the wall.
+        assertTrue(contactLine.length >= 31)
+        assertFalse(text.lines().any { it.trimStart().startsWith("No HP Toko :") })
+    }
+
+    @Test
+    fun a_short_contact_pair_fills_the_separator_width() {
+        val text = buildOrderText(
+            CreateOrderUiState(),
+            StoreSettings(name = "Warung A", phone = "08", tiktok = "w"),
+        )
+        val contactLine = text.lines().single { it.contains("TikTok :") }
+
+        assertEquals(31, contactLine.length)
+        assertTrue(contactLine.startsWith("TikTok : @w"))
+        assertTrue(contactLine.endsWith("No HP Toko : 08"))
+    }
+
+    @Test
+    fun a_phone_only_contact_row_is_right_aligned() {
+        val text = buildOrderText(
+            CreateOrderUiState(),
+            StoreSettings(name = "Warung A", phone = "0812", showTiktok = false),
+        )
+        val line = text.lines().single { it.contains("No HP Toko :") }
+
+        assertEquals(31, line.length)
+        assertTrue(line.endsWith("0812"))
+        assertTrue(line.startsWith(" "))
     }
 
     @Test

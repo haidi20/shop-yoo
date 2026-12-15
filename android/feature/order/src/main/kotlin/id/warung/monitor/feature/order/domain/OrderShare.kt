@@ -47,13 +47,18 @@ fun buildOrderText(
     store: StoreSettings = StoreSettings(),
 ): String = buildString {
     if (store.receiptTitle.isNotEmpty()) appendLine("*${store.receiptTitle}*")
-    // The store contact rows are pushed to the right edge under the title;
-    // the renderer draws them smaller than the customer info and products.
-    if (store.showTiktok && store.tiktokHandle.isNotEmpty()) {
-        appendLine(alignedReceiptLine("", "TikTok : ${store.tiktokHandle}"))
-    }
-    if (store.showPhone && store.phone.isNotBlank()) {
-        appendLine(alignedReceiptLine("", "No HP Toko : ${store.phone.trim()}"))
+    // One contact line under the title: TikTok on the left, the store phone on
+    // the right edge. The renderer draws it smaller than the customer info
+    // and the product list.
+    val tiktokRow = "TikTok : ${store.tiktokHandle}"
+        .takeIf { store.showTiktok && store.tiktokHandle.isNotEmpty() }
+    val phoneRow = "No HP Toko : ${store.phone.trim()}"
+        .takeIf { store.showPhone && store.phone.isNotBlank() }
+    when {
+        tiktokRow != null && phoneRow != null ->
+            appendLine(alignedReceiptLine(tiktokRow, phoneRow))
+        tiktokRow != null -> appendLine(tiktokRow)
+        phoneRow != null -> appendLine(alignedReceiptLine("", phoneRow))
     }
     appendLine("===============================")
     appendLine(receiptField("Nama", state.customer.name))
