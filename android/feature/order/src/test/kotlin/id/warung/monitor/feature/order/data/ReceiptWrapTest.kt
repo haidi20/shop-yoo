@@ -55,4 +55,74 @@ class ReceiptWrapTest {
         // Only spaces were dropped; every character survives.
         assertEquals("AAAAAAAAAAAAAAAAAAAA", lines.joinToString("") { it.trim() })
     }
+
+    @Test
+    fun image_height_ends_after_the_last_line_instead_of_reserving_fixed_space() {
+        // Monospace 25 px metrics as measured on the receipt paint.
+        val ascent = -23.3f
+        val descent = 6.1f
+        val lineHeight = 38f
+
+        val oneLine = receiptHeight(
+            lineCount = 1,
+            logoBlock = 0f,
+            ascent = ascent,
+            descent = descent,
+            lineHeight = lineHeight,
+        )
+        val fourLines = receiptHeight(
+            lineCount = 4,
+            logoBlock = 0f,
+            ascent = ascent,
+            descent = descent,
+            lineHeight = lineHeight,
+        )
+
+        // 40 top + ascent 23.3 + descent 6.1 + 40 bottom.
+        assertEquals(109, oneLine)
+        // Each extra line adds exactly one lineHeight.
+        assertEquals(oneLine + 3 * lineHeight.toInt(), fourLines)
+    }
+
+    @Test
+    fun image_height_adds_the_logo_block_above_the_text() {
+        val withoutLogo = receiptHeight(3, 0f, -23.3f, 6.1f, 38f)
+        val withLogo = receiptHeight(3, 184f, -23.3f, 6.1f, 38f)
+
+        assertEquals(184, withLogo - withoutLogo)
+    }
+
+    @Test
+    fun text_wall_follows_the_separator_column_instead_of_the_page_edge() {
+        val page = 632f
+        // 31 separator characters at 10 units each: 310 units.
+        val separator = "=".repeat(31)
+        val longName = "Pempek kapal selam spesial besar isi telur dan cuko pedas extra"
+        val lines = listOf(
+            "CEMILIN PEMPEK SAMARINDA",
+            separator,
+            longName,
+        )
+
+        val wall = receiptWall(lines, page, measure)
+
+        assertEquals(310f, wall)
+        val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
+        assertTrue(wrapped.all { measure(it) <= wall })
+        // The long name still survives in full, just on more lines: the
+        // wrapped pieces of the name rejoin to the original words. The
+        // two-space continuation indent starts each wrapped line.
+        val name = wrapped.filterIndexed { index, _ -> index >= 2 }
+        assertEquals(
+            longName,
+            name.joinToString(" ") { it.trim() },
+        )
+    }
+
+    @Test
+    fun text_wall_never_exceeds_the_page_width() {
+        val lines = listOf("================================================================")
+
+        assertEquals(120f, receiptWall(lines, 120f, measure))
+    }
 }

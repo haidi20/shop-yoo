@@ -509,7 +509,26 @@ Bukti: `:feature:order:testDebugUnitTest` hijau (51 test, termasuk
 Render struk di perangkat belum diverifikasi ulang untuk perubahan ini (ADB
 terputus saat akan dipasang).
 
-## 26. Katalog produk yang bisa di-CRUD (2026-12-15)
+## 26. Struk PNG proporsional dan berdinding kanan (2026-12-15)
+
+- Tinggi gambar mengikuti teks yang benar-benar digambar
+  (`receiptHeight`): padding atas 40 px, blok logo, jarak antarbaris,
+  descent baris terakhir, padding bawah 40 px. Cadangan tetap 140 px dan
+  tinggi minimum 480 px dihapus, begitu juga baris kosong di akhir teks,
+  sehingga tidak ada pita putih di bawah struk pendek.
+- Dinding kanan teks (`receiptWall`) adalah lebar garis pemisah
+  `====`/`----` terlebar, dibatasi lebar halaman. Nama produk panjang
+  dibungkus ke baris berikutnya alih-alih melewati ujung garis, sehingga
+  hasil foto simetris terhadap kolom struk.
+- `renderBitmap` dipisah dari penulisan file + `FileProvider` di `render`,
+  sehingga bitmap struk bisa diuji tanpa provider.
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (68 test, termasuk
+`ReceiptWrapTest` 8 test), `:app:lintDebug` 0 error, dan struk di perangkat
+`RRCY8074D3M` diverifikasi ulang: tepi kanan maksimum x=506 sama dengan ujung
+garis pemisah (sebelumnya nama panjang mencapai x=624), tinggi 1084 -> 1053 px.
+
+## 27. Katalog produk yang bisa di-CRUD (2026-12-15)
 
 - Katalog pindah dari daftar bawaan di kode ke tabel Room `catalog_products`
   (Room v13, `CatalogDao`). `CatalogRepository` menyediakan observe, upsert,

@@ -29,10 +29,31 @@ private const val WRAP_INDENT = "  "
 class ReceiptRenderer(private val context: Context) {
 
     fun render(state: CreateOrderUiState, store: StoreSettings = StoreSettings()): Uri? = try {
+        val bitmap = renderBitmap(state, store)
+        val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
+        val file = File(dir, "invoice_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+        }
+        bitmap.recycle()
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Draws the receipt text on a light bitmap; used by [render] and tests. */
+    internal fun renderBitmap(
+        state: CreateOrderUiState,
+        store: StoreSettings = StoreSettings(),
+    ): Bitmap {
         val width = 720
         val padding = 44f
         val lineHeight = 38f
+        // buildOrderText ends every line with a newline, so lines() adds one
+        // empty line at the end; keeping it would draw a blank line and grow
+        // the image by a full lineHeight for nothing.
         val lines = buildOrderText(state, store).replace("*", "").lines()
+            .dropLastWhile { it.isEmpty() }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")
             textSize = 25f
@@ -44,45 +65,60 @@ class ReceiptRenderer(private val context: Context) {
         val logoRatio = logo?.let { image ->
             minOf((width - padding * 2) / image.width, MAX_LOGO_HEIGHT / image.height, 1f)
         }
+        val logoWidth = logo?.let { (it.width * (logoRatio ?: 1f)).toInt() } ?: 0
         val logoHeight = logo?.let { (it.height * (logoRatio ?: 1f)).toInt() } ?: 0
-        val wrapped = lines.flatMap { line ->
-            wrapLine(line, width - padding * 2) { text -> paint.measureText(text) }
-        }
-        val height = (wrapped.size * lineHeight + 140f + logoHeight + LOGO_GAP)
-            .toInt().coerceAtLeast(480)
+        // The separator lines define the receipt column, and text never
+        // crosses their right end: a long product name wraps to the next line
+        // instead of running past the "wall" and making the photo asymmetric.
+        val measure: (String) -> Float = { text -> paint.measureText(text) }
+        val wall = receiptWall(lines, width - padding * 2, measure)
+        val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
+        // Height follows the drawn text: top padding, the logo block, the
+        // first line down to its baseline, the gaps between lines, the
+        // descent of the last line and the bottom padding. A fixed reserve
+        // would leave a white band under short receipts.
+        val metrics = paint.fontMetrics
+        val logoBlock = if (logo != null) logoHeight + LOGO_GAP else 0f
+        val height = receiptHeight(
+            lineCount = wrapped.size,
+            logoBlock = logoBlock,
+            ascent = metrics.ascent,
+            descent = metrics.descent,
+            lineHeight = lineHeight,
+            topPadding = TOP_PADDING,
+            bottomPadding = BOTTOM_PADDING,
+        )
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.parseColor("#F8F8F6"))
-        var y = 70f
+        var y = TOP_PADDING
         if (logo != null && logoRatio != null) {
-            val drawWidth = (logo.width * logoRatio).toInt()
-            val drawHeight = (logo.height * logoRatio).toInt()
-            val left = ((width - drawWidth) / 2f)
+            val left = ((width - logoWidth) / 2f)
             canvas.drawBitmap(
                 logo,
                 null,
-                android.graphics.RectF(left, y - 40f, left + drawWidth, y - 40f + drawHeight),
+                android.graphics.RectF(left, y, left + logoWidth, y + logoHeight),
                 null,
             )
-            y += drawHeight + LOGO_GAP
+            y += logoBlock
             logo.recycle()
         }
+        var baseline = y - metrics.ascent
         wrapped.forEachIndexed { index, line ->
             paint.isFakeBoldText = index == 0 || line.startsWith("Total Harga")
-            canvas.drawText(line, padding, y, paint)
-            y += lineHeight
+            canvas.drawText(line, padding, baseline, paint)
+            baseline += lineHeight
         }
-        val dir = File(context.cacheDir, "invoices").apply { mkdirs() }
-        val file = File(dir, "invoice_${System.currentTimeMillis()}.png")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
-        }
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    } catch (_: Exception) {
-        null
+        return bitmap
     }
 
     private companion object {
+        /** Space above the logo or the first text line. */
+        const val TOP_PADDING = 40f
+
+        /** Space under the descent of the last text line. */
+        const val BOTTOM_PADDING = 40f
+
         /** Tallest the logo may be drawn, so the text keeps most of the page. */
         const val MAX_LOGO_HEIGHT = 160f
 
@@ -90,6 +126,43 @@ class ReceiptRenderer(private val context: Context) {
         const val LOGO_GAP = 24f
 
     }
+}
+
+/**
+ * Right edge available to text, taken from the separator column.
+ *
+ * The `====`/`----` lines are the visual border of the receipt, so their
+ * width is the wall every line is wrapped to; text lines themselves are
+ * ignored (a long product name must not widen the wall to fit itself).
+ * [maxWidth] caps it at the page, and it is the fallback when no separator
+ * is present.
+ */
+internal fun receiptWall(
+    lines: List<String>,
+    maxWidth: Float,
+    measure: (String) -> Float,
+): Float = lines
+    .filter { line -> line.isNotEmpty() && line.all { it == '=' || it == '-' } }
+    .maxOfOrNull(measure)
+    ?.coerceAtMost(maxWidth) ?: maxWidth
+
+/**
+ * Image height for [lineCount] text lines drawn with [lineHeight] spacing.
+ *
+ * The last line only needs its descent under the baseline, so the image ends
+ * [BOTTOM_PADDING] below the text instead of reserving whole lines.
+ */
+internal fun receiptHeight(
+    lineCount: Int,
+    logoBlock: Float,
+    ascent: Float,
+    descent: Float,
+    lineHeight: Float,
+    topPadding: Float = 40f,
+    bottomPadding: Float = 40f,
+): Int {
+    val textBlock = (-ascent) + (lineCount - 1).coerceAtLeast(0) * lineHeight + descent
+    return (topPadding + logoBlock + textBlock + bottomPadding).toInt().coerceAtLeast(1)
 }
 
 /**
