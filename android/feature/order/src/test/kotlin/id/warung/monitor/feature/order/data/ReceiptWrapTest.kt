@@ -344,4 +344,93 @@ class ReceiptWrapTest {
             }
         }
     }
+
+    @Test
+    fun a_phone_only_row_is_split_once_so_it_is_not_drawn_twice() {
+        // buildOrderText pads the phone-only row so it ends at the wall.
+        val line = " ".repeat(31 - "No HP Toko : 0812".length) + "No HP Toko : 0812"
+
+        val (left, phone) = splitContactRow(line)
+
+        assertEquals("", left)
+        assertEquals("No HP Toko : 0812", phone)
+    }
+
+    @Test
+    fun a_tiktok_only_row_is_kept_whole() {
+        assertEquals("TikTok : @w" to "", splitContactRow("TikTok : @w"))
+    }
+
+    @Test
+    fun a_combined_row_splits_at_the_phone_label() {
+        val (left, phone) = splitContactRow("TikTok : @w No HP Toko : 0812")
+
+        assertEquals("TikTok : @w", left)
+        assertEquals("No HP Toko : 0812", phone)
+    }
+
+    @Test
+    fun a_wall_narrower_than_the_ellipsis_gives_no_text() {
+        assertEquals("", shrinkToFit("No HP Toko : 0812", 20f, measure))
+    }
+
+    @Test
+    fun a_text_exactly_as_wide_as_the_wall_is_kept_whole() {
+        val text = "TikTok : @w"
+
+        assertEquals(text, shrinkToFit(text, measure(text), measure))
+    }
+
+    @Test
+    fun a_non_positive_wall_is_returned_instead_of_looping() {
+        assertEquals(listOf("Pempek bulat"), wrapLine("Pempek bulat", 0f, measure))
+    }
+
+    @Test
+    fun a_separator_longer_than_the_page_caps_the_wall_at_the_page() {
+        val longSeparator = "=".repeat(80)
+
+        assertEquals(200f, receiptWall(listOf(longSeparator), 200f, measure))
+    }
+
+    @Test
+    fun no_separator_falls_back_to_the_page_width() {
+        assertEquals(200f, receiptWall(listOf("Pempek bulat"), 200f, measure))
+    }
+
+    @Test
+    fun the_widest_separator_wins_when_styles_mix() {
+        val lines = listOf("-".repeat(20), "=".repeat(31), "-".repeat(25))
+
+        assertEquals(310f, receiptWall(lines, 720f, measure))
+    }
+
+    @Test
+    fun a_single_unbroken_word_is_cut_into_page_sized_pieces() {
+        val lines = wrapLine("A".repeat(25), 50f, measure)
+
+        assertTrue(lines.size > 1)
+        assertTrue(lines.all { measure(it) <= 50f })
+        assertEquals("A".repeat(25), lines.joinToString("") { it.trim() })
+    }
+
+    @Test
+    fun product_name_with_awkward_spaces_still_fits_every_line() {
+        val lines = wrapLine(
+            "Pempek kapal selam    isi     telur  ",
+            100f,
+            measure,
+        )
+
+        assertTrue(lines.all { measure(it) <= 100f })
+        assertEquals(
+            "Pempek kapal selam isi telur",
+            lines.joinToString(" ") { it.trim() }.replace(Regex("\\s+"), " "),
+        )
+    }
+
+    @Test
+    fun an_empty_line_stays_one_empty_line() {
+        assertEquals(listOf(""), wrapLine("", 100f, measure))
+    }
 }

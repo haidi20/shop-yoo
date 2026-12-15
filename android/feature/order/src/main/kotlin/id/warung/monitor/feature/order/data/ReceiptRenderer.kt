@@ -159,15 +159,15 @@ class ReceiptRenderer(private val context: Context) {
             // the store phone is right-aligned on the same row.
             paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
             if (contactLine) {
-                val phoneAt = line.indexOf("No HP Toko :")
+                val (leftRaw, phone) = splitContactRow(line)
                 val (left, right) = storeContactColumns(
-                    tiktok = if (phoneAt > 0) line.take(phoneAt).trimEnd() else line,
-                    phone = if (phoneAt >= 0) line.substring(phoneAt) else "",
+                    tiktok = leftRaw,
+                    phone = phone,
                     wall = wall,
                     gap = CONTACT_COLUMN_GAP,
                     measure = measure,
                 )
-                if (phoneAt < 0) {
+                if (phone.isEmpty()) {
                     canvas.drawText(left, padding, baseline, paint)
                 } else {
                     if (left.isNotEmpty()) canvas.drawText(left, padding, baseline, paint)
@@ -284,6 +284,9 @@ internal fun wrapLine(
 ): List<String> {
     if (line.isEmpty()) return listOf("")
     if (measure(line) <= maxWidth) return listOf(line)
+    // No room for even one character: return the line instead of looping
+    // forever, since every cut would be forced to length 1.
+    if (maxWidth <= 0f) return listOf(line)
     // A qty line is split before the amount so "Rp 160.000" moves as a whole
     // to the next line instead of being cut mid-number.
     val qtySplit = if (line.startsWith("Qty ")) line.indexOf(" Rp ") + 1 else -1
@@ -390,4 +393,20 @@ internal fun storeContactColumns(
         )
     }
     return left to right
+}
+
+/**
+ * Splits a store contact row into its TikTok column and its phone column.
+ *
+ * The phone-only row is padded on the left so it ends at the wall; taking the
+ * left side naively would then return the phone again and draw it twice. The
+ * left column is trimmed, and the phone keeps its exact text.
+ */
+internal fun splitContactRow(line: String): Pair<String, String> {
+    val phoneAt = line.indexOf("No HP Toko :")
+    return if (phoneAt < 0) {
+        line.trim() to ""
+    } else {
+        line.take(phoneAt).trim() to line.substring(phoneAt)
+    }
 }
