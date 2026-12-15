@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.ui
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,6 +114,20 @@ class StoreSettingsScreenTest {
         }
 
         composeRule.onNodeWithTag("settings-contact-preview").assertDoesNotExist()
+    }
+
+    @Test
+    fun empty_fields_show_a_placeholder_that_follows_the_label() {
+        composeRule.setContent {
+            StoreSettingsScreen(settings = StoreSettings(), onChange = {})
+        }
+
+        composeRule.onNodeWithText("Masukkan nama toko").assertExists()
+        composeRule.onNodeWithText("Masukkan No HP toko").assertExists()
+        composeRule.onNodeWithText("Masukkan username TikTok").assertExists()
+        // The old example placeholders are gone.
+        composeRule.onNodeWithText("@cemilinpempek").assertDoesNotExist()
+        composeRule.onNodeWithText("0812...").assertDoesNotExist()
     }
 
     @Test

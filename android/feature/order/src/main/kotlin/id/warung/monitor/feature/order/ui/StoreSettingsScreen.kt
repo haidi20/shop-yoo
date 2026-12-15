@@ -139,7 +139,7 @@ fun StoreSettingsScreen(
             colors = colors,
             label = "Nama toko",
             value = shownText("settings-name", settings.name),
-            placeholder = "Nama toko",
+            placeholder = "Masukkan nama toko",
             onValueChange = { text ->
                 val updated = settings.copy(name = text)
                 if (onTextChange != null) {
@@ -154,7 +154,7 @@ fun StoreSettingsScreen(
             colors = colors,
             label = "No HP toko",
             value = shownText("settings-phone", settings.phone),
-            placeholder = "0812...",
+            placeholder = "Masukkan No HP toko",
             onValueChange = { input ->
                 val text = input.filter { c -> c.isDigit() || c == '+' || c == '-' }
                 val updated = settings.copy(phone = text)
@@ -171,7 +171,7 @@ fun StoreSettingsScreen(
             colors = colors,
             label = "Username TikTok",
             value = shownText("settings-tiktok", settings.tiktok),
-            placeholder = "@cemilinpempek",
+            placeholder = "Masukkan username TikTok",
             onValueChange = { text ->
                 val updated = settings.copy(tiktok = text)
                 if (onTextChange != null) {
