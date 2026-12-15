@@ -67,12 +67,21 @@ class OrderStateTest {
         val text = buildOrderText(state)
         assertTrue(text.startsWith("*CEMILIN PEMPEK SAMARINDA*"))
         assertTrue(text.contains("Pempek bulat"))
-        assertTrue(text.contains("Qty 2 IDR 160.000"))
+        // The price is right-aligned on the qty line, not appended after it.
+        val qtyLine = text.lines().single { it.startsWith("Qty 2") }
+        assertEquals(31, qtyLine.length)
+        assertTrue(qtyLine.endsWith("IDR 160.000"))
         assertTrue(text.contains("Pembayaran : QRIS"))
         assertTrue(text.contains("Ongkir : IDR 10.000"))
         assertTrue(text.contains("*Total Harga : IDR 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
         assertFalse(text.contains("(2)"))
+    }
+
+    @Test
+    fun qty_and_price_stay_separated_when_the_line_is_too_long() {
+        val line = alignedReceiptLine("Qty 123456", "IDR 1.234.567.890.123")
+        assertEquals("Qty 123456 IDR 1.234.567.890.123", line)
     }
 
     @Test

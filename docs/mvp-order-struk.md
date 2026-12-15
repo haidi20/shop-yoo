@@ -88,7 +88,7 @@ Tgl Pesanan : <tanggal pesanan>
 Pembayaran  : <metode>
 -------------------------------
 <nama produk>
- Qty <n> <harga * n>
+Qty <n>              <harga * n>
 -------------------------------
 Ongkir : IDR ...
 Diskon : - IDR ...
@@ -105,7 +105,9 @@ Aturan dari revisi terakhir:
   lalu ucapan terima kasih.
 - Tanggal masuk/keluar dihapus; alamat dihapus.
 - Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
-- Qty ditulis tanpa tanda kurung dan berada di baris di bawah nama produk.
+- Qty ditulis tanpa tanda kurung dan berada di baris di bawah nama produk,
+  dengan harga rata kanan pada baris yang sama (lebar 31 karakter, sama
+  dengan separator).
 - Tanpa ruang kosong berlebih di antara bagian.
 - Baris judul pemilik tetap `CEMILIN PEMPEK SAMARINDA`.
 

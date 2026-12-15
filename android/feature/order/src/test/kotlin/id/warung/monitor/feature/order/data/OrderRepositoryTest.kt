@@ -167,7 +167,9 @@ class OrderRepositoryTest {
         assertFalse(text.contains("TikTok :"))
         assertTrue(text.contains("Tgl Pesanan : ${store.timeZone.format(1_000L)}"))
         assertTrue(text.contains("Pempek bulat"))
-        assertTrue(text.contains("Qty 2 IDR 160.000"))
+        val qtyLine = text.lines().single { it.startsWith("Qty 2") }
+        assertEquals(31, qtyLine.length)
+        assertTrue(qtyLine.endsWith("IDR 160.000"))
         assertTrue(text.contains("*Total Harga : IDR 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
     }

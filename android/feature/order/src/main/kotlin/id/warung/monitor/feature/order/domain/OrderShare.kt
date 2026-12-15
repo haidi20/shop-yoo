@@ -10,12 +10,26 @@ fun formatNumberOnly(amount: Long): String =
 /** Formats an amount as `IDR 12.000`. */
 fun formatIdr(amount: Long): String = "IDR ${formatNumberOnly(amount)}"
 
+/** Width of the receipt separators; qty and price lines align to it too. */
+private const val RECEIPT_WIDTH = 31
+
+/**
+ * One receipt line with [left] at the start and [right] pushed to the right
+ * edge, so the price sits in a column under the totals instead of trailing
+ * the qty. A single space separates them when the line is too long.
+ */
+internal fun alignedReceiptLine(left: String, right: String): String {
+    val gap = RECEIPT_WIDTH - left.length - right.length
+    return if (gap > 0) left + " ".repeat(gap) + right else "$left $right"
+}
+
 /**
  * Receipt text shared with the customer.
  *
  * Layout follows the last Gemini revision: only name, phone, order date,
  * payment, products, shipping, discount, total and the thank-you line. Qty is
- * on its own line under the product without parentheses.
+ * on its own line under the product without parentheses, with the price
+ * right-aligned on the same line.
  */
 fun buildOrderText(
     state: CreateOrderUiState,
@@ -41,11 +55,16 @@ fun buildOrderText(
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
         val desc = state.customChargeDesc.ifBlank { "Pesanan Custom" }
         appendLine(desc)
-        appendLine("Qty 1 ${formatIdr(state.activeSubtotal)}")
+        appendLine(alignedReceiptLine("Qty 1", formatIdr(state.activeSubtotal)))
     } else {
         state.selectedItems.forEach { item ->
             appendLine(item.product.name)
-            appendLine("Qty ${item.qty} ${formatIdr(item.product.price * item.qty)}")
+            appendLine(
+                alignedReceiptLine(
+                    "Qty ${item.qty}",
+                    formatIdr(item.product.price * item.qty),
+                ),
+            )
         }
     }
     appendLine("-------------------------------")
