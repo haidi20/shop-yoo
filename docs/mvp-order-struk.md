@@ -523,6 +523,8 @@ terputus saat akan dipasang).
 - Lebar gambar mengikuti isi (`MAX_RECEIPT_WIDTH` 720 px sebagai batas atas,
   minimum 320 px), bukan halaman tetap 720 px. Margin kiri dan kanan jadi
   sama; sebelumnya teks 45 px dari kiri tetapi 213 px dari kanan.
+- Nama toko (baris judul, termasuk kelanjutannya bila dibungkus) digambar
+  di tengah kolom struk; baris lain tetap rata kiri.
 - `renderBitmap` dipisah dari penulisan file + `FileProvider` di `render`,
   sehingga bitmap struk bisa diuji tanpa provider.
 
@@ -530,7 +532,8 @@ Bukti: `:feature:order:testDebugUnitTest` hijau (68 test, termasuk
 `ReceiptWrapTest` 8 test), `:app:lintDebug` 0 error, dan struk di perangkat
 `RRCY8074D3M` diverifikasi ulang: tepi kanan maksimum x=506 sama dengan ujung
 garis pemisah (sebelumnya nama panjang mencapai x=624), margin kiri 45 px dan
-kanan 46 px pada lebar gambar 553 px (sebelumnya 720 px dengan kanan 213 px).
+kanan 46 px pada lebar gambar 553 px (sebelumnya 720 px dengan kanan 213 px),
+dan judul toko berada di tengah (99 px kiri / 95 px kanan).
 
 ## 27. Katalog produk yang bisa di-CRUD (2026-12-15)
 

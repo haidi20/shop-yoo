@@ -64,6 +64,9 @@ class ReceiptRenderer(private val context: Context) {
         val measure: (String) -> Float = { text -> paint.measureText(text) }
         val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
         val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
+        // The store name is the first line and may wrap; every piece of it is
+        // centered over the receipt column.
+        val titleLineCount = wrapLine(lines.firstOrNull().orEmpty(), wall, measure).size
         // The image is exactly the content plus equal padding on both sides,
         // so the receipt is symmetric instead of left-aligned in a fixed
         // 720 px page with a wide empty band on the right.
@@ -109,8 +112,10 @@ class ReceiptRenderer(private val context: Context) {
         }
         var baseline = y - metrics.ascent
         wrapped.forEachIndexed { index, line ->
-            paint.isFakeBoldText = index == 0 || line.startsWith("Total Harga")
-            canvas.drawText(line, padding, baseline, paint)
+            val isTitle = index < titleLineCount
+            paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
+            val x = if (isTitle) (width - measure(line)) / 2f else padding
+            canvas.drawText(line, x, baseline, paint)
             baseline += lineHeight
         }
         return bitmap
