@@ -188,4 +188,81 @@ class HomeStatsTest {
         assertEquals(1, wita.orderCount)
         assertEquals(1, utc.orderCount)
     }
+
+    @Test
+    fun the_week_starts_on_monday_in_the_store_zone() {
+        val monday = LocalDate.of(2026, 12, 14)
+        val sunday = LocalDate.of(2026, 12, 20)
+        val nextMonday = LocalDate.of(2026, 12, 21)
+        val now = monday.atTime(10, 0).atZone(TimeZoneSetting.Wita.zone).toInstant().toEpochMilli()
+        val orders = listOf(
+            order(1, "", 1_000, sunday),
+            order(2, "", 2_000, monday),
+            order(3, "", 3_000, nextMonday),
+        )
+
+        val ids = HistoryFilter.Week.apply(orders, TimeZoneSetting.Wita.zone, now)
+            .map { it.order.id }
+
+        assertEquals(listOf(1L, 2L), ids)
+    }
+
+    @Test
+    fun the_month_filter_drops_the_same_day_of_another_month() {
+        val now = LocalDate.of(2026, 12, 15)
+            .atTime(10, 0).atZone(TimeZoneSetting.Wita.zone).toInstant().toEpochMilli()
+        val orders = listOf(
+            order(1, "", 1_000, LocalDate.of(2026, 12, 1)),
+            order(2, "", 2_000, LocalDate.of(2026, 11, 30)),
+            order(3, "", 3_000, LocalDate.of(2025, 12, 15)),
+        )
+
+        val ids = HistoryFilter.Month.apply(orders, TimeZoneSetting.Wita.zone, now)
+            .map { it.order.id }
+
+        assertEquals(listOf(1L), ids)
+    }
+
+    @Test
+    fun filters_sort_newest_first_even_when_input_is_unsorted() {
+        val base = order(1, "", 1_000)
+        val older = base.copy(order = base.order.copy(id = 10, createdAt = 1_000))
+        val newer = base.copy(order = base.order.copy(id = 20, createdAt = 2_000))
+
+        val ids = HistoryFilter.All.apply(listOf(older, newer))
+            .map { it.order.id }
+
+        assertEquals(listOf(20L, 10L), ids)
+    }
+
+    @Test
+    fun a_phone_is_one_customer_whatever_its_case_or_spaces() {
+        val stats = HomeStats.from(
+            listOf(
+                order(1, "628111", 1_000),
+                order(2, " 628111 ", 1_000),
+                order(3, "628222", 1_000),
+            ),
+            now,
+            TimeZoneSetting.Wita.zone,
+        )
+
+        assertEquals(2, stats.customerCount)
+    }
+
+    @Test
+    fun the_chart_only_shows_the_last_seven_days() {
+        val stats = HomeStats.from(
+            listOf(
+                order(1, "", 1_000, today.minusDays(8)),
+                order(2, "", 2_000, today),
+            ),
+            now,
+            TimeZoneSetting.Wita.zone,
+        )
+
+        assertEquals(HomeStats.CHART_DAYS, stats.daily.size)
+        assertEquals(2_000L, stats.daily.sumOf { it.revenue })
+        assertEquals(1, stats.daily.sumOf { it.orderCount })
+    }
 }
