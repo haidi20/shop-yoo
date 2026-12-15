@@ -41,9 +41,9 @@ class ReceiptWrapTest {
 
     @Test
     fun qty_line_moves_the_whole_price_to_the_next_line() {
-        val lines = wrapLine("Qty 2              IDR 160.000", 120f, measure)
+        val lines = wrapLine("Qty 2              Rp 160.000", 120f, measure)
 
-        assertEquals(listOf("Qty 2", "IDR 160.000"), lines)
+        assertEquals(listOf("Qty 2", "Rp 160.000"), lines)
     }
 
     @Test

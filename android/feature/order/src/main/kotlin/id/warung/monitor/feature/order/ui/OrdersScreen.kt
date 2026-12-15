@@ -830,7 +830,7 @@ private fun ChargeWithoutCatalogSection(
                             horizontalArrangement = Arrangement.Center,
                         ) {
                             Text(
-                                text = "IDR ",
+                                text = "Rp ",
                                 color = colors.textPrimary,
                                 fontSize = 34.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1253,7 +1253,7 @@ private fun CreateCustomItemSheetContent(
         )
         ChargeInputField(
             colors = colors,
-            label = "Harga (IDR)",
+            label = "Harga (Rp)",
             value = itemPrice,
             placeholder = "25000",
             onValueChange = { itemPrice = it.filter { c -> c.isDigit() } },
@@ -1328,7 +1328,7 @@ private fun AdditionalChargesSheetContent(
         )
         ChargeInputField(
             colors = colors,
-            label = "Ongkir (IDR)",
+            label = "Ongkir (Rp)",
             value = shipping,
             placeholder = "0",
             onValueChange = { shipping = it.filter { c -> c.isDigit() } },

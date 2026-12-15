@@ -28,10 +28,10 @@ kontak, lalu mengirim struk/invoice ke WhatsApp Business pelanggan.
 | State | Isi layar |
 | --- | --- |
 | Empty catalog | Katalog kosong dengan tombol putih `Charge without catalog` |
-| Charge without catalog | Input nominal besar `IDR 0` + deskripsi (`What's this charge for?`) |
+| Charge without catalog | Input nominal besar `Rp 0` + deskripsi (`What's this charge for?`) |
 | Catalog order | Daftar produk katalog, stepper `- qty +`, subtotal otomatis |
 | Items added | Item terpilih + tombol hijau `Add discount, shipping or tax` + tombol putih `Send order` |
-| Additional charges | Modal diskon (%), ongkir (IDR), pajak (%) |
+| Additional charges | Modal diskon (%), ongkir (Rp), pajak (%) |
 | Payment & instructions | Metode pembayaran (QRIS, Transfer Bank, COD, E-Wallet) + instruksi khusus |
 | Send order | Render struk lalu share ke WhatsApp/WhatsApp Business |
 
@@ -91,10 +91,10 @@ Pembayaran   : <metode>
 <nama produk>
 Qty <n>              <harga * n>
 -------------------------------
-Ongkir       : IDR ...
-Diskon       : - IDR ...
-Pajak        : IDR ...
-*Total Harga : IDR ...*
+Ongkir       : Rp ...
+Diskon       : -Rp ...
+Pajak        : Rp ...
+*Total Harga : Rp ...*
 ===============================
 Catatan: <instruksi khusus>
 TERIMA KASIH SUDAH ORDER
@@ -181,7 +181,7 @@ Modul `feature:order` dibuat dan halaman order sudah menjadi layar utama
 
 - `domain/OrderState.kt` - `CreateOrderUiState`, katalog bawaan, subtotal,
   diskon, pajak, ongkir, grand total, stepper qty, normalisasi nomor HP.
-- `domain/OrderShare.kt` - `buildOrderText` dan format `IDR`.
+- `domain/OrderShare.kt` - `buildOrderText` dan format `Rp`.
 - `data/ReceiptRenderer.kt` - render struk PNG 720 px ke `cache/invoices`.
 - `data/OrderShareHelper.kt` - share struk PNG lewat chooser sistem ke app apa pun.
 - `ui/OrdersScreen.kt` - top bar (dengan toggle tema), kontak pelanggan,
@@ -508,7 +508,7 @@ Belum dijalankan di perangkat (tidak ada perangkat ADB).
   nama produk panjang turun ke baris berikutnya dengan indentasi dua spasi,
   jadi kelanjutannya terbaca sebagai satu item. Kata yang lebih lebar dari
   halaman baru dipotong sebagai pilihan terakhir.
-- Baris qty/harga dipisah tepat sebelum `IDR`, sehingga label qty dan nominal
+- Baris qty/harga dipisah tepat sebelum `Rp`, sehingga label qty dan nominal
   tetap utuh di baris masing-masing.
 - Pengukuran lebar di-inject sebagai fungsi, karena Paint di Robolectric tidak
   mengukur teks; test `ReceiptWrapTest` memakai pengukur deterministik.

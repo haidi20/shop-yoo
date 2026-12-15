@@ -173,8 +173,8 @@ class OrderRepositoryTest {
         assertTrue(text.contains("Pempek bulat"))
         val qtyLine = text.lines().single { it.startsWith("Qty 2") }
         assertEquals(31, qtyLine.length)
-        assertTrue(qtyLine.endsWith("IDR 160.000"))
-        assertTrue(text.contains("*Total Harga : IDR 170.000*"))
+        assertTrue(qtyLine.endsWith("Rp 160.000"))
+        assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
     }
 }

@@ -235,7 +235,7 @@ internal fun receiptHeight(
 /**
  * Splits [line] into lines that fit [maxWidth] pixels at word boundaries.
  *
- * A qty line (`Qty 2 ... IDR 160.000`) is split at the last space before the
+ * A qty line (`Qty 2 ... Rp 160.000`) is split at the last space before the
  * price so the amount stays whole on the right; any other line wraps word by
  * word, and a single word wider than the page is cut as a last resort.
  * Continuation lines of a product name get [WRAP_INDENT].
@@ -247,9 +247,9 @@ internal fun wrapLine(
 ): List<String> {
     if (line.isEmpty()) return listOf("")
     if (measure(line) <= maxWidth) return listOf(line)
-    // A qty line is split before the amount so "IDR 160.000" moves as a whole
+    // A qty line is split before the amount so "Rp 160.000" moves as a whole
     // to the next line instead of being cut mid-number.
-    val qtySplit = if (line.startsWith("Qty ")) line.indexOf(" IDR ") + 1 else -1
+    val qtySplit = if (line.startsWith("Qty ")) line.indexOf(" Rp ") + 1 else -1
     if (qtySplit > 0 && measure(line.take(qtySplit).trimEnd()) <= maxWidth) {
         return listOf(line.take(qtySplit).trimEnd(), line.substring(qtySplit))
     }

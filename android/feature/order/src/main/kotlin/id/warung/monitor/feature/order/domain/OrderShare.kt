@@ -7,8 +7,8 @@ import java.util.Locale
 fun formatNumberOnly(amount: Long): String =
     NumberFormat.getInstance(Locale.forLanguageTag("id-ID")).format(amount)
 
-/** Formats an amount as `IDR 12.000`. */
-fun formatIdr(amount: Long): String = "IDR ${formatNumberOnly(amount)}"
+/** Formats an amount as `Rp 12.000`. */
+fun formatIdr(amount: Long): String = "Rp ${formatNumberOnly(amount)}"
 
 /** Width of the receipt separators; qty and price lines align to it too. */
 private const val RECEIPT_WIDTH = 31

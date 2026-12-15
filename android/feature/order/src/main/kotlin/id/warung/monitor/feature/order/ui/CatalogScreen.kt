@@ -386,7 +386,7 @@ private fun CatalogProductSheet(
         )
         CatalogField(
             colors = colors,
-            label = "Harga (IDR)",
+            label = "Harga (Rp)",
             value = price,
             placeholder = "80000",
             onValueChange = { input -> price = input.filter { it.isDigit() } },

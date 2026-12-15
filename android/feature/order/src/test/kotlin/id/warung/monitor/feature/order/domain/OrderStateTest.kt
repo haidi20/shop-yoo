@@ -73,18 +73,18 @@ class OrderStateTest {
         // The price is right-aligned on the qty line, not appended after it.
         val qtyLine = text.lines().single { it.startsWith("Qty 2") }
         assertEquals(31, qtyLine.length)
-        assertTrue(qtyLine.endsWith("IDR 160.000"))
+        assertTrue(qtyLine.endsWith("Rp 160.000"))
         assertTrue(text.contains("Pembayaran  : QRIS"))
-        assertTrue(text.contains("Ongkir      : IDR 10.000"))
-        assertTrue(text.contains("*Total Harga : IDR 170.000*"))
+        assertTrue(text.contains("Ongkir      : Rp 10.000"))
+        assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
         assertFalse(text.contains("(2)"))
     }
 
     @Test
     fun qty_and_price_stay_separated_when_the_line_is_too_long() {
-        val line = alignedReceiptLine("Qty 123456", "IDR 1.234.567.890.123")
-        assertEquals("Qty 123456 IDR 1.234.567.890.123", line)
+        val line = alignedReceiptLine("Qty 123456", "Rp 1.234.567.890.123")
+        assertEquals("Qty 123456 Rp 1.234.567.890.123", line)
     }
 
     @Test
@@ -97,6 +97,6 @@ class OrderStateTest {
 
     @Test
     fun idr_format_uses_indonesian_thousands_separator() {
-        assertEquals("IDR 1.250.000", formatIdr(1_250_000L))
+        assertEquals("Rp 1.250.000", formatIdr(1_250_000L))
     }
 }
