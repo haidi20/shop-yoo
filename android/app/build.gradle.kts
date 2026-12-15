@@ -30,9 +30,10 @@ android {
         applicationId = "id.warung.monitor"
         minSdk = 29
         targetSdk = 36
-        // Nothing has been uploaded to Play Store yet, so the counter starts
-        // at 1. Every later sideload or upload must increase it.
-        versionCode = 1
+        // Nothing has been uploaded to Play Store yet. The test device
+        // already holds versionCode 3, and Android refuses to install a lower
+        // one, so every sideload or upload must keep increasing it.
+        versionCode = 4
         // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.
