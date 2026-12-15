@@ -80,6 +80,8 @@ fun StoreSettingsScreen(
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     onChange: (StoreSettings) -> Unit,
+    onTextChange: ((String, StoreSettings, String) -> Unit)? = null,
+    shownText: (String, String) -> String = { _, saved -> saved },
     onOpenLogo: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
     onOpenPaymentMethods: () -> Unit = {},
@@ -134,22 +136,31 @@ fun StoreSettingsScreen(
         SettingsField(
             colors = colors,
             label = "Nama toko",
-            value = settings.name,
+            value = shownText("settings-name", settings.name),
             placeholder = "Cemilin Pempek Samarinda",
-            onValueChange = { onChange(settings.copy(name = it)) },
+            onValueChange = { text ->
+                val updated = settings.copy(name = text)
+                if (onTextChange != null) {
+                    onTextChange("settings-name", updated, text)
+                } else {
+                    onChange(updated)
+                }
+            },
             tag = "settings-name",
         )
         SettingsField(
             colors = colors,
             label = "No HP toko",
-            value = settings.phone,
+            value = shownText("settings-phone", settings.phone),
             placeholder = "0812...",
             onValueChange = { input ->
-                onChange(
-                    settings.copy(
-                        phone = input.filter { c -> c.isDigit() || c == '+' || c == '-' },
-                    ),
-                )
+                val text = input.filter { c -> c.isDigit() || c == '+' || c == '-' }
+                val updated = settings.copy(phone = text)
+                if (onTextChange != null) {
+                    onTextChange("settings-phone", updated, text)
+                } else {
+                    onChange(updated)
+                }
             },
             keyboardType = KeyboardType.Phone,
             tag = "settings-phone",
@@ -157,9 +168,16 @@ fun StoreSettingsScreen(
         SettingsField(
             colors = colors,
             label = "Username TikTok",
-            value = settings.tiktok,
+            value = shownText("settings-tiktok", settings.tiktok),
             placeholder = "@cemilinpempek",
-            onValueChange = { onChange(settings.copy(tiktok = it)) },
+            onValueChange = { text ->
+                val updated = settings.copy(tiktok = text)
+                if (onTextChange != null) {
+                    onTextChange("settings-tiktok", updated, text)
+                } else {
+                    onChange(updated)
+                }
+            },
             tag = "settings-tiktok",
         )
         StoreLogoRow(

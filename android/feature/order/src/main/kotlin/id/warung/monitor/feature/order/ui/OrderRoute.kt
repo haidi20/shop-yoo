@@ -177,6 +177,8 @@ fun OrderRoute(
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
                     onChange = autosave::submit,
+                    onTextChange = autosave::submitText,
+                    shownText = autosave::shownText,
                     onOpenLogo = { openLogo(OrderDestination.Settings) },
                     onOpenCatalog = { destination = OrderDestination.Catalog.name },
                     onOpenPaymentMethods = { destination = OrderDestination.Payments.name },

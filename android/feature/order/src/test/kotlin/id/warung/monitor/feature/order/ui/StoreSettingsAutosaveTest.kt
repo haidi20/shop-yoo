@@ -105,4 +105,50 @@ class StoreSettingsAutosaveTest {
 
         assertEquals(emptyList<StoreSettings>(), saved)
     }
+
+    @Test
+    fun typed_text_survives_a_room_emission_before_the_debounce() = runTest {
+        val saved = mutableListOf<StoreSettings>()
+        val autosave = autosave(this, saved)
+        val savedRow = StoreSettings(name = "")
+
+        autosave.submitText("settings-name", StoreSettings(name = "War"), "War")
+        // Room still holds the old row while the debounce is pending.
+        autosave.onStoreEmitted(savedRow)
+
+        assertEquals("War", autosave.shownText("settings-name", savedRow.name))
+        assertEquals(emptyList<StoreSettings>(), saved)
+    }
+
+    @Test
+    fun typed_text_stays_until_room_echoes_the_saved_value() = runTest {
+        val saved = mutableListOf<StoreSettings>()
+        val autosave = autosave(this, saved)
+
+        autosave.submitText("settings-name", StoreSettings(name = "Warung"), "Warung")
+        advanceTimeBy(401)
+        runCurrent()
+        assertEquals(listOf(StoreSettings(name = "Warung")), saved)
+
+        // An older emission must not rewrite the field being typed.
+        autosave.onStoreEmitted(StoreSettings(name = "War"))
+        assertEquals("Warung", autosave.shownText("settings-name", "War"))
+
+        autosave.onStoreEmitted(StoreSettings(name = "Warung"))
+        assertEquals("Warung", autosave.shownText("settings-name", "Warung"))
+        // The draft is gone: the field now reads the saved value directly.
+        assertEquals("Lain", autosave.shownText("settings-name", "Lain"))
+    }
+
+    @Test
+    fun a_newer_draft_is_not_dropped_by_an_older_echo() = runTest {
+        val saved = mutableListOf<StoreSettings>()
+        val autosave = autosave(this, saved)
+
+        autosave.submitText("settings-name", StoreSettings(name = "War"), "War")
+        autosave.submitText("settings-name", StoreSettings(name = "Waru"), "Waru")
+        autosave.onStoreEmitted(StoreSettings(name = "War"))
+
+        assertEquals("Waru", autosave.shownText("settings-name", "War"))
+    }
 }
