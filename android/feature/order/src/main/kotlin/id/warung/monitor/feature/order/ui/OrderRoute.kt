@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,11 +85,13 @@ fun OrderRoute(
 
     // Settings edits are debounced: every keystroke, switch or zone change
     // restarts the timer, and one upsert runs after the cashier pauses. The
-    // pending draft is shown immediately, so a late Room emission never
-    // overwrites what is still being typed. Leaving the screen flushes it.
+    // pending draft is shown immediately and is only dropped once Room emits
+    // the saved value, so the text cursor never jumps back mid-typing.
+    // Leaving the screen flushes it.
     val autosave = remember(repository) {
         StoreSettingsAutosave(scope) { updated -> repository?.saveStoreSettings(updated) }
     }
+    LaunchedEffect(store, autosave) { autosave.onStoreEmitted(store) }
     val effectiveStore = autosave.pending ?: store
 
     fun openNewOrder() {

@@ -33,6 +33,29 @@ class StoreSettingsAutosaveTest {
         advanceTimeBy(401)
         runCurrent()
         assertEquals(listOf(StoreSettings(showPhone = false)), saved)
+        // The draft stays until Room echoes the saved value back, so the
+        // text field never falls back to a stale snapshot mid-typing.
+        assertEquals(StoreSettings(showPhone = false), autosave.pending)
+        autosave.onStoreEmitted(StoreSettings(showPhone = false))
+        assertNull(autosave.pending)
+    }
+
+    @Test
+    fun an_older_room_emission_does_not_drop_the_newest_draft() = runTest {
+        val saved = mutableListOf<StoreSettings>()
+        val autosave = autosave(this, saved)
+
+        autosave.submit(StoreSettings(name = "Toko A"))
+        advanceTimeBy(401)
+        runCurrent()
+        autosave.submit(StoreSettings(name = "Toko AB"))
+
+        autosave.onStoreEmitted(StoreSettings(name = "Toko A"))
+        assertEquals(StoreSettings(name = "Toko AB"), autosave.pending)
+
+        advanceTimeBy(401)
+        runCurrent()
+        autosave.onStoreEmitted(StoreSettings(name = "Toko AB"))
         assertNull(autosave.pending)
     }
 

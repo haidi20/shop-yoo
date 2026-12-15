@@ -19,13 +19,16 @@ const val StoreSettingsSaveDebounceMs: Long = 400
  * or flipping two switches in a row produces one database write instead of
  * one per change. [flush] writes the pending value immediately when the
  * Setting screen is left, and [cancel] drops it after the row was deleted.
+ * [pending] is kept after the write until [onStoreEmitted] sees the same
+ * value back from Room: clearing it earlier would briefly show the stale row
+ * and move the text cursor mid-typing.
  */
 class StoreSettingsAutosave(
     private val scope: CoroutineScope,
     private val debounceMillis: Long = StoreSettingsSaveDebounceMs,
     private val save: suspend (StoreSettings) -> Unit,
 ) {
-    /** Newest edit not yet written, observed by the UI for an instant preview. */
+    /** Newest edit not yet confirmed by Room, observed by the UI as a preview. */
     var pending: StoreSettings? by mutableStateOf(null)
         private set
 
@@ -37,8 +40,16 @@ class StoreSettingsAutosave(
         job = scope.launch {
             delay(debounceMillis)
             save(value)
-            pending = null
         }
+    }
+
+    /**
+     * Drops the draft once Room emits the value that was written. An older
+     * emission, or one that arrives while newer text is being typed, is
+     * ignored so the field never jumps back to a previous snapshot.
+     */
+    fun onStoreEmitted(value: StoreSettings) {
+        if (pending == value) pending = null
     }
 
     fun flush() {
