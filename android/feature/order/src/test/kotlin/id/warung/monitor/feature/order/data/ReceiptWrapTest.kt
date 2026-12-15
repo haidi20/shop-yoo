@@ -58,10 +58,10 @@ class ReceiptWrapTest {
 
     @Test
     fun image_height_ends_after_the_last_line_instead_of_reserving_fixed_space() {
-        // Monospace 25 px metrics as measured on the receipt paint.
-        val ascent = -23.3f
-        val descent = 6.1f
-        val lineHeight = 38f
+        // Monospace 20 px metrics as measured on the receipt paint.
+        val ascent = -18.6f
+        val descent = 4.9f
+        val lineHeight = 30f
 
         val oneLine = receiptHeight(
             lineCount = 1,
@@ -78,16 +78,16 @@ class ReceiptWrapTest {
             lineHeight = lineHeight,
         )
 
-        // 40 top + ascent 23.3 + descent 6.1 + 40 bottom.
-        assertEquals(109, oneLine)
+        // 40 top + ascent 18.6 + descent 4.9 + 40 bottom.
+        assertEquals(103, oneLine)
         // Each extra line adds exactly one lineHeight.
         assertEquals(oneLine + 3 * lineHeight.toInt(), fourLines)
     }
 
     @Test
     fun image_height_adds_the_logo_block_above_the_text() {
-        val withoutLogo = receiptHeight(3, 0f, -23.3f, 6.1f, 38f)
-        val withLogo = receiptHeight(3, 184f, -23.3f, 6.1f, 38f)
+        val withoutLogo = receiptHeight(3, 0f, -18.6f, 4.9f, 30f)
+        val withLogo = receiptHeight(3, 184f, -18.6f, 4.9f, 30f)
 
         assertEquals(184, withLogo - withoutLogo)
     }

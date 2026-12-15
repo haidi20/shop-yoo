@@ -50,7 +50,10 @@ class ReceiptRenderer(private val context: Context) {
         store: StoreSettings = StoreSettings(),
     ): Bitmap {
         val padding = 44f
-        val lineHeight = 38f
+        // 30 px spacing for the 20 px monospace text: still airy enough to
+        // read a wrapped product name as separate lines, without the gaps of
+        // the old 25/38 pairing.
+        val lineHeight = 30f
         // buildOrderText ends every line with a newline, so lines() adds one
         // empty line at the end; keeping it would draw a blank line and grow
         // the image by a full lineHeight for nothing.
@@ -59,7 +62,10 @@ class ReceiptRenderer(private val context: Context) {
             .dropLastWhile { it.isEmpty() }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")
-            textSize = 25f
+            // Smaller than the first draft (25 px): the receipt is shared as
+            // a photo, and 20 px keeps a 31-character separator readable
+            // while leaving the image narrow enough for WhatsApp previews.
+            textSize = 20f
             typeface = Typeface.MONOSPACE
         }
         // The separator lines define the receipt column, and text never
