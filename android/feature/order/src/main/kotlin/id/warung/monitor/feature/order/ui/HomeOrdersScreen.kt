@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,7 +40,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
@@ -261,6 +261,8 @@ private fun StatCard(
  * Seven vertical bars scaled to the busiest day.
  *
  * Drawn with plain layout boxes, so no chart dependency is added.
+ * The bar grows inside the remaining column height, so the count above and
+ * the day label below always keep their space.
  */
 @Composable
 private fun DailyBarChart(colors: OrderColors, daily: List<DailySales>) {
@@ -271,12 +273,10 @@ private fun DailyBarChart(colors: OrderColors, daily: List<DailySales>) {
             .height(96.dp)
             .testTag("home-chart"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Bottom,
     ) {
         daily.forEach { day ->
-            val barHeight: Dp = (8 + 72 * day.orderCount / max).dp
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -285,24 +285,31 @@ private fun DailyBarChart(colors: OrderColors, daily: List<DailySales>) {
                     color = colors.textSecondary,
                     fontSize = 11.sp,
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(barHeight)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(
-                            if (day.orderCount > 0) colors.accent else colors.surfaceElevated,
-                        )
-                        .semantics {
-                            contentDescription =
-                                "${day.day}: ${day.orderCount} transaksi"
-                        },
-                )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(barFraction(day.orderCount, max))
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .background(
+                                if (day.orderCount > 0) colors.accent else colors.surfaceElevated,
+                            )
+                            .semantics {
+                                contentDescription =
+                                    "${day.day}: ${day.orderCount} transaksi"
+                            },
+                    )
+                }
                 Text(text = day.day, color = colors.textSecondary, fontSize = 10.sp)
             }
         }
     }
 }
+
+/** Share of the bar area used by [count]; empty days keep a small stub. */
+private fun barFraction(count: Int, max: Int): Float =
+    if (count <= 0) 0.08f else (count.toFloat() / max).coerceIn(0.15f, 1f)
 
 @Composable
 private fun HistoryRow(

@@ -475,3 +475,20 @@ Logo toko dipindah keluar dari layar pengaturan ke halaman khusus.
 Bukti: `:feature:order:testDebugUnitTest` hijau (46 test, termasuk
 `StoreLogoScreenTest` 5 test dan `HomeOrdersScreenTest`), `:app:lintDebug` dan
 `:app:assembleDebug` hijau. Belum dijalankan di perangkat (tidak ada perangkat ADB).
+
+## 24. Perbaikan grafik Home, zona waktu dilipat, dan form tanpa bottom bar (2026-12-15)
+
+- Grafik "Transaksi per hari": bar kini tumbuh di dalam tinggi tersisa kolom,
+  sehingga angka di atas dan tanggal di bawah tidak lagi tertutup bar hijau.
+  Hari kosong tetap punya stub kecil.
+- Kartu "Zona waktu tampilan" di pengaturan default tersembunyi. Header kartu
+  menampilkan zona aktif dan panah; mengetuknya membuka atau menutup pilihan
+  radio zona waktu (`settings-timezone-header`).
+- Bottom navigator tidak tampil di halaman form pesanan; form sudah punya top
+  bar dan action bar sendiri. Tombol back perangkat kini mengikuti jalur yang
+  sama dengan panah kembali: Form -> Home, History -> Form, Setting -> Home,
+  Logo -> layar asal.
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (47 test, termasuk test
+lipatan zona waktu), `:app:lintDebug` dan `:app:assembleDebug` hijau.
+Belum dijalankan di perangkat (tidak ada perangkat ADB).

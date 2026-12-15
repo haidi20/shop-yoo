@@ -67,6 +67,22 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun timezone_section_is_collapsed_until_the_header_is_tapped() {
+        composeRule.setContent {
+            StoreSettingsScreen(settings = StoreSettings(), onChange = {})
+        }
+
+        composeRule.onNodeWithTag("settings-timezone-header").assertExists()
+        composeRule.onNodeWithTag("settings-timezone-wita").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("settings-timezone-header").performClick()
+
+        composeRule.onNodeWithTag("settings-timezone-wita").assertExists()
+        composeRule.onNodeWithTag("settings-timezone-header").performClick()
+        composeRule.onNodeWithTag("settings-timezone-wita").assertDoesNotExist()
+    }
+
+    @Test
     fun logo_row_shows_the_preview_and_opens_the_logo_page() {
         // 1x1 PNG is enough: the preview only decodes the stored bytes.
         val onePixelPng = android.util.Base64.decode(

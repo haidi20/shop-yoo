@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.activity.compose.BackHandler
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
@@ -89,6 +90,24 @@ fun OrderRoute(
         destination = OrderDestination.Logo.name
     }
 
+    // The system back button follows the same path as the in-screen back
+    // arrow; on Home it falls through and leaves the app.
+    BackHandler(enabled = destination != OrderDestination.Home.name) {
+        when (OrderDestination.valueOf(destination)) {
+            OrderDestination.Form ->
+                destination = OrderDestination.Home.name
+            OrderDestination.History ->
+                destination = OrderDestination.Form.name
+            OrderDestination.Settings ->
+                destination = OrderDestination.Home.name
+            OrderDestination.Logo -> {
+                autosave.flush()
+                destination = logoReturn
+            }
+            OrderDestination.Home -> Unit
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             when (OrderDestination.valueOf(destination)) {
@@ -146,21 +165,25 @@ fun OrderRoute(
                 )
             }
         }
-        OrderBottomBar(
-            colors = if (darkTheme) DarkOrderColors else LightOrderColors,
-            selected = when (OrderDestination.valueOf(destination)) {
-                OrderDestination.Home -> OrderTab.Home
-                OrderDestination.Settings -> OrderTab.Settings
-                OrderDestination.Logo -> when (OrderDestination.valueOf(logoReturn)) {
+        // The order form is a focused screen: its own top bar and bottom action
+        // bar carry the actions, so the shell navigation is hidden there.
+        if (OrderDestination.valueOf(destination) != OrderDestination.Form) {
+            OrderBottomBar(
+                colors = if (darkTheme) DarkOrderColors else LightOrderColors,
+                selected = when (OrderDestination.valueOf(destination)) {
                     OrderDestination.Home -> OrderTab.Home
                     OrderDestination.Settings -> OrderTab.Settings
+                    OrderDestination.Logo -> when (OrderDestination.valueOf(logoReturn)) {
+                        OrderDestination.Home -> OrderTab.Home
+                        OrderDestination.Settings -> OrderTab.Settings
+                        else -> null
+                    }
                     else -> null
-                }
-                else -> null
-            },
-            onSelectHome = { destination = OrderDestination.Home.name },
-            onSelectSettings = { destination = OrderDestination.Settings.name },
-            onCreateOrder = { openNewOrder() },
-        )
+                },
+                onSelectHome = { destination = OrderDestination.Home.name },
+                onSelectSettings = { destination = OrderDestination.Settings.name },
+                onCreateOrder = { openNewOrder() },
+            )
+        }
     }
 }

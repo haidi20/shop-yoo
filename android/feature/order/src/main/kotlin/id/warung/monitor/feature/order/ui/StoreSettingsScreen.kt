@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -83,6 +85,9 @@ fun StoreSettingsScreen(
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    // Collapsed by default: the header already shows the active zone, and the
+    // four radio rows only appear when the cashier taps it.
+    var timeZoneExpanded by rememberSaveable { mutableStateOf(false) }
 
     // Leaving the screen flushes the last edit that may still be inside the
     // caller's debounce window.
@@ -193,44 +198,74 @@ fun StoreSettingsScreen(
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.card)
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = "Zona waktu tampilan",
-                color = colors.textPrimary,
-                fontSize = 15.sp,
-            )
-            Text(
-                text = "Data tersimpan dalam UTC; tanggal dan jam ditampilkan " +
-                    "menurut zona ini.",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-            )
-            TimeZoneSetting.entries.forEach { option ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onChange(settings.copy(timeZone = option)) }
-                        .testTag("settings-timezone-${option.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
-                        selected = settings.timeZone == option,
-                        onClick = { onChange(settings.copy(timeZone = option)) },
-                        colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { timeZoneExpanded = !timeZoneExpanded }
+                    .testTag("settings-timezone-header"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Zona waktu tampilan",
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
                     )
                     Text(
-                        text = option.label,
-                        color = colors.textPrimary,
-                        fontSize = 14.sp,
+                        text = settings.timeZone.label,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
                     )
                 }
+                Icon(
+                    imageVector = if (timeZoneExpanded) {
+                        Icons.Filled.ExpandLess
+                    } else {
+                        Icons.Filled.ExpandMore
+                    },
+                    contentDescription = if (timeZoneExpanded) {
+                        "Sembunyikan pilihan zona waktu"
+                    } else {
+                        "Tampilkan pilihan zona waktu"
+                    },
+                    tint = colors.textSecondary,
+                )
             }
-            Text(
-                text = "Contoh: ${settings.timeZone.format(System.currentTimeMillis())}",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-            )
+            if (timeZoneExpanded) {
+                Text(
+                    text = "Data tersimpan dalam UTC; tanggal dan jam ditampilkan " +
+                        "menurut zona ini.",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                )
+                TimeZoneSetting.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onChange(settings.copy(timeZone = option)) }
+                            .testTag("settings-timezone-${option.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = settings.timeZone == option,
+                            onClick = { onChange(settings.copy(timeZone = option)) },
+                            colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
+                        )
+                        Text(
+                            text = option.label,
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+                Text(
+                    text = "Contoh: ${settings.timeZone.format(System.currentTimeMillis())}",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                )
+            }
         }
         Column(
             modifier = Modifier
