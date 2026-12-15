@@ -400,3 +400,32 @@ itu tidak muncul lagi (sesuai dokumentasi Android "Support 16 KB page sizes").
 Dipakai `enabled`, bukan `disabled`: `disabled` mematikan mode kompatibilitas
 dan library native 4 KB yang ada (mis. `libdecoder_jni.so`) berisiko gagal
 dimuat. Solusi jangka panjangnya tetap menyelaraskan semua `.so` ke 16 KB.
+
+## 21. Pengaturan toko autosave dengan debounce (2026-12-15)
+
+Bug: switch "Tampilkan No HP toko" dan "Tampilkan TikTok" hanya mengubah
+state di layar. Baris `store_settings` baru di-upsert saat tombol "Simpan
+pengaturan" ditekan, jadi bila switch ditoggle tanpa menekan tombol itu
+struk (foto PNG) tetap memakai nilai lama dan database tidak berubah.
+
+- Tombol "Simpan pengaturan" dihapus. Setiap perubahan field nama/no HP/TikTok,
+  kedua switch, dan pilihan zona waktu langsung dilaporkan lewat `onChange`.
+- `ui/StoreSettingsAutosave.kt`: debounce 400 ms (`StoreSettingsSaveDebounceMs`).
+  Setiap edit membatalkan job sebelumnya dan menjadwalkan satu upsert
+  `StoreSettingsDao.save` (insert atau replace baris tunggal `id = 1`), jadi
+  mengetik tidak menulis satu baris per huruf.
+- Nilai yang menunggu ditampilkan langsung dari draft (`pending`), sehingga
+  preview, Home, dan struk memakai switch terbaru sebelum database selesai
+  menulis. Saat layar Setting ditinggal, edit yang masih dalam jendela debounce
+  di-flush segera; saat pengaturan dihapus, job dibatalkan.
+- `OrderRoute` memegang satu `StoreSettingsAutosave` per repository, jadi
+  pindah tab Home/Setting tidak menghilangkan edit yang belum tersimpan.
+- `StoreSettingsScreen` tanpa state lokal: semua field dan switch membaca
+  `settings` dari draft dan memanggil `onChange(settings.copy(...))`.
+
+Bukti: `:feature:order:testDebugUnitTest` hijau (`StoreSettingsAutosaveTest`
+4 test: simpan setelah debounce, edit cepat digabung ke nilai terakhir, flush
+saat keluar, cancel saat hapus; `StoreSettingsScreenTest` 2 test: switch dari
+baris tersimpan dibaca ulang dan tiap toggle dilaporkan tanpa tombol simpan),
+`:core:database:testDebugUnitTest` hijau, `:app:assembleDebug` dan
+`:app:lintDebug` hijau. Belum dijalankan di perangkat (tidak ada perangkat ADB).

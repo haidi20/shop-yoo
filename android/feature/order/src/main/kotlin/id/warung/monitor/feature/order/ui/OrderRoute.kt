@@ -28,8 +28,11 @@ private enum class OrderDestination { Home, Form, History, Settings }
  *
  * Home shows totals, the daily chart and saved orders. The center `+` of the
  * bottom bar opens a fresh order form; Settings edits the store identity used
- * by the receipt. Opening a saved order loads it into the form with its id so
- * Save updates it instead of duplicating.
+ * by the receipt and saves each edit to Room after
+ * [StoreSettingsSaveDebounceMs] of idle time. It is remembered per repository
+ * because the screen is recreated whenever the bottom bar switches tabs.
+ * Opening a saved order loads it into the form with its id so Save updates it
+ * instead of duplicating.
  */
 @Composable
 fun OrderRoute(
@@ -49,6 +52,15 @@ fun OrderRoute(
     }
     val store by storeFlow.collectAsState(initial = StoreSettings())
     val scope = rememberCoroutineScope()
+
+    // Settings edits are debounced: every keystroke, switch or zone change
+    // restarts the timer, and one upsert runs after the cashier pauses. The
+    // pending draft is shown immediately, so a late Room emission never
+    // overwrites what is still being typed. Leaving the screen flushes it.
+    val autosave = remember(repository) {
+        StoreSettingsAutosave(scope) { updated -> repository?.saveStoreSettings(updated) }
+    }
+    val effectiveStore = autosave.pending ?: store
 
     fun openNewOrder() {
         formState = CreateOrderUiState()
@@ -72,7 +84,7 @@ fun OrderRoute(
             when (OrderDestination.valueOf(destination)) {
                 OrderDestination.Home -> HomeOrdersScreen(
                     orders = orders,
-                    store = store,
+                    store = effectiveStore,
                     darkTheme = darkTheme,
                     onOpenOrder = { id -> openSavedOrder(id) },
                 )
@@ -82,7 +94,7 @@ fun OrderRoute(
                     initialState = formState,
                     initialOrderId = formId,
                     repository = repository,
-                    storeSettings = store,
+                    storeSettings = effectiveStore,
                     onBack = { destination = OrderDestination.Home.name },
                     onOpenHistory = repository?.let {
                         { destination = OrderDestination.History.name }
@@ -91,23 +103,20 @@ fun OrderRoute(
                 OrderDestination.History -> OrderHistoryScreen(
                     orders = orders,
                     darkTheme = darkTheme,
-                    timeZone = store.timeZone,
-                    store = store,
+                    timeZone = effectiveStore.timeZone,
+                    store = effectiveStore,
                     onBack = { destination = OrderDestination.Form.name },
                     onOpen = { id -> openSavedOrder(id) },
                     onDelete = { id -> scope.launch { repository?.delete(id) } },
                 )
                 OrderDestination.Settings -> StoreSettingsScreen(
-                    settings = store,
+                    settings = effectiveStore,
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
-                    onSave = { saved ->
-                        scope.launch {
-                            repository?.saveStoreSettings(saved)
-                            destination = OrderDestination.Home.name
-                        }
-                    },
+                    onChange = autosave::submit,
+                    onLeave = autosave::flush,
                     onDelete = {
+                        autosave.cancel()
                         scope.launch {
                             repository?.deleteStoreSettings()
                             destination = OrderDestination.Home.name

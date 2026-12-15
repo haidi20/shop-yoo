@@ -30,6 +30,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,28 +56,28 @@ private val DeleteRed = Color(0xFFD32F2F)
  * Store identity used on the receipt header.
  *
  * The two switches only hide a row on the receipt; the typed value stays so it
- * can be shown again. [onSave] persists the whole row at once and [onDelete]
- * removes it so the app falls back to the default store identity.
+ * can be shown again. There is no save button: every edit is reported through
+ * [onChange], and the caller debounces it into the local database. [onDelete]
+ * removes the row so the app falls back to the default store identity.
  */
 @Composable
 fun StoreSettingsScreen(
     settings: StoreSettings,
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
-    onSave: (StoreSettings) -> Unit,
+    onChange: (StoreSettings) -> Unit,
+    onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable(settings.name) { mutableStateOf(settings.name) }
-    var phone by rememberSaveable(settings.phone) { mutableStateOf(settings.phone) }
-    var tiktok by rememberSaveable(settings.tiktok) { mutableStateOf(settings.tiktok) }
-    var showPhone by rememberSaveable(settings.showPhone) { mutableStateOf(settings.showPhone) }
-    var showTiktok by rememberSaveable(settings.showTiktok) {
-        mutableStateOf(settings.showTiktok)
+
+    // Leaving the screen flushes the last edit that may still be inside the
+    // caller's debounce window.
+    DisposableEffect(Unit) {
+        onDispose { onLeave() }
     }
-    var timeZone by rememberSaveable { mutableStateOf(settings.timeZone) }
 
     Column(
         modifier = modifier
@@ -113,51 +114,62 @@ fun StoreSettingsScreen(
         SettingsField(
             colors = colors,
             label = "Nama toko",
-            value = name,
+            value = settings.name,
             placeholder = "Cemilin Pempek Samarinda",
-            onValueChange = { name = it },
+            onValueChange = { onChange(settings.copy(name = it)) },
             tag = "settings-name",
         )
         SettingsField(
             colors = colors,
             label = "No HP toko",
-            value = phone,
+            value = settings.phone,
             placeholder = "0812...",
-            onValueChange = { phone = it.filter { c -> c.isDigit() || c == '+' || c == '-' } },
+            onValueChange = { input ->
+                onChange(
+                    settings.copy(
+                        phone = input.filter { c -> c.isDigit() || c == '+' || c == '-' },
+                    ),
+                )
+            },
             keyboardType = KeyboardType.Phone,
             tag = "settings-phone",
         )
         SettingsField(
             colors = colors,
             label = "Username TikTok",
-            value = tiktok,
+            value = settings.tiktok,
             placeholder = "@cemilinpempek",
-            onValueChange = { tiktok = it },
+            onValueChange = { onChange(settings.copy(tiktok = it)) },
             tag = "settings-tiktok",
         )
         ToggleRow(
             colors = colors,
             title = "Tampilkan No HP toko",
-            subtitle = if (showPhone && phone.isNotBlank()) {
-                "Struk menampilkan ${phone.trim()}"
+            subtitle = if (settings.showPhone && settings.phone.isNotBlank()) {
+                "Struk menampilkan ${settings.phone.trim()}"
             } else {
                 "Baris No HP disembunyikan dari struk"
             },
-            checked = showPhone,
-            onCheckedChange = { showPhone = it },
+            checked = settings.showPhone,
+            onCheckedChange = { onChange(settings.copy(showPhone = it)) },
             tag = "settings-show-phone",
         )
         ToggleRow(
             colors = colors,
             title = "Tampilkan TikTok",
-            subtitle = if (showTiktok && tiktok.isNotBlank()) {
-                "Struk menampilkan ${StoreSettings(tiktok = tiktok).tiktokHandle}"
+            subtitle = if (settings.showTiktok && settings.tiktok.isNotBlank()) {
+                "Struk menampilkan ${StoreSettings(tiktok = settings.tiktok).tiktokHandle}"
             } else {
                 "Baris TikTok disembunyikan dari struk"
             },
-            checked = showTiktok,
-            onCheckedChange = { showTiktok = it },
+            checked = settings.showTiktok,
+            onCheckedChange = { onChange(settings.copy(showTiktok = it)) },
             tag = "settings-show-tiktok",
+        )
+        Text(
+            text = "Perubahan langsung tersimpan ke database lokal.",
+            color = colors.textSecondary,
+            fontSize = 12.sp,
         )
         Column(
             modifier = Modifier
@@ -182,13 +194,13 @@ fun StoreSettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { timeZone = option }
+                        .clickable { onChange(settings.copy(timeZone = option)) }
                         .testTag("settings-timezone-${option.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(
-                        selected = timeZone == option,
-                        onClick = { timeZone = option },
+                        selected = settings.timeZone == option,
+                        onClick = { onChange(settings.copy(timeZone = option)) },
                         colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
                     )
                     Text(
@@ -199,7 +211,7 @@ fun StoreSettingsScreen(
                 }
             }
             Text(
-                text = "Contoh: ${timeZone.format(System.currentTimeMillis())}",
+                text = "Contoh: ${settings.timeZone.format(System.currentTimeMillis())}",
                 color = colors.textSecondary,
                 fontSize = 12.sp,
             )
@@ -218,54 +230,25 @@ fun StoreSettingsScreen(
                 fontSize = 12.sp,
             )
             Text(
-                text = StoreSettings(name = name).receiptTitle,
+                text = settings.receiptTitle,
                 color = colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (showTiktok && tiktok.isNotBlank()) {
+            if (settings.showTiktok && settings.tiktok.isNotBlank()) {
                 Text(
-                    text = "TikTok : ${StoreSettings(tiktok = tiktok).tiktokHandle}",
+                    text = "TikTok : ${settings.tiktokHandle}",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             }
-            if (showPhone && phone.isNotBlank()) {
+            if (settings.showPhone && settings.phone.isNotBlank()) {
                 Text(
-                    text = "No HP Toko : ${phone.trim()}",
+                    text = "No HP Toko : ${settings.phone.trim()}",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             }
-        }
-        Button(
-            onClick = {
-                onSave(
-                    StoreSettings(
-                        name = name,
-                        phone = phone,
-                        tiktok = tiktok,
-                        showPhone = showPhone,
-                        showTiktok = showTiktok,
-                        timeZone = timeZone,
-                    ),
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("settings-save"),
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accent,
-                contentColor = colors.onAccent,
-            ),
-        ) {
-            Text(
-                text = "Simpan pengaturan",
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-            )
         }
         Text(
             text = "Pengaturan disimpan di perangkat ini dan dipakai sebagai header struk.",
