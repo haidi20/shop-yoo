@@ -1098,6 +1098,8 @@ private fun AddItemsSheetContent(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
+        // The catalog scrolls alone; subtotal and the add button stay pinned
+        // at the bottom of the sheet as a fixed footer.
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(catalog, key = { it.id }) { product ->
                 Row(
@@ -1182,13 +1184,17 @@ private fun AddItemsSheetContent(
                 }
             }
         }
+        HorizontalDivider(color = colors.divider, thickness = 1.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(colors.background)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Fixed footer of the sheet: it stays visible while the catalog
+            // above scrolls.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1210,7 +1216,7 @@ private fun AddItemsSheetContent(
                     }
                     onAddToOrder(selection)
                 },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add-items-confirm"),
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
