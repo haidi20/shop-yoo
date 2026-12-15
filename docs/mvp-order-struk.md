@@ -81,18 +81,20 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 
 ```
 *CEMILIN PEMPEK SAMARINDA*
+            TikTok : @cemilinpempek
+            No HP Toko : 0812...
 ===============================
-Nama        : <nama pelanggan>
-No. HP      : +62...
-Tgl Pesanan : <tanggal pesanan>
-Pembayaran  : <metode>
+Nama         : <nama pelanggan>
+No. HP       : +62...
+Tgl Pesanan  : <tanggal pesanan>
+Pembayaran   : <metode>
 -------------------------------
 <nama produk>
 Qty <n>              <harga * n>
 -------------------------------
-Ongkir : IDR ...
-Diskon : - IDR ...
-Pajak  : IDR ...
+Ongkir       : IDR ...
+Diskon       : - IDR ...
+Pajak        : IDR ...
 *Total Harga : IDR ...*
 ===============================
 Catatan: <instruksi khusus>
@@ -105,6 +107,11 @@ Aturan dari revisi terakhir:
   lalu ucapan terima kasih.
 - Tanggal masuk/keluar dihapus; alamat dihapus.
 - Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
+- TikTok dan No HP toko berada di bawah judul toko, rata kanan pada kolom
+  separator, dan digambar lebih kecil dari info pelanggan serta daftar produk.
+- Semua `:` sejajar (kolom ke-12 dari label): satu kolom untuk `Nama`,
+  `No. HP`, `Tgl Pesanan`, `Pembayaran`, dan kolom yang sama untuk `Ongkir`,
+  `Diskon`, `Pajak`, `Total Harga`.
 - Qty ditulis tanpa tanda kurung dan berada di baris di bawah nama produk,
   dengan harga rata kanan pada baris yang sama (lebar 31 karakter, sama
   dengan separator).

@@ -74,8 +74,8 @@ class OrderStateTest {
         val qtyLine = text.lines().single { it.startsWith("Qty 2") }
         assertEquals(31, qtyLine.length)
         assertTrue(qtyLine.endsWith("IDR 160.000"))
-        assertTrue(text.contains("Pembayaran : QRIS"))
-        assertTrue(text.contains("Ongkir : IDR 10.000"))
+        assertTrue(text.contains("Pembayaran  : QRIS"))
+        assertTrue(text.contains("Ongkir      : IDR 10.000"))
         assertTrue(text.contains("*Total Harga : IDR 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
         assertFalse(text.contains("(2)"))

@@ -14,6 +14,17 @@ fun formatIdr(amount: Long): String = "IDR ${formatNumberOnly(amount)}"
 private const val RECEIPT_WIDTH = 31
 
 /**
+ * Column where every `:` starts, so the labels line up both in the customer
+ * block (`Nama`, `No. HP`, `Tgl Pesanan`, `Pembayaran`) and in the totals
+ * block (`Ongkir`, `Diskon`, `Pajak`, `Total Harga`).
+ */
+private const val LABEL_WIDTH = 12
+
+/** `label` padded to [LABEL_WIDTH] followed by `: value`. */
+internal fun receiptField(label: String, value: String): String =
+    label.padEnd(LABEL_WIDTH) + ": " + value
+
+/**
  * One receipt line with [left] at the start and [right] pushed to the right
  * edge, so the price sits in a column under the totals instead of trailing
  * the qty. A single space separates them when the line is too long.
@@ -36,20 +47,22 @@ fun buildOrderText(
     store: StoreSettings = StoreSettings(),
 ): String = buildString {
     if (store.receiptTitle.isNotEmpty()) appendLine("*${store.receiptTitle}*")
+    // The store contact rows are pushed to the right edge under the title;
+    // the renderer draws them smaller than the customer info and products.
     if (store.showTiktok && store.tiktokHandle.isNotEmpty()) {
-        appendLine("TikTok : ${store.tiktokHandle}")
+        appendLine(alignedReceiptLine("", "TikTok : ${store.tiktokHandle}"))
     }
     if (store.showPhone && store.phone.isNotBlank()) {
-        appendLine("No HP Toko : ${store.phone.trim()}")
+        appendLine(alignedReceiptLine("", "No HP Toko : ${store.phone.trim()}"))
     }
     appendLine("===============================")
-    appendLine("Nama : ${state.customer.name}")
+    appendLine(receiptField("Nama", state.customer.name))
     if (state.customer.phone.isNotBlank()) {
-        appendLine("No. HP : +${state.customer.phone}")
+        appendLine(receiptField("No. HP", "+${state.customer.phone}"))
     }
-    appendLine("Tgl Pesanan : ${state.customer.dateText}")
+    appendLine(receiptField("Tgl Pesanan", state.customer.dateText))
     if (state.paymentMethod.isNotBlank()) {
-        appendLine("Pembayaran : ${state.paymentMethod}")
+        appendLine(receiptField("Pembayaran", state.paymentMethod))
     }
     appendLine("-------------------------------")
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
@@ -69,15 +82,15 @@ fun buildOrderText(
     }
     appendLine("-------------------------------")
     if (state.shippingValue > 0L) {
-        appendLine("Ongkir : ${formatIdr(state.shippingValue)}")
+        appendLine(receiptField("Ongkir", formatIdr(state.shippingValue)))
     }
     if (state.discountValue > 0L) {
-        appendLine("Diskon : -${formatIdr(state.discountValue)}")
+        appendLine(receiptField("Diskon", "-${formatIdr(state.discountValue)}"))
     }
     if (state.taxValue > 0L) {
-        appendLine("Pajak : ${formatIdr(state.taxValue)}")
+        appendLine(receiptField("Pajak", formatIdr(state.taxValue)))
     }
-    appendLine("*Total Harga : ${formatIdr(state.grandTotal)}*")
+    appendLine("*${receiptField("Total Harga", formatIdr(state.grandTotal))}*")
     appendLine("===============================")
     if (state.customInstructions.isNotBlank()) {
         appendLine("Catatan: ${state.customInstructions}")

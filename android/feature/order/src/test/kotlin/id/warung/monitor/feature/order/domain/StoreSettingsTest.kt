@@ -29,8 +29,48 @@ class StoreSettingsTest {
             StoreSettings(name = "Warung A", phone = "0812", tiktok = "warunga"),
         )
         assertTrue(text.startsWith("*WARUNG A*"))
+        // Both store contact rows are pushed to the right edge of the receipt.
         assertTrue(text.contains("TikTok : @warunga"))
         assertTrue(text.contains("No HP Toko : 0812"))
+        // Right-aligned, so each row is padded to the separator width.
+        val tiktokLine = text.lines().single { it.trimStart().startsWith("TikTok :") }
+        val phoneLine = text.lines().single { it.trimStart().startsWith("No HP Toko :") }
+        assertEquals(31, tiktokLine.length)
+        assertEquals(31, phoneLine.length)
+        assertTrue(tiktokLine.endsWith("@warunga"))
+        assertTrue(phoneLine.endsWith("0812"))
+    }
+
+    @Test
+    fun colons_line_up_in_the_customer_and_totals_blocks() {
+        val state = CreateOrderUiState(
+            customer = CustomerInfo(
+                name = "Ahmad",
+                phone = "628111",
+                dateText = "15 Des 2026",
+            ),
+            selectedItems = listOf(OrderItem(defaultPempekCatalog().first(), 1)),
+            paymentMethod = "QRIS",
+            shippingIdr = "10000",
+            discountPercent = "10",
+            taxPercent = "5",
+        )
+        val lines = buildOrderText(state, StoreSettings(name = "Warung A")).lines()
+        val colonAt: (String) -> Int = { line -> line.indexOf(':') }
+
+        val customerColons = listOf("Nama", "No. HP", "Tgl Pesanan", "Pembayaran")
+            .map { label -> colonAt(lines.single { it.startsWith(label) }) }
+        assertEquals(1, customerColons.distinct().size)
+
+        // The total line carries bold markers; the renderer drops them, so the
+        // column is compared on the text without the surrounding `*`.
+        val totalsColons = listOf("Ongkir", "Diskon", "Pajak", "Total Harga")
+            .map { label ->
+                colonAt(lines.single { it.trim('*').startsWith(label) }.trim('*'))
+            }
+        assertEquals(1, totalsColons.distinct().size)
+        // Both blocks share the same column, so the receipt reads as one grid.
+        assertEquals(customerColons.first(), totalsColons.first())
     }
 
     @Test

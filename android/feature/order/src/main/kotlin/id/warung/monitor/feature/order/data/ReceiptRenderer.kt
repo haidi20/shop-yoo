@@ -76,7 +76,11 @@ class ReceiptRenderer(private val context: Context) {
         val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
         // The store name is the first line and may wrap; every piece of it is
         // centered over the receipt column.
-        val titleLineCount = wrapLine(lines.firstOrNull().orEmpty(), wall, measure).size
+        // Without a store name the first line is already the separator, so
+        // there is no title to center or bold.
+        val firstLine = lines.firstOrNull().orEmpty()
+        val hasTitle = firstLine.isNotEmpty() && firstLine.any { it != '=' && it != '-' }
+        val titleLineCount = if (hasTitle) wrapLine(firstLine, wall, measure).size else 0
         // The image is exactly the content plus equal padding on both sides,
         // so the receipt is symmetric instead of left-aligned in a fixed
         // 720 px page with a wide empty band on the right.
@@ -123,9 +127,15 @@ class ReceiptRenderer(private val context: Context) {
         var baseline = y - metrics.ascent
         wrapped.forEachIndexed { index, line ->
             val isTitle = index < titleLineCount
+            val isStoreContact = line.startsWith("TikTok :") || line.startsWith("No HP Toko :")
             paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
+            // Store contact rows are annotations: smaller than the customer
+            // info and the product list, and right-aligned to the wall.
+            paint.textSize = if (isStoreContact) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
             val x = if (isTitle || line.startsWith(THANK_YOU)) {
                 (width - measure(line)) / 2f
+            } else if (isStoreContact) {
+                (width - padding - measure(line)).coerceAtLeast(padding)
             } else {
                 padding
             }
@@ -141,6 +151,12 @@ class ReceiptRenderer(private val context: Context) {
 
         /** Narrowest page, so a nearly empty receipt still looks like one. */
         const val MIN_RECEIPT_WIDTH = 320
+
+        /** Body size of the receipt text, in bitmap pixels. */
+        const val RECEIPT_TEXT_SIZE = 20f
+
+        /** Store phone/TikTok rows, a step smaller than the body text. */
+        const val STORE_CONTACT_TEXT_SIZE = 16f
 
         /** Space above the logo or the first text line. */
         const val TOP_PADDING = 40f
