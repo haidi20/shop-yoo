@@ -9,6 +9,7 @@ import dagger.hilt.components.SingletonComponent
 import id.warung.monitor.BuildConfig
 import id.warung.monitor.core.database.CameraProfileDao
 import id.warung.monitor.core.database.CatalogDao
+import id.warung.monitor.core.database.PaymentMethodDao
 import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.core.database.OrderDao
@@ -53,6 +54,8 @@ import id.warung.monitor.feature.cameras.ui.CameraIdFactory
 import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.CatalogRepository
+import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.RoomPaymentMethodRepository
 import id.warung.monitor.feature.order.data.RoomCatalogRepository
 import id.warung.monitor.feature.order.data.RoomOrderRepository
 import id.warung.monitor.feature.home.domain.CameraSecretReader
@@ -112,10 +115,20 @@ object AppModule {
     fun provideCatalogDao(database: MonitorDatabase): CatalogDao = database.catalog()
 
     @Provides
+    fun providePaymentMethodDao(database: MonitorDatabase): PaymentMethodDao =
+        database.paymentMethods()
+
+    @Provides
     @Singleton
     fun provideCatalogRepository(dao: CatalogDao): CatalogRepository =
         // Dev builds seed the sample catalog; production starts empty.
         RoomCatalogRepository(dao, seedDefaults = BuildConfig.DEV_MODE)
+
+    @Provides
+    @Singleton
+    fun providePaymentMethodRepository(dao: PaymentMethodDao): PaymentMethodRepository =
+        // Dev builds seed the starting methods; production starts empty.
+        RoomPaymentMethodRepository(dao, seedDefaults = BuildConfig.DEV_MODE)
 
     @Provides
     @Singleton

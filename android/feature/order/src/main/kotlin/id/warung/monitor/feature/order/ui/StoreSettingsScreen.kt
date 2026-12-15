@@ -71,6 +71,8 @@ private val DeleteRed = Color(0xFFD32F2F)
  * removes the row so the app falls back to the default store identity. The
  * logo row only summarizes the stored logo; picking, replacing, hiding or
  * deleting it happens on [StoreLogoScreen], opened through [onOpenLogo].
+ * [onOpenCatalog] and [onOpenPaymentMethods] open the CRUD pages of the
+ * products and payment methods the order form offers.
  */
 @Composable
 fun StoreSettingsScreen(
@@ -80,6 +82,7 @@ fun StoreSettingsScreen(
     onChange: (StoreSettings) -> Unit,
     onOpenLogo: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
+    onOpenPaymentMethods: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -170,6 +173,13 @@ fun StoreSettingsScreen(
             subtitle = "Tambah, ubah, atau hapus produk pesanan",
             tag = "settings-catalog-row",
             onClick = onOpenCatalog,
+        )
+        SettingsLinkRow(
+            colors = colors,
+            title = "Metode pembayaran",
+            subtitle = "Tambah, ubah, atau hapus metode pembayaran",
+            tag = "settings-payment-row",
+            onClick = onOpenPaymentMethods,
         )
         ToggleRow(
             colors = colors,

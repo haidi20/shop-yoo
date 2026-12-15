@@ -85,6 +85,7 @@ import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
+import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.formatNumberOnly
@@ -110,6 +111,7 @@ fun OrdersScreen(
     initialOrderId: Long? = null,
     repository: OrderRepository? = null,
     catalog: List<CatalogProduct>? = null,
+    paymentMethods: List<PaymentMethod> = emptyList(),
     storeSettings: StoreSettings = StoreSettings(),
     onBack: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
@@ -363,6 +365,7 @@ fun OrdersScreen(
                 colors = colors,
                 selectedMethod = uiState.paymentMethod,
                 instructions = uiState.customInstructions,
+                methods = paymentMethods,
                 onSave = { method, note ->
                     uiState = uiState.copy(
                         paymentMethod = method,
@@ -1374,16 +1377,19 @@ private fun PaymentMethodSheetContent(
     colors: OrderColors,
     selectedMethod: String,
     instructions: String,
+    methods: List<PaymentMethod>,
     onSave: (String, String) -> Unit,
 ) {
-    val methods = listOf(
-        "QRIS",
-        "Transfer Bank (BCA / Mandiri)",
-        "COD / Tunai",
-        "E-Wallet (GoPay / DANA)",
-    )
+    // The saved list from Settings; an order opened before any method exists
+    // keeps its own value so a saved receipt can still be re-saved.
+    val names = methods.map { it.name }
+    val options = if (selectedMethod.isNotBlank() && selectedMethod !in names) {
+        listOf(selectedMethod) + names
+    } else {
+        names
+    }
     var currentMethod by rememberSaveable {
-        mutableStateOf(selectedMethod.ifBlank { "QRIS" })
+        mutableStateOf(selectedMethod.ifBlank { options.firstOrNull().orEmpty() })
     }
     var currentNote by rememberSaveable { mutableStateOf(instructions) }
     Column(
@@ -1399,7 +1405,7 @@ private fun PaymentMethodSheetContent(
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        methods.forEach { method ->
+        options.forEach { method ->
             val selected = currentMethod == method
             Row(
                 modifier = Modifier
@@ -1419,6 +1425,13 @@ private fun PaymentMethodSheetContent(
                 )
             }
         }
+        if (options.isEmpty()) {
+            Text(
+                text = "Belum ada metode pembayaran. Tambahkan di Pengaturan toko.",
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+            )
+        }
         ChargeInputField(
             colors = colors,
             label = "Instruksi khusus",
@@ -1428,11 +1441,14 @@ private fun PaymentMethodSheetContent(
         )
         Button(
             onClick = { onSave(currentMethod, currentNote) },
+            enabled = options.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(24.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.accent,
                 contentColor = colors.onAccent,
+                disabledContainerColor = colors.disabledContainer,
+                disabledContentColor = colors.disabledContent,
             ),
         ) {
             Text("Simpan", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)

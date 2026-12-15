@@ -54,6 +54,7 @@ import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.CatalogRepository
+import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.ui.OrderRoute
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
@@ -109,6 +110,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var catalogRepository: CatalogRepository
 
+    @Inject
+    lateinit var paymentMethodRepository: PaymentMethodRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -127,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 OrderRoute(
                     repository = orderRepository,
                     catalogRepository = catalogRepository,
+                    paymentMethodRepository = paymentMethodRepository,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },
                 )

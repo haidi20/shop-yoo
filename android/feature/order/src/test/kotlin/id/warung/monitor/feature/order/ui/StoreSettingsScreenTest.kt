@@ -114,4 +114,20 @@ class StoreSettingsScreenTest {
         composeRule.onNodeWithTag("settings-logo-preview", useUnmergedTree = true)
             .assertDoesNotExist()
     }
+
+    @Test
+    fun payment_method_row_opens_its_crud_page() {
+        var opened = 0
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(),
+                onChange = {},
+                onOpenPaymentMethods = { opened += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-payment-row").performClick()
+
+        assertEquals(1, opened)
+    }
 }

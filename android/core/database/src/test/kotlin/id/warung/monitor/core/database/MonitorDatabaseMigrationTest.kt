@@ -227,6 +227,24 @@ class MonitorDatabaseMigrationTest {
     }
 
     @Test
+    fun version_thirteen_orders_survive_the_payment_method_migration() {
+        createVersionThirteenDatabase()
+
+        val database = database()
+        try {
+            runBlocking {
+                // The saved order is untouched; only two empty tables were added.
+                assertEquals(1, database.orders().count())
+                assertEquals("QRIS", database.orders().all().first().order.paymentMethod)
+                assertEquals(0, database.paymentMethods().all().size)
+                assertNull(database.paymentMethods().seeded())
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun version_eleven_rows_keep_their_logo_visible_after_the_show_logo_migration() {
         // Version 10 runs through MIGRATION_10_11 and MIGRATION_11_12; the row is
         // saved again as version 11 would have left it (logo present, no switch).
@@ -526,6 +544,7 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_10_11,
                 MonitorDatabase.MIGRATION_11_12,
                 MonitorDatabase.MIGRATION_12_13,
+                MonitorDatabase.MIGRATION_13_14,
             )
             .allowMainThreadQueries()
             .build()
@@ -648,6 +667,143 @@ class MonitorDatabaseMigrationTest {
                     "'Asia/Makassar')",
             )
             raw.version = 10
+        } finally {
+            raw.close()
+        }
+    }
+
+    /** Writes the version-13 schema with one saved order, then opens it at 14. */
+    private fun createVersionThirteenDatabase() {
+        val path = context.getDatabasePath(TEST_DB)
+        path.parentFile?.mkdirs()
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        try {
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `table_config_revisions` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`camera_id` TEXT NOT NULL, `revision` INTEGER NOT NULL, " +
+                    "`config_json` TEXT NOT NULL, `frame_width` INTEGER NOT NULL, " +
+                    "`frame_height` INTEGER NOT NULL, `aspect_ratio` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                    "`index_table_config_revisions_camera_id_revision` " +
+                    "ON `table_config_revisions` (`camera_id`, `revision`)",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS " +
+                    "`index_table_config_revisions_camera_id_created_at` " +
+                    "ON `table_config_revisions` (`camera_id`, `created_at`)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `camera_profiles` (" +
+                    "`id` TEXT NOT NULL, `label` TEXT NOT NULL, " +
+                    "`source_type` TEXT NOT NULL, `host` TEXT, `port` INTEGER, " +
+                    "`stream_path` TEXT, `username` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                    "`last_opened_at` INTEGER, " +
+                    "`monitoring_enabled` INTEGER NOT NULL DEFAULT 1, " +
+                    "`device_id` TEXT, PRIMARY KEY(`id`))",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_camera_profiles_label` " +
+                    "ON `camera_profiles` (`label`)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `outbox` (" +
+                    "`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`device_id` TEXT NOT NULL, `payload` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, " +
+                    "`last_error` TEXT, `is_synced` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_outbox_pending` " +
+                    "ON `outbox` (`is_synced`, `seq`)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `table_logs` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`table_id` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                    "`event_at` INTEGER NOT NULL, `sync_status` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_table_logs_prune` " +
+                    "ON `table_logs` (`sync_status`, `event_at`)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `device_settings` (" +
+                    "`id` INTEGER NOT NULL, `inference_fps` REAL NOT NULL, " +
+                    "`intra_threads` INTEGER NOT NULL, `p95_inference_ms` INTEGER, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `orders` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`customer_name` TEXT NOT NULL, `customer_phone` TEXT NOT NULL, " +
+                    "`date_text` TEXT NOT NULL, `mode` TEXT NOT NULL, " +
+                    "`payment_method` TEXT NOT NULL, `instructions` TEXT NOT NULL, " +
+                    "`discount_percent` TEXT NOT NULL, `shipping_idr` TEXT NOT NULL, " +
+                    "`tax_percent` TEXT NOT NULL, `custom_charge_amount` TEXT NOT NULL, " +
+                    "`custom_charge_desc` TEXT NOT NULL, `grand_total` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_orders_updated_at` " +
+                    "ON `orders` (`updated_at`)",
+            )
+            raw.execSQL(
+                "INSERT INTO `orders` (`customer_name`, `customer_phone`, `date_text`, " +
+                    "`mode`, `payment_method`, `instructions`, `discount_percent`, " +
+                    "`shipping_idr`, `tax_percent`, `custom_charge_amount`, " +
+                    "`custom_charge_desc`, `grand_total`, `created_at`, `updated_at`) " +
+                    "VALUES ('Ahmad', '628111', '15 Des 2026', 'CatalogOrder', 'QRIS', " +
+                    "'', '', '', '', '', '', 50000, 1, 1)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `order_items` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`order_id` INTEGER NOT NULL, `product_id` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, `subtitle` TEXT, `price` INTEGER NOT NULL, " +
+                    "`qty` INTEGER NOT NULL, `badge_label` TEXT NOT NULL, " +
+                    "`position` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`order_id`) REFERENCES `orders`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+            raw.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_order_items_order_id` " +
+                    "ON `order_items` (`order_id`)",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `store_settings` (" +
+                    "`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `phone` TEXT NOT NULL, " +
+                    "`tiktok` TEXT NOT NULL, `show_phone` INTEGER NOT NULL, " +
+                    "`show_tiktok` INTEGER NOT NULL, " +
+                    "`time_zone` TEXT NOT NULL DEFAULT 'Asia/Makassar', " +
+                    "`logo` BLOB, `show_logo` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`id`))",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `catalog_products` (" +
+                    "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `subtitle` TEXT, " +
+                    "`price` INTEGER NOT NULL, `badge_label` TEXT NOT NULL, " +
+                    "`badge_color1` INTEGER NOT NULL, `badge_color2` INTEGER NOT NULL, " +
+                    "`position` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `catalog_meta` (" +
+                    "`id` INTEGER NOT NULL, `seeded` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            // Room stores the installed schema's identity hash in room_master_table;
+            // without a matching hash the open is rejected before any migration.
+            raw.execSQL(
+                "CREATE TABLE IF NOT EXISTS `room_master_table` (" +
+                    "`id` INTEGER PRIMARY KEY, `identity_hash` TEXT NOT NULL)",
+            )
+            raw.execSQL(
+                "INSERT INTO `room_master_table` (`id`, `identity_hash`) " +
+                    "VALUES (42, '$VERSION_THIRTEEN_IDENTITY')",
+            )
+            raw.version = 13
         } finally {
             raw.close()
         }
@@ -881,6 +1037,9 @@ class MonitorDatabaseMigrationTest {
 
         /** `identityHash` from `schemas/.../2.json`. */
         const val VERSION_TWO_IDENTITY = "3790572467de5967a2e2613443736c9a"
+
+        /** `identityHash` from schema 13, so Room accepts the pre-upgrade file. */
+        const val VERSION_THIRTEEN_IDENTITY = "9d0c3e17cdd593ce3edff36d1b9bb009"
 
         /** `identityHash` from `schemas/.../3.json`. */
         const val VERSION_THREE_IDENTITY = "98b8664672f9c68382f8618a739611ad"

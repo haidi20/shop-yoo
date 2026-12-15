@@ -16,8 +16,10 @@ import androidx.activity.compose.BackHandler
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -26,10 +28,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Screens of the order feature; `Form` and `History` are opened from Home,
- * `Logo` from the Home avatar or the logo row in Settings, and `Catalog` from
- * the catalog row in Settings.
+ * `Logo` from the Home avatar or the logo row in Settings, `Catalog` from
+ * the catalog row in Settings, and `Payments` from the payment method row
+ * there.
  */
-private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog }
+private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog, Payments }
 
 /**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
@@ -49,6 +52,7 @@ private enum class OrderDestination { Home, Form, History, Settings, Logo, Catal
 fun OrderRoute(
     repository: OrderRepository? = null,
     catalogRepository: CatalogRepository? = null,
+    paymentMethodRepository: PaymentMethodRepository? = null,
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -72,6 +76,10 @@ fun OrderRoute(
             ?: flowOf(null)
     }
     val catalog: List<CatalogProduct>? by catalogFlow.collectAsState(initial = null)
+    val paymentMethodsFlow = remember(paymentMethodRepository) {
+        paymentMethodRepository?.observeAll() ?: flowOf(emptyList())
+    }
+    val paymentMethods: List<PaymentMethod> by paymentMethodsFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
     // Settings edits are debounced: every keystroke, switch or zone change
@@ -121,6 +129,8 @@ fun OrderRoute(
             }
             OrderDestination.Catalog ->
                 destination = OrderDestination.Settings.name
+            OrderDestination.Payments ->
+                destination = OrderDestination.Settings.name
             OrderDestination.Home -> Unit
         }
     }
@@ -147,6 +157,7 @@ fun OrderRoute(
                     onOpenHistory = repository?.let {
                         { destination = OrderDestination.History.name }
                     },
+                    paymentMethods = paymentMethods,
                     onDeleted = { destination = OrderDestination.Home.name },
                 )
                 OrderDestination.History -> OrderHistoryScreen(
@@ -165,6 +176,7 @@ fun OrderRoute(
                     onChange = autosave::submit,
                     onOpenLogo = { openLogo(OrderDestination.Settings) },
                     onOpenCatalog = { destination = OrderDestination.Catalog.name },
+                    onOpenPaymentMethods = { destination = OrderDestination.Payments.name },
                     onLeave = autosave::flush,
                     onDelete = {
                         autosave.cancel()
@@ -190,13 +202,24 @@ fun OrderRoute(
                     onDelete = { id -> scope.launch { catalogRepository?.delete(id) } },
                     onBack = { destination = OrderDestination.Settings.name },
                 )
+                OrderDestination.Payments -> PaymentMethodsScreen(
+                    methods = paymentMethods,
+                    darkTheme = darkTheme,
+                    onSave = { method -> scope.launch { paymentMethodRepository?.upsert(method) } },
+                    onDelete = { id -> scope.launch { paymentMethodRepository?.delete(id) } },
+                    onBack = { destination = OrderDestination.Settings.name },
+                )
             }
         }
         // The order form and the catalog page are focused screens: their own
         // top bars carry the actions (and the catalog has its floating `+`),
         // so the shell navigation is hidden there.
         val current = OrderDestination.valueOf(destination)
-        if (current != OrderDestination.Form && current != OrderDestination.Catalog) {
+        if (
+            current != OrderDestination.Form &&
+            current != OrderDestination.Catalog &&
+            current != OrderDestination.Payments
+        ) {
             OrderBottomBar(
                 colors = if (darkTheme) DarkOrderColors else LightOrderColors,
                 selected = when (current) {

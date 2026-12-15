@@ -33,6 +33,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Version 13 adds the editable `catalog_products` table and a one-row
  * `catalog_meta` marker. The migration only creates them: the default
  * catalog is seeded at runtime by dev builds, never in production.
+ * Version 14 adds the editable `payment_methods` table and a one-row
+ * `payment_method_meta` marker, created empty and seeded at runtime.
  */
 @Database(
     entities = [
@@ -46,6 +48,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StoreSettingsEntity::class,
         CatalogProductEntity::class,
         CatalogMetaEntity::class,
+        PaymentMethodEntity::class,
+        PaymentMethodMetaEntity::class,
     ],
     version = MonitorDatabase.VERSION,
     exportSchema = true,
@@ -68,8 +72,10 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun catalog(): CatalogDao
 
+    abstract fun paymentMethods(): PaymentMethodDao
+
     companion object {
-        const val VERSION: Int = 13
+        const val VERSION: Int = 14
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -344,6 +350,37 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the editable payment methods and their seed marker, both empty.
+         *
+         * Nothing is inserted here: the list is seeded at runtime, so a
+         * production install starts with an empty list the cashier fills from
+         * Settings, and deleting every method stays deleted.
+         */
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `payment_methods` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `payment_method_meta` (
+                        `id` INTEGER NOT NULL,
+                        `seeded` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -359,6 +396,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                 .build()
     }

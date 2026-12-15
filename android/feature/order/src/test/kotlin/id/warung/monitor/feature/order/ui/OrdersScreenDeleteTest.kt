@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -65,5 +66,37 @@ class OrdersScreenDeleteTest {
 
         assertEquals(listOf(7L), repository.deleted)
         assertEquals(1, deletedCallback)
+    }
+
+    @Test
+    fun the_payment_sheet_lists_the_methods_saved_in_settings() {
+        composeRule.setContent {
+            OrdersScreen(
+                darkTheme = true,
+                paymentMethods = listOf(
+                    PaymentMethod(id = "qris", name = "QRIS"),
+                    PaymentMethod(id = "cash", name = "COD / Tunai"),
+                ),
+            )
+        }
+
+        composeRule.onNodeWithTag("order-payment-row").performClick()
+
+        composeRule.onNodeWithText("QRIS").assertIsDisplayed()
+        composeRule.onNodeWithText("COD / Tunai").assertIsDisplayed()
+        composeRule.onNodeWithText("Transfer Bank (BCA / Mandiri)").assertDoesNotExist()
+    }
+
+    @Test
+    fun without_any_saved_method_the_sheet_explains_where_to_add_one() {
+        composeRule.setContent {
+            OrdersScreen(darkTheme = true, paymentMethods = emptyList())
+        }
+
+        composeRule.onNodeWithTag("order-payment-row").performClick()
+
+        composeRule.onNodeWithText(
+            "Belum ada metode pembayaran. Tambahkan di Pengaturan toko.",
+        ).assertIsDisplayed()
     }
 }
