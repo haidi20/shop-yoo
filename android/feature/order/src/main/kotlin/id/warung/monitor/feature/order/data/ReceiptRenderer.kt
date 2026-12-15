@@ -19,6 +19,9 @@ import java.io.FileOutputStream
  */
 private const val WRAP_INDENT = "  "
 
+/** Closing line of the receipt, centered like the store name. */
+private const val THANK_YOU = "TERIMA KASIH"
+
 /**
  * Renders the receipt text to a PNG in the app cache and returns a
  * shareable `FileProvider` URI.
@@ -114,7 +117,11 @@ class ReceiptRenderer(private val context: Context) {
         wrapped.forEachIndexed { index, line ->
             val isTitle = index < titleLineCount
             paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
-            val x = if (isTitle) (width - measure(line)) / 2f else padding
+            val x = if (isTitle || line.startsWith(THANK_YOU)) {
+                (width - measure(line)) / 2f
+            } else {
+                padding
+            }
             canvas.drawText(line, x, baseline, paint)
             baseline += lineHeight
         }

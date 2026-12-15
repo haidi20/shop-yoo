@@ -524,9 +524,16 @@ terputus saat akan dipasang).
   minimum 320 px), bukan halaman tetap 720 px. Margin kiri dan kanan jadi
   sama; sebelumnya teks 45 px dari kiri tetapi 213 px dari kanan.
 - Nama toko (baris judul, termasuk kelanjutannya bila dibungkus) digambar
-  di tengah kolom struk; baris lain tetap rata kiri.
+  di tengah kolom struk; baris penutup `TERIMA KASIH ...` juga di tengah,
+  baris lain tetap rata kiri.
+- Tanggal pesanan memakai nama bulan singkat Bahasa Indonesia
+  (`dd MMM yyyy`, mis. `15 Des 2026`) di form, struk teks, dan struk PNG;
+  struk hanya menampilkan tanggal, tanpa jam.
 - `renderBitmap` dipisah dari penulisan file + `FileProvider` di `render`,
   sehingga bitmap struk bisa diuji tanpa provider.
+- Tombol simpan di header form order diganti tombol hapus untuk pesanan yang
+  sudah tersimpan (dengan toast "Pesanan dihapus" dan kembali ke Home);
+  pesanan baru tetap disimpan lewat bilah bawah.
 
 Bukti: `:feature:order:testDebugUnitTest` hijau (68 test, termasuk
 `ReceiptWrapTest` 8 test), `:app:lintDebug` 0 error, dan struk di perangkat

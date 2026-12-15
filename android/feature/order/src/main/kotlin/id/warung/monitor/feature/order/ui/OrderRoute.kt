@@ -147,6 +147,7 @@ fun OrderRoute(
                     onOpenHistory = repository?.let {
                         { destination = OrderDestination.History.name }
                     },
+                    onDeleted = { destination = OrderDestination.Home.name },
                 )
                 OrderDestination.History -> OrderHistoryScreen(
                     orders = orders,

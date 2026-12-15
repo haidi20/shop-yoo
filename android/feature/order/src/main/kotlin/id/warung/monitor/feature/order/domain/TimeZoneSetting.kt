@@ -21,9 +21,9 @@ enum class TimeZoneSetting(val zoneId: String, val label: String) {
     val zone: ZoneId
         get() = ZoneId.of(zoneId)
 
-    /** Formats epoch millis in this zone as `dd MMMM yyyy HH:mm`. */
+    /** Formats epoch millis in this zone as `dd MMM yyyy HH:mm`. */
     fun format(epochMillis: Long): String =
-        DateTimeFormatter.ofPattern("dd MMMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
+        DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
             .format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 
     companion object {

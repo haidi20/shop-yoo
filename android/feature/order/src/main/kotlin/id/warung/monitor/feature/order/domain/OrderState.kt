@@ -131,7 +131,7 @@ data class CreateOrderUiState(
  * history.
  */
 fun defaultDateText(date: LocalDate = LocalDate.now()): String =
-    DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.forLanguageTag("id-ID")).format(date)
+    DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(date)
 
 /** Default Cemilin Pempek Samarinda catalog. */
 fun defaultPempekCatalog(): List<CatalogProduct> = listOf(

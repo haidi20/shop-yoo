@@ -36,10 +36,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -108,6 +108,7 @@ fun OrdersScreen(
     storeSettings: StoreSettings = StoreSettings(),
     onBack: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
+    onDeleted: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
@@ -183,11 +184,17 @@ fun OrdersScreen(
             },
             onBack = onBack,
             onOpenHistory = onOpenHistory,
-            onSave = repository?.let {
-                {
-                    scope.launch {
-                        savedOrderId = it.save(uiState, savedOrderId)
-                        Toast.makeText(context, "Pesanan disimpan", Toast.LENGTH_SHORT).show()
+            // Deleting is only offered for an order already stored; a new
+            // order has nothing to remove, and the bottom bar still saves it.
+            onDelete = repository?.let { repo ->
+                savedOrderId?.let { id ->
+                    {
+                        scope.launch {
+                            repo.delete(id)
+                            savedOrderId = null
+                            Toast.makeText(context, "Pesanan dihapus", Toast.LENGTH_SHORT).show()
+                            onDeleted?.invoke()
+                        }
                     }
                 }
             },
@@ -378,7 +385,7 @@ private fun TopBar(
     onCancel: () -> Unit,
     onBack: (() -> Unit)?,
     onOpenHistory: (() -> Unit)?,
-    onSave: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -426,11 +433,11 @@ private fun TopBar(
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        if (onSave != null) {
-            IconButton(onClick = onSave, modifier = Modifier.testTag("order-save")) {
+        if (onDelete != null) {
+            IconButton(onClick = onDelete, modifier = Modifier.testTag("order-delete")) {
                 Icon(
-                    imageVector = Icons.Filled.Save,
-                    contentDescription = "Simpan pesanan",
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "Hapus pesanan",
                     tint = colors.textPrimary,
                 )
             }

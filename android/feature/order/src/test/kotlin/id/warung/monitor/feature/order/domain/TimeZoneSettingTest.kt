@@ -34,10 +34,10 @@ class TimeZoneSettingTest {
 
     @Test
     fun one_utc_instant_is_shown_in_each_zone() {
-        assertEquals("15 Desember 2026 09:30", TimeZoneSetting.Wita.format(instant))
-        assertEquals("15 Desember 2026 08:30", TimeZoneSetting.Wib.format(instant))
-        assertEquals("15 Desember 2026 10:30", TimeZoneSetting.Wit.format(instant))
-        assertEquals("15 Desember 2026 01:30", TimeZoneSetting.Utc.format(instant))
+        assertEquals("15 Des 2026 09:30", TimeZoneSetting.Wita.format(instant))
+        assertEquals("15 Des 2026 08:30", TimeZoneSetting.Wib.format(instant))
+        assertEquals("15 Des 2026 10:30", TimeZoneSetting.Wit.format(instant))
+        assertEquals("15 Des 2026 01:30", TimeZoneSetting.Utc.format(instant))
     }
 
     @Test
