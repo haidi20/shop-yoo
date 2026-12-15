@@ -14,18 +14,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.BackHandler
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
  * Screens of the order feature; `Form` and `History` are opened from Home,
- * and `Logo` from the Home avatar or the logo row in Settings.
+ * `Logo` from the Home avatar or the logo row in Settings, and `Catalog` from
+ * the catalog row in Settings.
  */
-private enum class OrderDestination { Home, Form, History, Settings, Logo }
+private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog }
 
 /**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
@@ -38,10 +42,13 @@ private enum class OrderDestination { Home, Form, History, Settings, Logo }
  * Opening a saved order loads it into the form with its id so Save updates it
  * instead of duplicating. The logo page is opened from the round Home avatar
  * or the logo row in Settings, and returns to whichever screen opened it.
+ * The catalog page edits the products the order form offers; in dev builds
+ * the sample catalog is seeded, in production it starts empty.
  */
 @Composable
 fun OrderRoute(
     repository: OrderRepository? = null,
+    catalogRepository: CatalogRepository? = null,
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -57,6 +64,14 @@ fun OrderRoute(
         repository?.observeStoreSettings() ?: flowOf(StoreSettings())
     }
     val store by storeFlow.collectAsState(initial = StoreSettings())
+    // Null until the catalog flow emits, so the form keeps its fallback
+    // catalog only while there is no answer yet; an empty saved catalog is
+    // applied as empty instead of silently bringing the defaults back.
+    val catalogFlow = remember(catalogRepository) {
+        catalogRepository?.observeAll()?.map<List<CatalogProduct>, List<CatalogProduct>?> { it }
+            ?: flowOf(null)
+    }
+    val catalog: List<CatalogProduct>? by catalogFlow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
 
     // Settings edits are debounced: every keystroke, switch or zone change
@@ -104,6 +119,8 @@ fun OrderRoute(
                 autosave.flush()
                 destination = logoReturn
             }
+            OrderDestination.Catalog ->
+                destination = OrderDestination.Settings.name
             OrderDestination.Home -> Unit
         }
     }
@@ -124,6 +141,7 @@ fun OrderRoute(
                     initialState = formState,
                     initialOrderId = formId,
                     repository = repository,
+                    catalog = catalog,
                     storeSettings = effectiveStore,
                     onBack = { destination = OrderDestination.Home.name },
                     onOpenHistory = repository?.let {
@@ -145,6 +163,7 @@ fun OrderRoute(
                     onToggleTheme = onToggleTheme,
                     onChange = autosave::submit,
                     onOpenLogo = { openLogo(OrderDestination.Settings) },
+                    onOpenCatalog = { destination = OrderDestination.Catalog.name },
                     onLeave = autosave::flush,
                     onDelete = {
                         autosave.cancel()
@@ -163,14 +182,23 @@ fun OrderRoute(
                         destination = logoReturn
                     },
                 )
+                OrderDestination.Catalog -> CatalogScreen(
+                    catalog = catalog.orEmpty(),
+                    darkTheme = darkTheme,
+                    onSave = { product -> scope.launch { catalogRepository?.upsert(product) } },
+                    onDelete = { id -> scope.launch { catalogRepository?.delete(id) } },
+                    onBack = { destination = OrderDestination.Settings.name },
+                )
             }
         }
-        // The order form is a focused screen: its own top bar and bottom action
-        // bar carry the actions, so the shell navigation is hidden there.
-        if (OrderDestination.valueOf(destination) != OrderDestination.Form) {
+        // The order form and the catalog page are focused screens: their own
+        // top bars carry the actions (and the catalog has its floating `+`),
+        // so the shell navigation is hidden there.
+        val current = OrderDestination.valueOf(destination)
+        if (current != OrderDestination.Form && current != OrderDestination.Catalog) {
             OrderBottomBar(
                 colors = if (darkTheme) DarkOrderColors else LightOrderColors,
-                selected = when (OrderDestination.valueOf(destination)) {
+                selected = when (current) {
                     OrderDestination.Home -> OrderTab.Home
                     OrderDestination.Settings -> OrderTab.Settings
                     OrderDestination.Logo -> when (OrderDestination.valueOf(logoReturn)) {

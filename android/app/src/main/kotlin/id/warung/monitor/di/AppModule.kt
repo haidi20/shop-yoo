@@ -6,7 +6,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import id.warung.monitor.BuildConfig
 import id.warung.monitor.core.database.CameraProfileDao
+import id.warung.monitor.core.database.CatalogDao
 import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.core.database.OrderDao
@@ -50,6 +52,8 @@ import id.warung.monitor.feature.cameras.session.CameraSession
 import id.warung.monitor.feature.cameras.ui.CameraIdFactory
 import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.feature.order.data.CatalogRepository
+import id.warung.monitor.feature.order.data.RoomCatalogRepository
 import id.warung.monitor.feature.order.data.RoomOrderRepository
 import id.warung.monitor.feature.home.domain.CameraSecretReader
 import id.warung.monitor.feature.home.domain.DetectionPollThrottle
@@ -105,11 +109,21 @@ object AppModule {
         database.storeSettings()
 
     @Provides
+    fun provideCatalogDao(database: MonitorDatabase): CatalogDao = database.catalog()
+
+    @Provides
+    @Singleton
+    fun provideCatalogRepository(dao: CatalogDao): CatalogRepository =
+        // Dev builds seed the sample catalog; production starts empty.
+        RoomCatalogRepository(dao, seedDefaults = BuildConfig.DEV_MODE)
+
+    @Provides
     @Singleton
     fun provideOrderRepository(
         dao: OrderDao,
         storeSettingsDao: StoreSettingsDao,
-    ): OrderRepository = RoomOrderRepository(dao, storeSettingsDao)
+        catalogRepository: CatalogRepository,
+    ): OrderRepository = RoomOrderRepository(dao, storeSettingsDao, catalogRepository)
 
     @Provides
     @Singleton

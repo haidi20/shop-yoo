@@ -54,13 +54,22 @@ object OrderMapper {
             )
         }
 
-    /** Rebuilds the screen state; the saved order id is returned separately. */
-    fun toState(saved: OrderWithItems): Pair<Long, CreateOrderUiState> {
+    /**
+     * Rebuilds the screen state; the saved order id is returned separately.
+     *
+     * [catalog] is the saved product catalog when the caller has it. A line
+     * whose product was renamed or deleted since the order was saved still
+     * keeps its own stored name, subtitle, price and badge label.
+     */
+    fun toState(
+        saved: OrderWithItems,
+        catalog: List<CatalogProduct> = defaultPempekCatalog(),
+    ): Pair<Long, CreateOrderUiState> {
         val order = saved.order
-        val catalog = defaultPempekCatalog().associateBy { it.id }
+        val byId = catalog.associateBy { it.id }
         val items = saved.items.sortedBy { it.position }.map { line ->
             OrderItem(
-                product = catalog[line.productId]?.let { base ->
+                product = byId[line.productId]?.let { base ->
                     base.copy(name = line.name, subtitle = line.subtitle, price = line.price)
                 } ?: CatalogProduct(
                     id = line.productId,
@@ -82,7 +91,7 @@ object OrderMapper {
             ),
             mode = OrderScreenMode.entries.firstOrNull { it.name == order.mode }
                 ?: OrderScreenMode.CatalogOrder,
-            catalog = items.map { it.product } + catalog.values.filter { base ->
+            catalog = items.map { it.product } + catalog.filter { base ->
                 items.none { it.product.id == base.id }
             },
             selectedItems = items,
@@ -103,8 +112,12 @@ object OrderMapper {
      * The stored instant is UTC; the receipt date is shown in the store's zone
      * instead of the text captured when the order was typed.
      */
-    fun toReceiptState(saved: OrderWithItems, store: StoreSettings): CreateOrderUiState {
-        val state = toState(saved).second
+    fun toReceiptState(
+        saved: OrderWithItems,
+        store: StoreSettings,
+        catalog: List<CatalogProduct> = defaultPempekCatalog(),
+    ): CreateOrderUiState {
+        val state = toState(saved, catalog).second
         return state.copy(
             customer = state.customer.copy(
                 dateText = store.timeZone.format(saved.order.createdAt),

@@ -30,6 +30,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * column; existing rows default to WITA. Version 11 adds the optional store
  * `logo` PNG to the same row; version 12 adds `show_logo`, which hides the
  * logo on the receipt without deleting it (existing rows keep it visible).
+ * Version 13 adds the editable `catalog_products` table and a one-row
+ * `catalog_meta` marker. The migration only creates them: the default
+ * catalog is seeded at runtime by dev builds, never in production.
  */
 @Database(
     entities = [
@@ -41,6 +44,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OrderEntity::class,
         OrderItemEntity::class,
         StoreSettingsEntity::class,
+        CatalogProductEntity::class,
+        CatalogMetaEntity::class,
     ],
     version = MonitorDatabase.VERSION,
     exportSchema = true,
@@ -61,8 +66,10 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun storeSettings(): StoreSettingsDao
 
+    abstract fun catalog(): CatalogDao
+
     companion object {
-        const val VERSION: Int = 12
+        const val VERSION: Int = 13
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -300,6 +307,43 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the editable catalog and its seed marker, both empty.
+         *
+         * Nothing is inserted here: migrations also run on production
+         * installs, and the sample catalog must only appear in dev builds.
+         * The dev-only seeder in the order feature fills the table once and
+         * saves the marker, so deleting every product stays deleted.
+         */
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `catalog_products` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `subtitle` TEXT,
+                        `price` INTEGER NOT NULL,
+                        `badge_label` TEXT NOT NULL,
+                        `badge_color1` INTEGER NOT NULL,
+                        `badge_color2` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `catalog_meta` (
+                        `id` INTEGER NOT NULL,
+                        `seeded` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -314,6 +358,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .build()
     }

@@ -508,3 +508,23 @@ Bukti: `:feature:order:testDebugUnitTest` hijau (51 test, termasuk
 `ReceiptWrapTest` 4 test), `:app:lintDebug` dan `:app:assembleDebug` hijau.
 Render struk di perangkat belum diverifikasi ulang untuk perubahan ini (ADB
 terputus saat akan dipasang).
+
+## 26. Katalog produk yang bisa di-CRUD (2026-12-15)
+
+- Katalog pindah dari daftar bawaan di kode ke tabel Room `catalog_products`
+  (Room v13, `CatalogDao`). `CatalogRepository` menyediakan observe, upsert,
+  dan delete; form pesanan memakai katalog tersimpan begitu Room mengirimkannya.
+- Seeder katalog bawaan hanya berjalan di dev (`BuildConfig.DEV_MODE`).
+  Penanda `catalog_meta` memastikan seed sekali saja: katalog yang sudah
+  dikosongkan kasir tidak diisi ulang. Di produksi tidak ada baris katalog
+  yang disisipkan; kasir mengisi katalog sendiri.
+- Halaman `Katalog produk` (dari Pengaturan) bergaya WA Business: pencarian,
+  baris produk dengan thumbnail gradien dan harga, tombol `+` melayang,
+  bottom sheet tambah/ubah (nama, keterangan opsional, harga), dan dialog
+  konfirmasi hapus. Halaman ini menyembunyikan bottom navigator dan kembali
+  ke Pengaturan.
+
+Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
+hijau (termasuk `CatalogDaoTest` 4 test, `CatalogRepositoryTest` 5 test, dan
+`CatalogScreenTest` 7 test), `:app:lintDebug` dan `:app:assembleDebug` hijau.
+Belum dijalankan di perangkat (tidak ada perangkat ADB).

@@ -1,0 +1,92 @@
+package id.warung.monitor.feature.order.data
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import id.warung.monitor.core.database.CatalogDao
+import id.warung.monitor.core.database.CatalogProductEntity
+import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.defaultPempekCatalog
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+
+/** Local CRUD for the product catalog shown on the order form. */
+interface CatalogRepository {
+    fun observeAll(): Flow<List<CatalogProduct>>
+    suspend fun all(): List<CatalogProduct>
+    suspend fun upsert(product: CatalogProduct)
+    suspend fun delete(id: String): Boolean
+}
+
+/**
+ * Room implementation.
+ *
+ * [seedDefaults] comes from the build's dev flag. In dev builds the default
+ * Cemilin catalog is copied into the table exactly once (guarded by the
+ * `catalog_meta` marker in [CatalogDao.seedIfUnseeded]); in production nothing
+ * is ever inserted by the seeder, so a new shop starts with an empty catalog
+ * and fills it from the catalog screen. Either way the table is afterwards
+ * the only source: an edited, emptied or extended catalog survives restarts
+ * and is never overwritten by the defaults.
+ */
+class RoomCatalogRepository(
+    private val dao: CatalogDao,
+    private val seedDefaults: Boolean = false,
+) : CatalogRepository {
+
+    override fun observeAll(): Flow<List<CatalogProduct>> =
+        dao.observeAll()
+            // Dev only: seed before the first emission so a fresh install
+            // shows the sample catalog; the marker keeps later runs from
+            // re-seeding. Production never inserts catalog rows.
+            .onStart { ensureSeeded() }
+            .map { rows -> rows.map(CatalogProductEntity::toDomain) }
+
+    override suspend fun all(): List<CatalogProduct> {
+        ensureSeeded()
+        return dao.all().map(CatalogProductEntity::toDomain)
+    }
+
+    override suspend fun upsert(product: CatalogProduct) {
+        ensureSeeded()
+        val position = dao.all().firstOrNull { it.id == product.id }?.position
+            ?: (dao.maxPosition() + 1)
+        dao.upsert(product.toEntity(position))
+    }
+
+    override suspend fun delete(id: String): Boolean {
+        ensureSeeded()
+        return dao.delete(id) > 0
+    }
+
+    private suspend fun ensureSeeded() {
+        if (!seedDefaults) return
+        dao.seedIfUnseeded(
+            defaults = defaultPempekCatalog().mapIndexed { index, product ->
+                product.toEntity(index + 1)
+            },
+        )
+    }
+}
+
+private fun CatalogProductEntity.toDomain(): CatalogProduct = CatalogProduct(
+    id = id,
+    name = name,
+    subtitle = subtitle,
+    price = price,
+    badgeColor1 = Color(badgeColor1),
+    badgeColor2 = Color(badgeColor2),
+    badgeLabel = badgeLabel,
+)
+
+private fun CatalogProduct.toEntity(position: Int): CatalogProductEntity = CatalogProductEntity(
+    id = id,
+    name = name.trim(),
+    subtitle = subtitle?.trim()?.ifBlank { null },
+    price = price,
+    badgeLabel = badgeLabel,
+    // Compose colors convert back to the packed ARGB int Room stores.
+    badgeColor1 = badgeColor1.toArgb(),
+    badgeColor2 = badgeColor2.toArgb(),
+    position = position,
+)

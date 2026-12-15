@@ -79,6 +79,7 @@ fun StoreSettingsScreen(
     onToggleTheme: () -> Unit = {},
     onChange: (StoreSettings) -> Unit,
     onOpenLogo: () -> Unit = {},
+    onOpenCatalog: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -162,6 +163,13 @@ fun StoreSettingsScreen(
             colors = colors,
             settings = settings,
             onOpen = onOpenLogo,
+        )
+        SettingsLinkRow(
+            colors = colors,
+            title = "Katalog produk",
+            subtitle = "Tambah, ubah, atau hapus produk pesanan",
+            tag = "settings-catalog-row",
+            onClick = onOpenCatalog,
         )
         ToggleRow(
             colors = colors,
@@ -413,6 +421,38 @@ private fun StoreLogoRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = "Kelola logo toko",
+            tint = colors.textSecondary,
+        )
+    }
+}
+
+/** Row that opens a dedicated page; the arrow says it navigates. */
+@Composable
+private fun SettingsLinkRow(
+    colors: OrderColors,
+    title: String,
+    subtitle: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = colors.textPrimary, fontSize = 15.sp)
+            Text(text = subtitle, color = colors.textSecondary, fontSize = 12.sp)
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Buka $title",
             tint = colors.textSecondary,
         )
     }

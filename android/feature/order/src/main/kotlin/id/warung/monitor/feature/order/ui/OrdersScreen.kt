@@ -52,6 +52,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,7 @@ fun OrdersScreen(
     initialState: CreateOrderUiState = CreateOrderUiState(),
     initialOrderId: Long? = null,
     repository: OrderRepository? = null,
+    catalog: List<CatalogProduct>? = null,
     storeSettings: StoreSettings = StoreSettings(),
     onBack: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
@@ -113,6 +115,13 @@ fun OrdersScreen(
     val scope = rememberCoroutineScope()
     var uiState by remember { mutableStateOf(initialState) }
     var savedOrderId by remember { mutableStateOf(initialOrderId) }
+
+    // The saved catalog replaces the built-in fallback as soon as Room emits.
+    // Null means "not loaded yet", so an empty saved catalog is applied as
+    // empty rather than silently restoring the defaults.
+    LaunchedEffect(catalog) {
+        if (catalog != null) uiState = uiState.replaceCatalog(catalog)
+    }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickContact(),

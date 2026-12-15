@@ -111,6 +111,18 @@ data class CreateOrderUiState(
         catalog = listOf(product) + catalog,
         selectedItems = selectedItems + OrderItem(product, 1),
     )
+
+    /**
+     * Replaces the available catalog with the saved one.
+     *
+     * Selected lines are kept: an item already added to the order stays even
+     * when its product was renamed or deleted from the catalog meanwhile.
+     */
+    fun replaceCatalog(products: List<CatalogProduct>): CreateOrderUiState = copy(
+        catalog = products + selectedItems.map { it.product }.filter { selected ->
+            products.none { it.id == selected.id }
+        },
+    )
 }
 
 /**

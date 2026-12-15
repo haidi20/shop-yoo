@@ -525,6 +525,7 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_9_10,
                 MonitorDatabase.MIGRATION_10_11,
                 MonitorDatabase.MIGRATION_11_12,
+                MonitorDatabase.MIGRATION_12_13,
             )
             .allowMainThreadQueries()
             .build()

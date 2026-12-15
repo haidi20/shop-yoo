@@ -4,10 +4,13 @@ import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
+import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
+import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** Local CRUD for saved orders, backed by Room. */
@@ -32,13 +35,19 @@ interface OrderRepository {
 class RoomOrderRepository(
     private val dao: OrderDao,
     private val storeDao: StoreSettingsDao? = null,
+    private val catalogRepository: CatalogRepository? = null,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : OrderRepository {
 
     override fun observeAll(): Flow<List<OrderWithItems>> = dao.observeAll()
 
-    override suspend fun load(id: Long): Pair<Long, CreateOrderUiState>? =
-        dao.find(id)?.let(OrderMapper::toState)
+    override suspend fun load(id: Long): Pair<Long, CreateOrderUiState>? {
+        val saved = dao.find(id) ?: return null
+        // Reopening an order should offer the cashier's current catalog for
+        // adding more items, while each saved line keeps its stored values.
+        val catalog = catalogRepository?.all() ?: defaultPempekCatalog()
+        return OrderMapper.toState(saved, catalog)
+    }
 
     override suspend fun save(state: CreateOrderUiState, id: Long?): Long {
         val timestamp = now()
@@ -65,7 +74,7 @@ class RoomOrderRepository(
 
     override fun observeStoreSettings(): Flow<StoreSettings> =
         storeDao?.observe()?.map { it?.toDomain() ?: StoreSettings() }
-            ?: kotlinx.coroutines.flow.flowOf(StoreSettings())
+            ?: flowOf(StoreSettings())
 
     override suspend fun storeSettings(): StoreSettings =
         storeDao?.settings()?.toDomain() ?: StoreSettings()

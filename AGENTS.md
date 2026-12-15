@@ -210,12 +210,12 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
 10. **Auto commit dan auto `$gitpush`.** Setiap task yang selesai langsung di-commit
     dan di-push tanpa menunggu konfirmasi pengguna, lewat alur skill `gitpush` (pull ->
     analisis perubahan -> commit -> push). Satu task = satu commit berformat
-    `[Tipe] deskripsi` dengan baris `Skill: ...` di body, supaya riwayat tidak menumpuk
-    menjadi satu commit raksasa. Stage path milik task itu saja (`git add <path>`,
-    **jangan** `git add -A`, karena working tree sering memuat WIP lain), lalu push ke
-    branch aktif. Jangan commit hanya bila gate belum hijau, perubahan belum lengkap,
-    atau pengguna menyatakan "jangan commit"/"jangan push" pada giliran itu; laporkan
-    apa yang tertunda beserta alasannya.
+    `[Tipe] deskripsi`, supaya riwayat tidak menumpuk menjadi satu commit raksasa.
+    Jangan menulis nama skill (misalnya `Skill: ...`) di body commit. Stage path milik
+    task itu saja (`git add <path>`, **jangan** `git add -A`, karena working tree sering
+    memuat WIP lain), lalu push ke branch aktif. Jangan commit hanya bila gate belum
+    hijau, perubahan belum lengkap, atau pengguna menyatakan "jangan commit"/"jangan
+    push" pada giliran itu; laporkan apa yang tertunda beserta alasannya.
 11. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
     pernah menyetel `shell` ke `bash`/WSL. Repo ini tidak punya skrip `.sh`, dan semua
     tool (cargo, cargo-ndk, python, adb, gradlew.bat) berjalan native di Windows. Bila
