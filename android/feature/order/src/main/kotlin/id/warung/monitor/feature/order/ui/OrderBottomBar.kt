@@ -63,7 +63,7 @@ fun OrderBottomBar(
             BottomBarButton(
                 colors = colors,
                 icon = Icons.Filled.Home,
-                label = "Home",
+                label = "Beranda",
                 selected = selected == OrderTab.Home,
                 onClick = onSelectHome,
                 tag = "nav-home",
@@ -72,7 +72,7 @@ fun OrderBottomBar(
             BottomBarButton(
                 colors = colors,
                 icon = Icons.Filled.Settings,
-                label = "Setting",
+                label = "Pengaturan",
                 selected = selected == OrderTab.Settings,
                 onClick = onSelectSettings,
                 tag = "nav-settings",

@@ -904,7 +904,11 @@ private fun BottomOrderActionBar(
                     contentColor = colors.background,
                 ),
             ) {
-                Text(text = "Charge tanpa katalog", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Tagih tanpa katalog",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         } else {
             if (state.mode == OrderScreenMode.CatalogOrder) {
@@ -959,7 +963,11 @@ private fun BottomOrderActionBar(
                         disabledContentColor = colors.disabledContent,
                     ),
                 ) {
-                    Text(text = "Simpan + Share", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Simpan + Bagikan",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
