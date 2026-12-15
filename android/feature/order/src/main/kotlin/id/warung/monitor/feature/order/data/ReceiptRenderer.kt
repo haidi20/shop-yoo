@@ -46,7 +46,6 @@ class ReceiptRenderer(private val context: Context) {
         state: CreateOrderUiState,
         store: StoreSettings = StoreSettings(),
     ): Bitmap {
-        val width = 720
         val padding = 44f
         val lineHeight = 38f
         // buildOrderText ends every line with a newline, so lines() adds one
@@ -59,6 +58,17 @@ class ReceiptRenderer(private val context: Context) {
             textSize = 25f
             typeface = Typeface.MONOSPACE
         }
+        // The separator lines define the receipt column, and text never
+        // crosses their right end: a long product name wraps to the next line
+        // instead of running past the "wall" and making the photo asymmetric.
+        val measure: (String) -> Float = { text -> paint.measureText(text) }
+        val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
+        val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
+        // The image is exactly the content plus equal padding on both sides,
+        // so the receipt is symmetric instead of left-aligned in a fixed
+        // 720 px page with a wide empty band on the right.
+        val contentWidth = wrapped.maxOfOrNull(measure) ?: 0f
+        val width = (contentWidth + padding * 2).toInt().coerceAtLeast(MIN_RECEIPT_WIDTH)
         // The logo sits above the title, centered and capped so a square or
         // wide image never pushes the receipt text off the page.
         val logo = if (store.showsLogoOnReceipt) LogoImage.decode(store.logo) else null
@@ -67,12 +77,6 @@ class ReceiptRenderer(private val context: Context) {
         }
         val logoWidth = logo?.let { (it.width * (logoRatio ?: 1f)).toInt() } ?: 0
         val logoHeight = logo?.let { (it.height * (logoRatio ?: 1f)).toInt() } ?: 0
-        // The separator lines define the receipt column, and text never
-        // crosses their right end: a long product name wraps to the next line
-        // instead of running past the "wall" and making the photo asymmetric.
-        val measure: (String) -> Float = { text -> paint.measureText(text) }
-        val wall = receiptWall(lines, width - padding * 2, measure)
-        val wrapped = lines.flatMap { line -> wrapLine(line, wall, measure) }
         // Height follows the drawn text: top padding, the logo block, the
         // first line down to its baseline, the gaps between lines, the
         // descent of the last line and the bottom padding. A fixed reserve
@@ -113,6 +117,12 @@ class ReceiptRenderer(private val context: Context) {
     }
 
     private companion object {
+        /** Widest the receipt may get; long lines wrap before this. */
+        const val MAX_RECEIPT_WIDTH = 720
+
+        /** Narrowest page, so a nearly empty receipt still looks like one. */
+        const val MIN_RECEIPT_WIDTH = 320
+
         /** Space above the logo or the first text line. */
         const val TOP_PADDING = 40f
 
