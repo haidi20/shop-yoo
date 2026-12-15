@@ -42,6 +42,82 @@ class HomeStatsTest {
     )
 
     @Test
+    fun filters_use_the_store_zone_and_newest_first_order() {
+        val today = LocalDate.of(2026, 12, 15) // Tuesday
+        val now = today.atTime(10, 0).atZone(TimeZoneSetting.Wita.zone).toInstant().toEpochMilli()
+        fun at(day: LocalDate, hour: Int) = OrderWithItems(
+            order = OrderEntity(
+                id = day.dayOfMonth.toLong() * 100 + hour,
+                customerName = "Pelanggan",
+                customerPhone = "",
+                dateText = "",
+                mode = "CatalogOrder",
+                paymentMethod = "",
+                instructions = "",
+                discountPercent = "",
+                shippingIdr = "",
+                taxPercent = "",
+                customChargeAmount = "",
+                customChargeDesc = "",
+                grandTotal = 1_000,
+                createdAt = day.atTime(hour, 0).atZone(TimeZoneSetting.Wita.zone)
+                    .toInstant().toEpochMilli(),
+                updatedAt = day.atTime(hour, 0).atZone(TimeZoneSetting.Wita.zone)
+                    .toInstant().toEpochMilli(),
+            ),
+            items = emptyList(),
+        )
+        val orders = listOf(
+            at(LocalDate.of(2026, 12, 10), 9),
+            at(LocalDate.of(2026, 12, 14), 8),
+            at(LocalDate.of(2026, 12, 15), 7),
+            at(LocalDate.of(2026, 12, 15), 9),
+            at(LocalDate.of(2026, 11, 30), 12),
+        )
+        val zone = TimeZoneSetting.Wita.zone
+
+        assertEquals(listOf(1509L, 1507L), HistoryFilter.Today.apply(orders, zone, now).map { it.order.id })
+        assertEquals(
+            listOf(1509L, 1507L, 1408L),
+            HistoryFilter.Week.apply(orders, zone, now).map { it.order.id },
+        )
+        assertEquals(
+            listOf(1509L, 1507L, 1408L, 1009L),
+            HistoryFilter.Month.apply(orders, zone, now).map { it.order.id },
+        )
+        assertEquals(5, HistoryFilter.All.apply(orders, zone, now).size)
+    }
+
+    @Test
+    fun a_utc_instant_just_before_midnight_utc_is_tomorrow_in_wita() {
+        // 2026-12-14T16:30Z is 2026-12-15 00:30 WITA.
+        val lateUtc = OrderWithItems(
+            order = OrderEntity(
+                id = 1,
+                customerName = "",
+                customerPhone = "",
+                dateText = "",
+                mode = "CatalogOrder",
+                paymentMethod = "",
+                instructions = "",
+                discountPercent = "",
+                shippingIdr = "",
+                taxPercent = "",
+                customChargeAmount = "",
+                customChargeDesc = "",
+                grandTotal = 1_000,
+                createdAt = java.time.Instant.parse("2026-12-14T16:30:00Z").toEpochMilli(),
+                updatedAt = java.time.Instant.parse("2026-12-14T16:30:00Z").toEpochMilli(),
+            ),
+            items = emptyList(),
+        )
+        val now = java.time.Instant.parse("2026-12-15T02:00:00Z").toEpochMilli()
+
+        assertEquals(1, HistoryFilter.Today.apply(listOf(lateUtc), TimeZoneSetting.Wita.zone, now).size)
+        assertEquals(0, HistoryFilter.Today.apply(listOf(lateUtc), TimeZoneSetting.Utc.zone, now).size)
+    }
+
+    @Test
     fun empty_history_gives_zero_totals_and_a_full_week_of_bars() {
         val stats = HomeStats.from(emptyList(), now, TimeZoneSetting.Wita.zone)
         assertEquals(0, stats.orderCount)

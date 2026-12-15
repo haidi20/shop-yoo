@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.domain.HistoryFilter
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import id.warung.monitor.feature.order.data.OrderShareHelper
@@ -49,6 +51,9 @@ import id.warung.monitor.feature.order.domain.StoreSettings
 /**
  * Saved orders, newest first. Tapping a row reopens it for editing; the trash
  * icon asks for confirmation before deleting.
+ *
+ * The chips narrow the list to today, the current week or month, judged in
+ * [timeZone] so an order near midnight lands on the right day.
  */
 @Composable
 fun OrderHistoryScreen(
@@ -64,6 +69,10 @@ fun OrderHistoryScreen(
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<OrderWithItems?>(null) }
+    var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
+    val visibleOrders = remember(orders, filter, timeZone) {
+        filter.apply(orders, timeZone.zone)
+    }
 
     Column(modifier = modifier.fillMaxSize().background(colors.background)) {
         Row(
@@ -88,23 +97,28 @@ fun OrderHistoryScreen(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "${orders.size} pesanan",
+                text = "${visibleOrders.size} pesanan",
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(end = 12.dp),
             )
         }
-        if (orders.isEmpty()) {
+        HistoryFilterRow(selected = filter, onSelect = { filter = it })
+        if (visibleOrders.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Belum ada pesanan tersimpan",
+                    text = if (orders.isEmpty()) {
+                        "Belum ada pesanan tersimpan"
+                    } else {
+                        "Tidak ada pesanan ${filter.emptySuffix}"
+                    },
                     color = colors.textSecondary,
                     fontSize = 15.sp,
                 )
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
-                items(orders, key = { it.order.id }) { saved ->
+                items(visibleOrders, key = { it.order.id }) { saved ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -125,7 +139,7 @@ fun OrderHistoryScreen(
                     timeZone.format(saved.order.createdAt),
                                     saved.order.paymentMethod.takeIf { it.isNotBlank() },
                                     "${saved.items.sumOf { it.qty }} item",
-                                ).joinToString(" • "),
+                                ).joinToString(" - "),
                                 color = colors.textSecondary,
                                 fontSize = 13.sp,
                             )

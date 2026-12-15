@@ -27,7 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,7 @@ import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.DailySales
 import id.warung.monitor.feature.order.domain.HomeStats
+import id.warung.monitor.feature.order.domain.HistoryFilter
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
 
@@ -69,6 +74,11 @@ fun HomeOrdersScreen(
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     val stats = HomeStats.from(orders, zone = store.timeZone.zone)
     val context = LocalContext.current
+    // "Hari ini" is the default because it is what a cashier checks most.
+    var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
+    val visibleOrders = remember(orders, filter, store.timeZone) {
+        filter.apply(orders, store.timeZone.zone)
+    }
 
     LazyColumn(
         modifier = modifier
@@ -155,29 +165,41 @@ fun HomeOrdersScreen(
             }
         }
         item {
-            Text(
-                text = "Riwayat transaksi",
-                color = colors.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Riwayat transaksi",
+                    color = colors.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                HistoryFilterRow(selected = filter, onSelect = { filter = it })
+            }
         }
-        if (orders.isEmpty()) {
+        if (visibleOrders.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Belum ada transaksi. Tekan tombol + untuk membuat pesanan.",
+                        text = if (orders.isEmpty()) {
+                            "Belum ada transaksi. Tekan tombol + untuk membuat pesanan."
+                        } else {
+                            "Tidak ada transaksi ${filter.emptySuffix}."
+                        },
                         color = colors.textSecondary,
                         fontSize = 14.sp,
                     )
                 }
             }
         } else {
-            items(orders, key = { it.order.id }) { saved ->
+            items(visibleOrders, key = { it.order.id }) { saved ->
                 HistoryRow(
                     colors = colors,
                     saved = saved,
