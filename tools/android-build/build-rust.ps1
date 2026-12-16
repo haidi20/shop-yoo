@@ -30,6 +30,13 @@ $abis = @(
     @{ Triple = "x86_64-linux-android"; Abi = "x86_64" }
 )
 
+# libcore_ffi.so links against the shared C++ runtime, so libc++_shared.so
+# must be packaged in the APK too or dlopen fails on the device
+# ("libc++_shared.so not found"). The NDK ships it per ABI.
+$ndkRoot = if ($env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME }
+    elseif ($env:ANDROID_NDK_ROOT) { $env:ANDROID_NDK_ROOT }
+    else { $null }
+
 $isDebug = $Configuration -eq "Debug"
 $profile = if ($isDebug) { "debug" } else { "release" }
 
@@ -55,6 +62,21 @@ try {
         $destination = Join-Path $jniLibs $target.Abi
         New-Item -ItemType Directory -Force -Path $destination | Out-Null
         Copy-Item -LiteralPath $source -Destination (Join-Path $destination "libcore_ffi.so") -Force
+
+        if ($ndkRoot) {
+            # armeabi-v7a uses the arm-linux-androideabi sysroot directory,
+            # not the armv7-linux-androideabi Rust triple name.
+            $sysrootTriple = if ($target.Abi -eq "armeabi-v7a") {
+                "arm-linux-androideabi"
+            } else {
+                $target.Triple
+            }
+            $cxx = Join-Path $ndkRoot "toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib\$sysrootTriple\libc++_shared.so"
+            if (-not (Test-Path -LiteralPath $cxx)) {
+                throw "missing NDK C++ runtime: $cxx"
+            }
+            Copy-Item -LiteralPath $cxx -Destination (Join-Path $destination "libc++_shared.so") -Force
+        }
     }
 
     # UniFFI reads metadata from `.symtab`, which the release profile strips.
