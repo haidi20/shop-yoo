@@ -33,11 +33,11 @@ android {
         // Nothing has been uploaded to Play Store yet. The test device
         // already holds versionCode 3, and Android refuses to install a lower
         // one, so every sideload or upload must keep increasing it.
-        versionCode = 11
+        versionCode = 12
         // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.
-        versionName = "0.2.7"
+        versionName = "0.2.8"
         // The on-device benchmark is an instrumented test, so it needs a runner.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

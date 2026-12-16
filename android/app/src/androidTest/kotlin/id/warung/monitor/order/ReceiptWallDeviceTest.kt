@@ -30,7 +30,7 @@ class ReceiptWallDeviceTest {
 
     private fun wall(): Int {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 20f
+            textSize = 15f
             typeface = Typeface.MONOSPACE
         }
         return (padding + paint.measureText(separator)).toInt()

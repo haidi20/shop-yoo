@@ -52,10 +52,10 @@ class ReceiptRenderer(private val context: Context) {
         // Thin side margin: the receipt is shared as a photo, so a wide
         // white band around the text only made the content look smaller.
         val padding = 20f
-        // 30 px spacing for the 20 px monospace text: still airy enough to
+        // 22 px spacing for the 15 px monospace text: still airy enough to
         // read a wrapped product name as separate lines, without the gaps of
         // the old 25/38 pairing.
-        val lineHeight = 30f
+        val lineHeight = 22f
         // buildOrderText ends every line with a newline, so lines() adds one
         // empty line at the end; keeping it would draw a blank line and grow
         // the image by a full lineHeight for nothing.
@@ -64,10 +64,10 @@ class ReceiptRenderer(private val context: Context) {
             .dropLastWhile { it.isEmpty() }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")
-            // Smaller than the first draft (25 px): the receipt is shared as
-            // a photo, and 20 px keeps a 31-character separator readable
-            // while leaving the image narrow enough for WhatsApp previews.
-            textSize = 20f
+            // The receipt is shared as a photo: 15 px keeps the 31-character
+            // separator readable in the WhatsApp preview without the text
+            // looking oversized next to the store contact row.
+            textSize = 15f
             typeface = Typeface.MONOSPACE
         }
         // The separator lines define the receipt column, and text never
@@ -75,7 +75,7 @@ class ReceiptRenderer(private val context: Context) {
         // instead of running past the "wall" and making the photo asymmetric.
         val measure: (String) -> Float = { text -> paint.measureText(text) }
         // The store contact row is drawn smaller than the body, so its width
-        // must be measured at its own size; measuring it at 20 px would widen
+        // must be measured at its own size; measuring it at 15 px would widen
         // the page past the wall and leave a white band on the right.
         val measureAt: (String, Float) -> Float = { text, size ->
             val saved = paint.textSize
@@ -220,7 +220,7 @@ class ReceiptRenderer(private val context: Context) {
         const val MIN_RECEIPT_WIDTH = 320
 
         /** Body size of the receipt text, in bitmap pixels. */
-        const val RECEIPT_TEXT_SIZE = 20f
+        const val RECEIPT_TEXT_SIZE = 15f
 
         /** Store phone/TikTok rows, a step smaller than the body text. */
         const val STORE_CONTACT_TEXT_SIZE = 13f
