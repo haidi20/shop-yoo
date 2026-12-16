@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.content.FileProvider
-import id.warung.monitor.feature.order.domain.COLUMN_MARGIN
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.buildOrderText
@@ -65,7 +64,7 @@ class ReceiptRenderer(private val context: Context) {
             .dropLastWhile { it.isEmpty() }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#1A1A1A")
-            // The receipt is shared as a photo: 15 px keeps the 42-character
+            // The receipt is shared as a photo: 15 px keeps the 31-character
             // separator readable in the WhatsApp preview without the text
             // looking oversized next to the store contact row.
             textSize = 15f
@@ -85,10 +84,7 @@ class ReceiptRenderer(private val context: Context) {
             paint.textSize = saved
             result
         }
-        // The separator stays 31 characters, so the text wall is still the
-        // separator's right end; the extra columns on the right are blank.
         val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
-        val pageWidth = wall + COLUMN_MARGIN * measure("M") + padding * 2
         // The store contact row is drawn at the smaller size, so it is never
         // wrapped: splitting it would put TikTok and the store phone on
         // separate lines.
@@ -104,9 +100,9 @@ class ReceiptRenderer(private val context: Context) {
             firstLine.any { it != '=' && it != '-' } &&
             !isStoreContact(firstLine)
         val titleLineCount = if (hasTitle) wrapLine(firstLine, wall, measure).size else 0
-        // The image is the content plus equal padding on both sides, plus the
-        // blank right margin that keeps the text small when WhatsApp scales
-        // the photo to the chat width.
+        // The image is exactly the content plus equal padding on both sides,
+        // so the receipt is symmetric instead of left-aligned in a fixed
+        // 720 px page with a wide empty band on the right.
         val contentWidth = wrapped.maxOfOrNull { line ->
             if (isStoreContact(line)) {
                 // The row is cut to the wall when drawn, so it can never
@@ -116,8 +112,7 @@ class ReceiptRenderer(private val context: Context) {
                 measure(line)
             }
         } ?: 0f
-        val width = (contentWidth + padding * 2).coerceAtLeast(pageWidth)
-            .toInt().coerceAtLeast(MIN_RECEIPT_WIDTH)
+        val width = (contentWidth + padding * 2).toInt().coerceAtLeast(MIN_RECEIPT_WIDTH)
         // The logo sits above the title, centered and capped so a square or
         // wide image never pushes the receipt text off the page.
         val logo = if (store.showsLogoOnReceipt) LogoImage.decode(store.logo) else null
