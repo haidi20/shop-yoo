@@ -414,11 +414,12 @@ class ReceiptWrapTest {
     }
 
     @Test
-    fun the_phone_follows_tiktok_instead_of_the_right_wall() {
-        // Both columns drawn: the phone starts right after TikTok + gap.
+    fun the_phone_is_right_aligned_next_to_tiktok() {
+        // Both columns drawn: the phone ends on the wall, on the right side.
+        val phone = "No HP Toko: 0812"
         val x = storeContactX(
             left = "TikTok: @w",
-            right = "No HP Toko: 0812",
+            right = phone,
             wall = bodyWall,
             gap = 8f,
             padding = 20f,
@@ -426,9 +427,20 @@ class ReceiptWrapTest {
             measure = contactMeasure,
         )
 
-        assertEquals(20f + contactMeasure("TikTok: @w") + 8f, x)
-        // Far from the right wall: the colon of No HP Toko sits next to TikTok.
-        assertTrue(x + contactMeasure("No HP Toko: 0812") < 20f + bodyWall - 50f)
+        assertEquals(20f + bodyWall - contactMeasure(phone), x)
+        // Still to the right of TikTok with at least the gap.
+        assertTrue(x >= 20f + contactMeasure("TikTok: @w") + 8f)
+    }
+
+    @Test
+    fun a_wide_phone_never_starts_inside_tiktok() {
+        val left = "TikTok: @cemilin"
+        // Wide enough that right-aligning alone would push it into TikTok.
+        val phone = "No HP Toko: " + "081234567890".repeat(3)
+
+        val x = storeContactX(left, phone, bodyWall, 8f, 20f, 400, contactMeasure)
+
+        assertEquals(20f + contactMeasure(left) + 8f, x)
     }
 
     @Test

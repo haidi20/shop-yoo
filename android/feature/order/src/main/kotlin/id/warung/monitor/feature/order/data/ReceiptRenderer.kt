@@ -168,9 +168,9 @@ class ReceiptRenderer(private val context: Context) {
                 canvas.save()
                 canvas.clipRect(padding, 0f, rowRight, height.toFloat())
                 val (leftRaw, phone) = splitContactRow(line)
-                // Both columns sit next to each other, so the space between
-                // the TikTok and phone colons stays tight instead of being
-                // stretched to the right wall.
+                // The phone is right-aligned on the wall, so it always sits
+                // on the right side of the receipt; the gap is the minimum
+                // space kept between it and TikTok.
                 val gap = if (leftRaw.isEmpty() || phone.isEmpty()) 0f else CONTACT_COLUMN_GAP
                 // The row shrinks a step before any text is cut, so a long
                 // TikTok handle still appears in full.
@@ -440,10 +440,10 @@ internal fun contactTextSize(
 /**
  * x of the phone column of the store contact row.
  *
- * With TikTok drawn, the phone starts right after it plus [gap], so the two
- * colons are close together instead of being stretched across the page. With
- * no TikTok, the phone ends on the separator column ([wall] from [padding]),
- * capped at the page edge so nothing crosses it.
+ * The phone ends on the separator column ([wall] from [padding]), capped at
+ * the page edge so nothing crosses it: it is right-aligned whether TikTok is
+ * drawn or not. [gap] only limits how far left it may start, which is
+ * enforced by [storeContactColumns] before drawing.
  */
 internal fun storeContactX(
     left: String,
@@ -454,11 +454,11 @@ internal fun storeContactX(
     pageWidth: Int,
     measure: (String) -> Float,
 ): Float {
-    if (left.isEmpty()) {
-        val rightEdge = minOf(padding + wall, pageWidth - padding)
-        return rightEdge - measure(right)
-    }
-    return padding + measure(left) + gap
+    val rightEdge = minOf(padding + wall, pageWidth - padding)
+    val x = rightEdge - measure(right)
+    // Never let the phone start inside the TikTok text.
+    val minX = if (left.isEmpty()) padding else padding + measure(left) + gap
+    return x.coerceAtLeast(minX)
 }
 
 /**

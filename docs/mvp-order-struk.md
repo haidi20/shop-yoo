@@ -109,13 +109,12 @@ Aturan dari revisi terakhir:
   `08...` atau `62...`), tanpa awalan `+` yang ditambahkan otomatis.
 - Baris `Pembayaran :` di bawah tanggal pesanan, diikuti garis putus-putus.
 - TikTok dan No HP toko berada dalam satu baris di bawah judul toko: TikTok
-  rata kiri dan No HP toko langsung mengikuti TikTok (jarak 8 px), sehingga
-  titik dua kedua kolom berdekatan, bukan ditarik ke dinding kanan. Baris itu
-  digambar lebih kecil dari info pelanggan serta daftar produk; bila teksnya
-  tetap lebih lebar dari dinding, ukuran font diturunkan bertahap (maksimum
-  13 px, minimum 9 px) supaya handle TikTok tampil utuh sebelum dipotong.
-  Bila salah satu disembunyikan, No HP toko saja tetap rata kanan pada kolom
-  separator.
+  rata kiri dan No HP toko rata kanan pada dinding separator, dengan jarak
+  minimum 8 px ke TikTok. Baris itu digambar lebih kecil dari info pelanggan
+  serta daftar produk; bila teksnya lebih lebar dari dinding, ukuran font
+  diturunkan bertahap (maksimum 13 px, minimum 9 px) supaya handle TikTok
+  tampil utuh sebelum dipersingkat. Bila salah satu disembunyikan, No HP toko
+  saja tetap rata kanan pada kolom separator.
 - Padding kiri/kanan gambar struk 20 px, bukan 44 px, supaya teks tidak jauh
   dari tepi.
 - Semua `:` sejajar (kolom ke-12 dari label): satu kolom untuk `Nama`,
