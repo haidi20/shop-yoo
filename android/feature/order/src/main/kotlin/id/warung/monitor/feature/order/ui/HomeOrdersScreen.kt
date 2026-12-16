@@ -54,6 +54,7 @@ import id.warung.monitor.feature.order.domain.HomeStats
 import id.warung.monitor.feature.order.domain.HistoryFilter
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
+import java.time.LocalDate
 
 /**
  * Home tab: totals, the daily order chart, and the saved-order list below it.
@@ -76,8 +77,10 @@ fun HomeOrdersScreen(
     val context = LocalContext.current
     // "Hari ini" is the default because it is what a cashier checks most.
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
-    val visibleOrders = remember(orders, filter, store.timeZone) {
-        filter.apply(orders, store.timeZone.zone)
+    var pickedDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    val date = pickedDate?.let { LocalDate.ofEpochDay(it) }
+    val visibleOrders = remember(orders, filter, store.timeZone, date) {
+        filter.apply(orders, store.timeZone.zone, date = date)
     }
 
     LazyColumn(
@@ -178,7 +181,12 @@ fun HomeOrdersScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                HistoryFilterRow(selected = filter, onSelect = { filter = it })
+                HistoryFilterRow(
+                    selected = filter,
+                    onSelect = { filter = it },
+                    date = date,
+                    onDateChange = { pickedDate = it.toEpochDay() },
+                )
             }
         }
         if (visibleOrders.isEmpty()) {

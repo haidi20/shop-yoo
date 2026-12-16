@@ -85,7 +85,13 @@ class HomeStatsTest {
             listOf(1509L, 1507L, 1408L, 1009L),
             HistoryFilter.Month.apply(orders, zone, now).map { it.order.id },
         )
-        assertEquals(5, HistoryFilter.All.apply(orders, zone, now).size)
+        // The date filter with no date picked matches nothing.
+        assertEquals(0, HistoryFilter.Date.apply(orders, zone, now).size)
+        assertEquals(
+            listOf(1509L, 1507L),
+            HistoryFilter.Date.apply(orders, zone, now, LocalDate.of(2026, 12, 15))
+                .map { it.order.id },
+        )
     }
 
     @Test
@@ -229,7 +235,9 @@ class HomeStatsTest {
         val older = base.copy(order = base.order.copy(id = 10, createdAt = 1_000))
         val newer = base.copy(order = base.order.copy(id = 20, createdAt = 2_000))
 
-        val ids = HistoryFilter.All.apply(listOf(older, newer))
+        // Both orders share the same day, so Today keeps them and only the
+        // sort order is under test.
+        val ids = HistoryFilter.Today.apply(listOf(older, newer), now = 2_000)
             .map { it.order.id }
 
         assertEquals(listOf(20L, 10L), ids)

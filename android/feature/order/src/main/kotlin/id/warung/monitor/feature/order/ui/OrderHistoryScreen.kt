@@ -47,13 +47,15 @@ import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.StoreSettings
+import java.time.LocalDate
 
 /**
  * Saved orders, newest first. Tapping a row reopens it for editing; the trash
  * icon asks for confirmation before deleting.
  *
- * The chips narrow the list to today, the current week or month, judged in
- * [timeZone] so an order near midnight lands on the right day.
+ * The chips narrow the list to today, the current week or month (or one day
+ * picked from the date picker), judged in [timeZone] so an order near
+ * midnight lands on the right day.
  */
 @Composable
 fun OrderHistoryScreen(
@@ -70,8 +72,10 @@ fun OrderHistoryScreen(
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<OrderWithItems?>(null) }
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
-    val visibleOrders = remember(orders, filter, timeZone) {
-        filter.apply(orders, timeZone.zone)
+    var pickedDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    val date = pickedDate?.let { LocalDate.ofEpochDay(it) }
+    val visibleOrders = remember(orders, filter, timeZone, date) {
+        filter.apply(orders, timeZone.zone, date = date)
     }
 
     Column(modifier = modifier.fillMaxSize().background(colors.background)) {
@@ -103,7 +107,12 @@ fun OrderHistoryScreen(
                 modifier = Modifier.padding(end = 12.dp),
             )
         }
-        HistoryFilterRow(selected = filter, onSelect = { filter = it })
+        HistoryFilterRow(
+            selected = filter,
+            onSelect = { filter = it },
+            date = date,
+            onDateChange = { pickedDate = it.toEpochDay() },
+        )
         if (visibleOrders.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(

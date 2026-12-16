@@ -2,6 +2,7 @@ package id.warung.monitor.feature.order.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 /**
  * The filter chips stay on one line and scroll horizontally: on a narrow
@@ -48,5 +50,31 @@ class HistoryFilterRowTest {
         composeRule.onNodeWithText(HistoryFilter.Month.label).performClick()
 
         assertEquals(HistoryFilter.Month, picked)
+    }
+
+    @Test
+    fun the_date_chip_opens_the_picker_and_a_picked_date_is_shown() {
+        composeRule.setContent {
+            HistoryFilterRow(
+                selected = HistoryFilter.Date,
+                onSelect = {},
+                date = LocalDate.of(2026, 12, 15),
+                onDateChange = {},
+            )
+        }
+
+        // Once a date is picked the chip shows it and is selected.
+        composeRule.onNodeWithText("15 Des 2026").assertExists()
+        composeRule.onNodeWithTag("history-filter-Date").assertIsSelected()
+    }
+
+    @Test
+    fun the_all_chip_is_gone() {
+        composeRule.setContent {
+            HistoryFilterRow(selected = HistoryFilter.Today, onSelect = {})
+        }
+
+        composeRule.onNodeWithText("Semua").assertDoesNotExist()
+        composeRule.onNodeWithText("Pilih tanggal").assertExists()
     }
 }
