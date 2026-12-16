@@ -571,6 +571,9 @@ dan judul toko berada di tengah (99 px kiri / 95 px kanan).
   bottom sheet tambah/ubah (nama, keterangan opsional, harga), dan dialog
   konfirmasi hapus. Halaman ini menyembunyikan bottom navigator dan kembali
   ke Pengaturan.
+- Item yang dibuat lewat `Buat item sendiri` di form order ikut disimpan ke
+  `catalog_products`, sehingga langsung muncul di halaman Katalog produk
+  Pengaturan dan di daftar katalog pesanan berikutnya.
 
 Bukti: `:core:database:testDebugUnitTest` dan `:feature:order:testDebugUnitTest`
 hijau (termasuk `CatalogDaoTest` 4 test, `CatalogRepositoryTest` 5 test, dan

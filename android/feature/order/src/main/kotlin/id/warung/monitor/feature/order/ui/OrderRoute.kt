@@ -155,6 +155,9 @@ fun OrderRoute(
                     initialOrderId = formId,
                     repository = repository,
                     catalog = catalog,
+                    onCatalogProductSaved = { product ->
+                        scope.launch { catalogRepository?.upsert(product) }
+                    },
                     storeSettings = effectiveStore,
                     onBack = { destination = OrderDestination.Home.name },
                     onOpenHistory = repository?.let {

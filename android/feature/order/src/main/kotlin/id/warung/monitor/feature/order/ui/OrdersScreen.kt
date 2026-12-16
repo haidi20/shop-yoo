@@ -111,6 +111,7 @@ fun OrdersScreen(
     initialOrderId: Long? = null,
     repository: OrderRepository? = null,
     catalog: List<CatalogProduct>? = null,
+    onCatalogProductSaved: (CatalogProduct) -> Unit = {},
     paymentMethods: List<PaymentMethod> = emptyList(),
     storeSettings: StoreSettings = StoreSettings(),
     onBack: (() -> Unit)? = null,
@@ -323,6 +324,9 @@ fun OrdersScreen(
                         badgeColor2 = Color(0xFF1B5E20),
                         badgeLabel = name.take(2).uppercase(),
                     )
+                    // Keep the product in the saved catalog too, so it shows up
+                    // in Settings -> Katalog produk and in later orders.
+                    onCatalogProductSaved(customProduct)
                     uiState = uiState.addCustomItem(customProduct).copy(
                         showCustomItemModal = false,
                         showAddItemsModal = false,
@@ -1256,6 +1260,7 @@ private fun CreateCustomItemSheetContent(
             value = itemName,
             placeholder = "Contoh: Pempek Kapal Selam",
             onValueChange = { itemName = it },
+            tag = "custom-item-name",
         )
         ChargeInputField(
             colors = colors,
@@ -1264,6 +1269,7 @@ private fun CreateCustomItemSheetContent(
             placeholder = "25000",
             onValueChange = { itemPrice = it.filter { c -> c.isDigit() } },
             keyboardType = KeyboardType.Number,
+            tag = "custom-item-price",
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1286,7 +1292,7 @@ private fun CreateCustomItemSheetContent(
                     if (itemName.isNotBlank() && price > 0L) onSaveCustomItem(itemName, price)
                 },
                 enabled = itemName.isNotBlank() && (itemPrice.toLongOrNull() ?: 0L) > 0L,
-                modifier = Modifier.weight(1f).height(48.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("custom-item-save"),
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
@@ -1471,6 +1477,7 @@ private fun ChargeInputField(
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
     modifier: Modifier = Modifier,
+    tag: String? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
@@ -1487,6 +1494,7 @@ private fun ChargeInputField(
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 cursorBrush = SolidColor(colors.accent),
                 textStyle = TextStyle(color = colors.textPrimary, fontSize = 16.sp),
+                modifier = if (tag == null) Modifier else Modifier.testTag(tag),
                 decorationBox = { innerTextField ->
                     if (value.isEmpty()) {
                         Text(text = placeholder, color = colors.textSecondary, fontSize = 16.sp)
