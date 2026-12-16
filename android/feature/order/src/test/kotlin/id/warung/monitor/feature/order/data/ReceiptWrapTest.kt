@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.data
 
+import id.warung.monitor.feature.order.domain.COLUMN_MARGIN
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -564,6 +565,18 @@ class ReceiptWrapTest {
     @Test
     fun no_separator_falls_back_to_the_page_width() {
         assertEquals(200f, receiptWall(listOf("Pempek bulat"), 200f, measure))
+    }
+
+    @Test
+    fun the_receipt_keeps_a_blank_right_margin_so_whatsapp_shows_it_smaller() {
+        // The separator column is the text wall; the blank margin on its
+        // right is what shrinks the text when the photo is scaled to the
+        // chat width. It must stay wider than the separator.
+        assertTrue(COLUMN_MARGIN > 0)
+        val separator = "=".repeat(31)
+        val wall = receiptWall(listOf(separator), 720f, measure)
+        val page = wall + COLUMN_MARGIN * measure("M") + 20f * 2
+        assertTrue("page: $page must exceed the text wall $wall", page > wall + 40f)
     }
 
     @Test

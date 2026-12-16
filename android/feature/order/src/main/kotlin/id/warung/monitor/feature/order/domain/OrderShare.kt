@@ -11,7 +11,18 @@ fun formatNumberOnly(amount: Long): String =
 fun formatIdr(amount: Long): String = "Rp ${formatNumberOnly(amount)}"
 
 /** Width of the receipt separators; qty and price lines align to it too. */
-private const val RECEIPT_WIDTH = 31
+internal const val RECEIPT_WIDTH = 31
+
+/**
+ * Empty columns kept on the right of the separator wall. The receipt is
+ * shared as a photo that WhatsApp scales to the chat width, so the text size
+ * on screen depends on the ratio of text to image width: this blank margin
+ * makes every glyph smaller in WhatsApp without shrinking the font.
+ */
+internal const val COLUMN_MARGIN = 11
+
+/** Separator filling the whole receipt column. */
+internal fun receiptSeparator(char: Char): String = char.toString().repeat(RECEIPT_WIDTH)
 
 /**
  * Column where every `:` starts, so the labels line up both in the customer
@@ -60,7 +71,7 @@ fun buildOrderText(
         tiktokRow != null -> appendLine(tiktokRow)
         phoneRow != null -> appendLine(alignedReceiptLine("", phoneRow))
     }
-    appendLine("===============================")
+    appendLine(receiptSeparator('='))
     appendLine(receiptField("Nama", state.customer.name))
     if (state.customer.phone.isNotBlank()) {
         // The cashier types the number by hand, already with its `08`/`62`
@@ -71,7 +82,7 @@ fun buildOrderText(
     if (state.paymentMethod.isNotBlank()) {
         appendLine(receiptField("Pembayaran", state.paymentMethod))
     }
-    appendLine("-------------------------------")
+    appendLine(receiptSeparator('-'))
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
         val desc = state.customChargeDesc.ifBlank { "Pesanan Custom" }
         appendLine(desc)
@@ -87,7 +98,7 @@ fun buildOrderText(
             )
         }
     }
-    appendLine("-------------------------------")
+    appendLine(receiptSeparator('-'))
     if (state.shippingValue > 0L) {
         appendLine(receiptField("Ongkir", formatIdr(state.shippingValue)))
     }
@@ -98,7 +109,7 @@ fun buildOrderText(
         appendLine(receiptField("Pajak", formatIdr(state.taxValue)))
     }
     appendLine("*${receiptField("Total Harga", formatIdr(state.grandTotal))}*")
-    appendLine("===============================")
+    appendLine(receiptSeparator('='))
     if (state.customInstructions.isNotBlank()) {
         appendLine("Catatan: ${state.customInstructions}")
     }
