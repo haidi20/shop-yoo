@@ -130,7 +130,7 @@ class ReceiptWrapTest {
     @Test
     fun contact_text_is_cut_with_an_ellipsis_instead_of_crossing_the_wall() {
         val wall = 100f
-        val longPhone = "No HP Toko: 081234567890"
+        val longPhone = "WA: 081234567890"
 
         val fitted = shrinkToFit(longPhone, wall, measure)
 
@@ -156,9 +156,9 @@ class ReceiptWrapTest {
         // The handle never crosses the wall when it fits; a handle wider than
         // the whole wall is clipped by the renderer, and the phone gives way.
         val cases = listOf(
-            "TikTok: @w" to "No HP Toko: 08",
-            "TikTok: @cemilinpempek" to "No HP Toko: 081234567890",
-            "TikTok: @cemilinpempek" to "No HP Toko: 0812345678901234567890",
+            "TikTok: @w" to "WA: 08",
+            "TikTok: @cemilinpempek" to "WA: 081234567890",
+            "TikTok: @cemilinpempek" to "WA: 0812345678901234567890",
         )
 
         cases.forEach { (tiktok, phone) ->
@@ -176,27 +176,27 @@ class ReceiptWrapTest {
     @Test
     fun contact_columns_keep_short_values_whole() {
         assertEquals(
-            "TikTok: @w" to "No HP Toko: 08",
-            columns("TikTok: @w", "No HP Toko: 08"),
+            "TikTok: @w" to "WA: 08",
+            columns("TikTok: @w", "WA: 08"),
         )
     }
 
     @Test
     fun contact_columns_keep_the_tiktok_handle_whole_and_shorten_the_phone() {
-        val phone = "No HP Toko: 081234567890"
+        val phone = "WA: 081234567890"
         val handle = "TikTok: @cemilin"
 
         val (left, right) = columns(handle, phone)
 
         assertEquals(handle, left)
-        assertTrue(right.startsWith("No HP Toko"))
+        assertTrue(right.startsWith("WA"))
         assertTrue(measure(left) + 8f + measure(right) <= wall)
     }
 
     @Test
     fun contact_columns_cut_a_phone_wider_than_the_wall() {
         val (left, right) =
-            columns("TikTok: @w", "No HP Toko: 08123456789012345678901234567890")
+            columns("TikTok: @w", "WA: 08123456789012345678901234567890")
 
         assertTrue(measure(right) <= wall)
         assertTrue(right.endsWith("..."))
@@ -205,21 +205,23 @@ class ReceiptWrapTest {
 
     @Test
     fun contact_columns_keep_some_phone_digits_when_the_label_does_not_fit() {
-        // A wall of 20 characters: `No HP Toko:` (11) plus the ellipsis fits,
+        // A wall of 20 characters: `WA:` (11) plus the ellipsis fits,
         // but not a whole digit more, so the cut lands on the colon.
-        val phone = "No HP Toko: 081234567890"
+        // A wall of 7 characters: `WA:` plus the ellipsis fits, but not a
+        // whole digit more, so the cut lands on the colon.
+        val phone = "WA: 081234567890"
 
-        val (_, right) = storeContactColumns("", phone, wall = 200f, gap = 8f, measure = measure)
+        val (_, right) = storeContactColumns("", phone, wall = 70f, gap = 8f, measure = measure)
 
         assertTrue(right.endsWith("..."))
         assertTrue("nothing crosses the wall: $right", measure(right) <= 200f)
         // Whatever the cut, the label stays readable.
-        assertTrue(right.startsWith("No HP Toko"))
+        assertTrue(right.startsWith("WA"))
     }
 
     @Test
     fun an_empty_tiktok_leaves_the_whole_wall_to_the_phone() {
-        val phone = "No HP Toko: 0812"
+        val phone = "WA: 0812"
 
         assertEquals("" to phone, columns("", phone))
     }
@@ -242,7 +244,7 @@ class ReceiptWrapTest {
 
         val (left, right) = storeContactColumns(
             tiktok = "TikTok: @cemilinpempek",
-            phone = "No HP Toko: 081234567890",
+            phone = "WA: 081234567890",
             wall = narrow,
             gap = 8f,
             measure = measure,
@@ -257,7 +259,7 @@ class ReceiptWrapTest {
     fun a_zero_gap_still_never_overlaps() {
         val (left, right) = storeContactColumns(
             tiktok = "TikTok: @cemilinpempek",
-            phone = "No HP Toko: 081234567890",
+            phone = "WA: 081234567890",
             wall = wall,
             gap = 0f,
             measure = measure,
@@ -278,25 +280,25 @@ class ReceiptWrapTest {
     fun a_short_handle_and_phone_fit_whole_at_the_smaller_size() {
         val (left, right) = storeContactColumns(
             "TikTok: @w",
-            "No HP Toko: 0812",
+            "WA: 0812",
             wall = bodyWall,
             gap = 8f,
             measure = contactMeasure,
         )
 
         assertEquals("TikTok: @w", left)
-        assertEquals("No HP Toko: 0812", right)
+        assertEquals("WA: 0812", right)
     }
 
     @Test
     fun a_long_handle_is_drawn_whole_and_the_phone_is_shortened() {
-        val phone = "No HP Toko: 081234567890"
+        val phone = "WA: 081234567890"
         val handle = "TikTok: @cemilinpempek_samarinda"
 
         val (left, right) = storeContactColumns(handle, phone, bodyWall, 8f, contactMeasure)
 
         assertEquals(handle, left)
-        assertTrue(right.startsWith("No HP Toko"))
+        assertTrue(right.startsWith("WA"))
         assertFalse("the handle is never cut", left.contains("..."))
         assertTrue(contactMeasure(left) + 8f + contactMeasure(right) <= bodyWall)
     }
@@ -305,7 +307,7 @@ class ReceiptWrapTest {
     fun a_long_phone_is_cut_and_still_leaves_room_for_the_handle() {
         val (left, right) = storeContactColumns(
             "TikTok: @cemilinpempek",
-            "No HP Toko: " + "081234567890".repeat(4),
+            "WA: " + "081234567890".repeat(4),
             wall = bodyWall,
             gap = 8f,
             measure = contactMeasure,
@@ -318,7 +320,7 @@ class ReceiptWrapTest {
     @Test
     fun every_combination_stays_inside_the_wall() {
         val handles = listOf("", "TikTok: @w", "TikTok: @cemilinpempek_samarinda")
-        val phones = listOf("", "No HP Toko: 08", "No HP Toko: 0812345678901234567890")
+        val phones = listOf("", "WA: 08", "WA: 0812345678901234567890")
         val walls = listOf(120f, 200f, bodyWall, 720f)
 
         for (wall in walls) {
@@ -350,7 +352,7 @@ class ReceiptWrapTest {
     @Test
     fun a_long_handle_keeps_the_contact_size_when_the_row_fits() {
         val handle = "TikTok: @cemilinpempek"
-        val phone = "No HP Toko: 081234567890"
+        val phone = "WA: 081234567890"
 
         val size = contactTextSize(
             tiktok = handle,
@@ -369,8 +371,8 @@ class ReceiptWrapTest {
     fun a_row_wider_than_the_wall_shrinks_the_contact_size_instead_of_cutting() {
         // 312 units of text in a 310 unit wall (minus the 8 unit gap): the
         // ratio gives ~12.6 px, between the base and the floor.
-        val handle = "TikTok: @cemilinpempek_smr"
-        val phone = "No HP Toko: 081234567890"
+        val handle = "TikTok: @cemilinpempek_smrd1234"
+        val phone = "WA: 081234567890"
 
         val size = contactTextSize(
             tiktok = handle,
@@ -394,7 +396,7 @@ class ReceiptWrapTest {
     fun the_contact_size_never_goes_below_the_floor() {
         val size = contactTextSize(
             tiktok = "TikTok: @" + "x".repeat(100),
-            phone = "No HP Toko: " + "0".repeat(100),
+            phone = "WA: " + "0".repeat(100),
             wall = bodyWall,
             gap = 8f,
             measure = contactMeasure,
@@ -416,7 +418,7 @@ class ReceiptWrapTest {
     @Test
     fun the_phone_is_right_aligned_next_to_tiktok() {
         // Both columns drawn: the phone ends on the wall, on the right side.
-        val phone = "No HP Toko: 0812"
+        val phone = "WA: 0812"
         val x = storeContactX(
             left = "TikTok: @w",
             right = phone,
@@ -436,7 +438,7 @@ class ReceiptWrapTest {
     fun a_wide_phone_never_starts_inside_tiktok() {
         val left = "TikTok: @cemilin"
         // Wide enough that right-aligning alone would push it into TikTok.
-        val phone = "No HP Toko: " + "081234567890".repeat(3)
+        val phone = "WA: " + "081234567890".repeat(3)
 
         val x = storeContactX(left, phone, bodyWall, 8f, 20f, 400, contactMeasure)
 
@@ -445,7 +447,7 @@ class ReceiptWrapTest {
 
     @Test
     fun a_phone_only_row_ends_on_the_wall() {
-        val phone = "No HP Toko: 0812"
+        val phone = "WA: 0812"
 
         val x = storeContactX(
             left = "",
@@ -463,7 +465,7 @@ class ReceiptWrapTest {
     @Test
     fun a_twelve_digit_phone_is_drawn_whole_next_to_tiktok() {
         val tiktok = "TikTok: @cemilin"
-        val phone = "No HP Toko: 081234567890"
+        val phone = "WA: 081234567890"
 
         val (left, right) = storeContactColumns(
             tiktok,
@@ -481,7 +483,7 @@ class ReceiptWrapTest {
     @Test
     fun a_thirteen_digit_phone_is_drawn_whole_next_to_tiktok() {
         val tiktok = "TikTok: @cemilin"
-        val phone = "No HP Toko: 6281234567890"
+        val phone = "WA: 6281234567890"
 
         val (left, right) = storeContactColumns(
             tiktok,
@@ -500,8 +502,8 @@ class ReceiptWrapTest {
     fun a_long_phone_alone_keeps_its_right_edge_on_the_wall() {
         // No TikTok: the phone is right-aligned, so a longer number grows to
         // the left instead of crossing the wall.
-        val short = "No HP Toko: 081234567890"
-        val long = "No HP Toko: 081234567890123"
+        val short = "WA: 081234567890"
+        val long = "WA: 081234567890123"
 
         val shortX = storeContactX("", short, bodyWall, 8f, 20f, 400, contactMeasure)
         val longX = storeContactX("", long, bodyWall, 8f, 20f, 400, contactMeasure)
@@ -514,12 +516,12 @@ class ReceiptWrapTest {
     @Test
     fun a_phone_only_row_is_split_once_so_it_is_not_drawn_twice() {
         // buildOrderText pads the phone-only row so it ends at the wall.
-        val line = " ".repeat(31 - "No HP Toko: 0812".length) + "No HP Toko: 0812"
+        val line = " ".repeat(31 - "WA: 0812".length) + "WA: 0812"
 
         val (left, phone) = splitContactRow(line)
 
         assertEquals("", left)
-        assertEquals("No HP Toko: 0812", phone)
+        assertEquals("WA: 0812", phone)
     }
 
     @Test
@@ -529,15 +531,15 @@ class ReceiptWrapTest {
 
     @Test
     fun a_combined_row_splits_at_the_phone_label() {
-        val (left, phone) = splitContactRow("TikTok: @w No HP Toko: 0812")
+        val (left, phone) = splitContactRow("TikTok: @w WA: 0812")
 
         assertEquals("TikTok: @w", left)
-        assertEquals("No HP Toko: 0812", phone)
+        assertEquals("WA: 0812", phone)
     }
 
     @Test
     fun a_wall_narrower_than_the_ellipsis_gives_no_text() {
-        assertEquals("", shrinkToFit("No HP Toko: 0812", 20f, measure))
+        assertEquals("", shrinkToFit("WA: 0812", 20f, measure))
     }
 
     @Test

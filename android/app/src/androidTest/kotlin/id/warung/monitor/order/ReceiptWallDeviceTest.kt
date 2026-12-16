@@ -117,7 +117,7 @@ class ReceiptWallDeviceTest {
             textSize = 13f
             typeface = Typeface.MONOSPACE
         }
-        val row = "TikTok: @$handle  No HP Toko: $phone"
+        val row = "TikTok: @$handle  WA: $phone"
 
         // At the contact size the row fits the wall, so no ellipsis is needed.
         assertTrue(

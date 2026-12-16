@@ -231,9 +231,12 @@ class ReceiptRenderer(private val context: Context) {
         /** Smallest blank space between TikTok and the store phone. */
         private const val CONTACT_COLUMN_GAP = 8f
 
-        /** True for the single store contact row (`TikTok`/`No HP Toko`). */
+        /**
+         * True for the single store contact row (`TikTok`/`WA`). The phone-only
+         * row is left-padded, so both labels are checked at the line start.
+         */
         fun isStoreContact(line: String): Boolean =
-            line.startsWith("TikTok:") || line.contains("No HP Toko:")
+            line.trimStart().startsWith("TikTok:") || line.trimStart().startsWith("WA:")
 
         /** Space above the logo or the first text line. */
         const val TOP_PADDING = 40f
@@ -369,7 +372,7 @@ internal fun shrinkToFit(
         val space = text.lastIndexOf(' ', startIndex = cut - 1)
         if (space > 0) cut = space
     }
-    // Never drop the entire payload behind a label: `No HP Toko: ...` with
+    // Never drop the entire payload behind a label: `WA: ...` with
     // every digit gone would hide the phone. When the word boundary lands
     // right after the colon, keep one character of the value instead, but
     // only if it still fits.
@@ -469,7 +472,7 @@ internal fun storeContactX(
  * left column is trimmed, and the phone keeps its exact text.
  */
 internal fun splitContactRow(line: String): Pair<String, String> {
-    val phoneAt = line.indexOf("No HP Toko:")
+    val phoneAt = line.indexOf("WA:")
     return if (phoneAt < 0) {
         line.trim() to ""
     } else {

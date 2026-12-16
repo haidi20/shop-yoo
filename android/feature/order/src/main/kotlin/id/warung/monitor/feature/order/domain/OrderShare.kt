@@ -52,7 +52,7 @@ fun buildOrderText(
     // and the product list.
     val tiktokRow = "TikTok: ${store.tiktokHandle}"
         .takeIf { store.showTiktok && store.tiktokHandle.isNotEmpty() }
-    val phoneRow = "No HP Toko: ${store.phone.trim()}"
+    val phoneRow = "WA: ${store.phone.trim()}"
         .takeIf { store.showPhone && store.phone.isNotBlank() }
     when {
         tiktokRow != null && phoneRow != null ->

@@ -81,7 +81,7 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 
 ```
 *CEMILIN PEMPEK SAMARINDA*
-TikTok: @cemilinpempek  No HP Toko: 0812...
+TikTok: @cemilinpempek  WA: 0812...
 ===============================
 Nama         : <nama pelanggan>
 No. HP       : <nomor yang diketik kasir, apa adanya>

@@ -328,7 +328,7 @@ fun StoreSettingsScreen(
             // customer actually receives.
             val tiktokRow = "TikTok: ${settings.tiktokHandle}"
                 .takeIf { settings.showTiktok && settings.tiktok.isNotBlank() }
-            val phoneRow = "No HP Toko: ${settings.phone.trim()}"
+            val phoneRow = "WA: ${settings.phone.trim()}"
                 .takeIf { settings.showPhone && settings.phone.isNotBlank() }
             if (tiktokRow != null || phoneRow != null) {
                 Row(
