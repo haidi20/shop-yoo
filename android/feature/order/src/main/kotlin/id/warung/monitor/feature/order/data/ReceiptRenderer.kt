@@ -49,13 +49,19 @@ class ReceiptRenderer(private val context: Context) {
         state: CreateOrderUiState,
         store: StoreSettings = StoreSettings(),
     ): Bitmap {
+        // Every length in this function is a layout pixel; drawing happens at
+        // RECEIPT_SCALE times that. WhatsApp stretches a small image to the
+        // chat width, so a 320 px receipt was upscaled ~3x and the glyphs
+        // looked broken. A larger PNG keeps the same proportions and is
+        // downscaled instead.
+        val scale = RECEIPT_SCALE
         // Thin side margin: the receipt is shared as a photo, so a wide
         // white band around the text only made the content look smaller.
-        val padding = 20f
+        val padding = 20f * scale
         // 20 px spacing for the 13 px monospace text: still airy enough to
         // read a wrapped product name as separate lines, without the gaps of
         // the old 25/38 pairing.
-        val lineHeight = 20f
+        val lineHeight = 20f * scale
         // buildOrderText ends every line with a newline, so lines() adds one
         // empty line at the end; keeping it would draw a blank line and grow
         // the image by a full lineHeight for nothing.
@@ -67,7 +73,7 @@ class ReceiptRenderer(private val context: Context) {
             // The receipt is shared as a photo that WhatsApp scales to the
             // chat width, so the body matches the store contact row (13 px):
             // anything larger looked oversized next to it in WhatsApp.
-            textSize = 13f
+            textSize = RECEIPT_TEXT_SIZE * scale
             typeface = Typeface.MONOSPACE
         }
         // The separator lines define the receipt column, and text never
@@ -84,7 +90,7 @@ class ReceiptRenderer(private val context: Context) {
             paint.textSize = saved
             result
         }
-        val wall = receiptWall(lines, MAX_RECEIPT_WIDTH - padding * 2, measure)
+        val wall = receiptWall(lines, MAX_RECEIPT_WIDTH * scale - padding * 2, measure)
         // The store contact row is drawn at the smaller size, so it is never
         // wrapped: splitting it would put TikTok and the store phone on
         // separate lines.
@@ -107,17 +113,24 @@ class ReceiptRenderer(private val context: Context) {
             if (isStoreContact(line)) {
                 // The row is cut to the wall when drawn, so it can never
                 // widen the page past the separator column.
-                measureAt(line, STORE_CONTACT_TEXT_SIZE).coerceAtMost(wall)
+                measureAt(line, STORE_CONTACT_TEXT_SIZE * scale).coerceAtMost(wall)
             } else {
                 measure(line)
             }
         } ?: 0f
-        val width = (contentWidth + padding * 2).toInt().coerceAtLeast(MIN_RECEIPT_WIDTH)
+        // No minimum width: forcing the page wider than the content put the
+        // extra pixels entirely on the right, so the receipt looked off-center
+        // once the font shrank below the old minimum.
+        val width = (contentWidth + padding * 2).toInt().coerceAtLeast(1)
         // The logo sits above the title, centered and capped so a square or
         // wide image never pushes the receipt text off the page.
         val logo = if (store.showsLogoOnReceipt) LogoImage.decode(store.logo) else null
         val logoRatio = logo?.let { image ->
-            minOf((width - padding * 2) / image.width, MAX_LOGO_HEIGHT / image.height, 1f)
+            minOf(
+                (width - padding * 2) / image.width,
+                MAX_LOGO_HEIGHT * scale / image.height,
+                1f,
+            )
         }
         val logoWidth = logo?.let { (it.width * (logoRatio ?: 1f)).toInt() } ?: 0
         val logoHeight = logo?.let { (it.height * (logoRatio ?: 1f)).toInt() } ?: 0
@@ -126,20 +139,20 @@ class ReceiptRenderer(private val context: Context) {
         // descent of the last line and the bottom padding. A fixed reserve
         // would leave a white band under short receipts.
         val metrics = paint.fontMetrics
-        val logoBlock = if (logo != null) logoHeight + LOGO_GAP else 0f
+        val logoBlock = if (logo != null) logoHeight + LOGO_GAP * scale else 0f
         val height = receiptHeight(
             lineCount = wrapped.size,
             logoBlock = logoBlock,
             ascent = metrics.ascent,
             descent = metrics.descent,
             lineHeight = lineHeight,
-            topPadding = TOP_PADDING,
-            bottomPadding = BOTTOM_PADDING,
+            topPadding = TOP_PADDING * scale,
+            bottomPadding = BOTTOM_PADDING * scale,
         )
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.parseColor("#F8F8F6"))
-        var y = TOP_PADDING
+        var y = TOP_PADDING * scale
         if (logo != null && logoRatio != null) {
             val left = ((width - logoWidth) / 2f)
             canvas.drawBitmap(
@@ -159,7 +172,8 @@ class ReceiptRenderer(private val context: Context) {
             // The store contact line is an annotation: smaller than the
             // customer info and the product list. TikTok stays on the left
             // and the store phone follows it on the same row.
-            paint.textSize = if (contactLine) STORE_CONTACT_TEXT_SIZE else RECEIPT_TEXT_SIZE
+            paint.textSize =
+                if (contactLine) STORE_CONTACT_TEXT_SIZE * scale else RECEIPT_TEXT_SIZE * scale
             if (contactLine) {
                 // Hard wall for the contact row: even when the TikTok handle
                 // alone is wider than the separator column (an extreme case),
@@ -171,7 +185,8 @@ class ReceiptRenderer(private val context: Context) {
                 // The phone is right-aligned on the wall, so it always sits
                 // on the right side of the receipt; the gap is the minimum
                 // space kept between it and TikTok.
-                val gap = if (leftRaw.isEmpty() || phone.isEmpty()) 0f else CONTACT_COLUMN_GAP
+                val gap =
+                    if (leftRaw.isEmpty() || phone.isEmpty()) 0f else CONTACT_COLUMN_GAP * scale
                 // The row shrinks a step before any text is cut, so a long
                 // TikTok handle still appears in full.
                 paint.textSize = contactTextSize(
@@ -180,8 +195,8 @@ class ReceiptRenderer(private val context: Context) {
                     wall = wall,
                     gap = gap,
                     measure = measure,
-                    base = STORE_CONTACT_TEXT_SIZE,
-                    min = MIN_STORE_CONTACT_TEXT_SIZE,
+                    base = STORE_CONTACT_TEXT_SIZE * scale,
+                    min = MIN_STORE_CONTACT_TEXT_SIZE * scale,
                 )
                 val (left, right) =
                     storeContactColumns(leftRaw, phone, wall, gap, measure)
@@ -213,11 +228,16 @@ class ReceiptRenderer(private val context: Context) {
     }
 
     private companion object {
+        /**
+         * Pixel scale of the whole receipt. The layout is written in one
+         * unit and multiplied by this when drawn, so the shared PNG has
+         * enough pixels for a phone chat width instead of being upscaled
+         * (and blurred) by WhatsApp.
+         */
+        const val RECEIPT_SCALE = 4f
+
         /** Widest the receipt may get; long lines wrap before this. */
         const val MAX_RECEIPT_WIDTH = 720
-
-        /** Narrowest page, so a nearly empty receipt still looks like one. */
-        const val MIN_RECEIPT_WIDTH = 320
 
         /** Body size of the receipt text, in bitmap pixels. */
         const val RECEIPT_TEXT_SIZE = 13f

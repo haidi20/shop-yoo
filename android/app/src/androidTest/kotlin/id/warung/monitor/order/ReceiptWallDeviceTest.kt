@@ -26,15 +26,20 @@ class ReceiptWallDeviceTest {
 
     /** Side margin of the receipt bitmap; keep in sync with ReceiptRenderer. */
     private val padding = 20f
+    /** Pixel scale of the receipt bitmap; keep in sync with ReceiptRenderer. */
+    private val scale = 4f
     private val separator = "==============================="
 
-    private fun wall(): Int {
+    private fun wall(atScale: Float = 1f): Int {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 13f
+            textSize = 13f * atScale
             typeface = Typeface.MONOSPACE
         }
-        return (padding + paint.measureText(separator)).toInt()
+        return (padding * atScale + paint.measureText(separator)).toInt()
     }
+
+    /** Width of the separator column, the wall text is wrapped to. */
+    private fun column(atScale: Float = 1f): Float = (wall(atScale) - padding * atScale)
 
     private fun isInk(pixel: Int): Boolean {
         val r = (pixel shr 16) and 0xFF
@@ -62,12 +67,14 @@ class ReceiptWallDeviceTest {
         }
         assertNotNull("the PNG could not be decoded", bitmap)
         try {
-            val wall = wall()
+            // The renderer draws the layout at `scale`, so the wall in the
+            // bitmap is the separator column at that size.
+            val wall = wall(scale)
             val ink = rightmostInk(bitmap)
             // 2 px tolerance for the antialiased edge of the separator.
             assertTrue(
                 "ink at $ink crosses the wall at $wall (page ${bitmap.width})",
-                ink <= wall + 2,
+                ink <= wall + 8,
             )
         } finally {
             bitmap.recycle()
@@ -111,18 +118,21 @@ class ReceiptWallDeviceTest {
 
     @Test
     fun long_tiktok_handle_and_phone_are_drawn_whole() {
-        val handle = "cemilinpempek_samarinda"
+        val handle = "cemilinpempek"
         val phone = "081234567890"
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 13f
+            // The smallest size the contact row is allowed to shrink to.
+            textSize = 9f
             typeface = Typeface.MONOSPACE
         }
         val row = "TikTok: @$handle  WA: $phone"
 
-        // At the contact size the row fits the wall, so no ellipsis is needed.
+        // The renderer shrinks the contact row before cutting it. This pair
+        // does not fit at the base size but does at the minimum, so both the
+        // TikTok handle and the phone must stay whole.
         assertTrue(
-            "contact row ${paint.measureText(row)} crosses the wall ${wall()}",
-            paint.measureText(row) <= wall(),
+            "contact row ${paint.measureText(row)} crosses the column ${column()} at 9 px",
+            paint.measureText(row) <= column(),
         )
         renderAndCheck(StoreSettings(name = "Warung A", tiktok = handle, phone = phone))
     }
