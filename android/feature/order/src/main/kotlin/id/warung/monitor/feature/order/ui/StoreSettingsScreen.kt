@@ -108,7 +108,9 @@ fun StoreSettingsScreen(
             .background(colors.background)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
-            .padding(horizontal = 16.dp)
+            // The round `+` of the bottom bar sticks up over the content, so
+            // the last row (delete) must be scrollable clear of it.
+            .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
             .testTag("store-settings-screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -312,11 +314,6 @@ fun StoreSettingsScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = "Pratinjau judul struk",
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-            )
             Text(
                 text = settings.receiptTitle,
                 color = colors.textPrimary,

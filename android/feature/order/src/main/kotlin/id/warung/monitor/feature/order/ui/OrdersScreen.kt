@@ -1093,7 +1093,7 @@ private fun AddItemsSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = "Buat item kustom", color = colors.textPrimary, fontSize = 16.sp)
+            Text(text = "Buat item sendiri", color = colors.textPrimary, fontSize = 16.sp)
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
@@ -1255,7 +1255,7 @@ private fun CreateCustomItemSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Buat item kustom",
+            text = "Buat item sendiri",
             color = colors.textPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
