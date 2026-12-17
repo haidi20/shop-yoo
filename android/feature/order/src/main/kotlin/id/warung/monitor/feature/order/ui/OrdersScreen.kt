@@ -662,11 +662,17 @@ private fun ItemsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = "Subtotal", color = colors.textSecondary, fontSize = 15.sp)
                     Text(
-                        text = formatIdr(state.itemsSubtotal),
+                        text = "Subtotal",
                         color = colors.textSecondary,
                         fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = formatIdr(state.itemsSubtotal),
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
                 if (state.discountValue > 0L) {

@@ -70,11 +70,13 @@ class OrderStateTest {
         // placeholder title.
         assertTrue(buildOrderText(state).startsWith("=================="))
         assertTrue(text.contains("Pempek bulat"))
-        // The price is right-aligned on the qty line, not appended after it.
-        val qtyLine = text.lines().single { it.startsWith("Qty 2") }
+        // The amount is right-aligned on the qty line, without `Rp`.
+        val qtyLine = text.lines().single { it.startsWith("2x") }
         assertEquals(31, qtyLine.length)
-        assertTrue(qtyLine.endsWith("Rp 160.000"))
+        assertTrue(qtyLine.endsWith("160.000"))
+        assertFalse(qtyLine.contains("Rp"))
         assertTrue(text.contains("Pembayaran  : QRIS"))
+        assertTrue(text.contains("Subtotal    : Rp 160.000"))
         assertTrue(text.contains("Ongkir      : Rp 10.000"))
         assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
@@ -82,9 +84,31 @@ class OrderStateTest {
     }
 
     @Test
-    fun qty_and_price_stay_separated_when_the_line_is_too_long() {
-        val line = alignedReceiptLine("Qty 123456", "Rp 1.234.567.890.123")
-        assertEquals("Qty 123456 Rp 1.234.567.890.123", line)
+    fun subtotal_sits_above_ongkir_and_uses_the_items_total() {
+        val state = CreateOrderUiState(
+            selectedItems = listOf(OrderItem(bulat, 2)),
+            shippingIdr = "10000",
+        )
+        val lines = buildOrderText(state).lines()
+        val subtotalAt = lines.indexOfFirst { it.startsWith("Subtotal") }
+        val ongkirAt = lines.indexOfFirst { it.startsWith("Ongkir") }
+
+        assertTrue(subtotalAt >= 0)
+        assertEquals(subtotalAt + 1, ongkirAt)
+        assertEquals("Subtotal    : Rp 160.000", lines[subtotalAt])
+    }
+
+    @Test
+    fun qty_and_amount_stay_separated_when_the_line_is_too_long() {
+        val right = "1.234.567.890.123"
+        // Exactly fills the 31-character column, so the gap is 0 and the
+        // documented fallback is a single space.
+        val left = "123456x" + " ".repeat(31 - 7 - right.length)
+
+        val line = alignedReceiptLine(left, right)
+
+        assertEquals(32, line.length)
+        assertEquals("$left $right", line)
     }
 
     @Test
@@ -124,11 +148,17 @@ class OrderStateTest {
     fun a_very_long_price_is_still_right_aligned_when_room_exists() {
         val right = "Rp 9.999.999.999"
 
-        val line = alignedReceiptLine("Qty 9", right)
+        val line = alignedReceiptLine("9x", right)
 
         assertEquals(31, line.length)
-        assertTrue(line.startsWith("Qty 9"))
+        assertTrue(line.startsWith("9x"))
         assertTrue(line.endsWith(right))
+    }
+
+    @Test
+    fun amount_format_has_thousands_separators_without_the_currency() {
+        assertEquals("160.000", formatAmount(160_000L))
+        assertEquals("0", formatAmount(0L))
     }
 
     @Test

@@ -10,6 +10,9 @@ fun formatNumberOnly(amount: Long): String =
 /** Formats an amount as `Rp 12.000`. */
 fun formatIdr(amount: Long): String = "Rp ${formatNumberOnly(amount)}"
 
+/** Formats an amount as `12.000`, without the `Rp` currency prefix. */
+fun formatAmount(amount: Long): String = formatNumberOnly(amount)
+
 /** Width of the receipt separators; qty and price lines align to it too. */
 private const val RECEIPT_WIDTH = 31
 
@@ -38,9 +41,9 @@ internal fun alignedReceiptLine(left: String, right: String): String {
  * Receipt text shared with the customer.
  *
  * Layout follows the last Gemini revision: only name, phone, order date,
- * payment, products, shipping, discount, total and the thank-you line. Qty is
- * on its own line under the product without parentheses, with the price
- * right-aligned on the same line.
+ * payment, products, subtotal, shipping, discount, total and the thank-you
+ * line. The qty line under a product reads `2x 160.000`: qty first, then the
+ * line total without `Rp`, right-aligned on the receipt column.
  */
 fun buildOrderText(
     state: CreateOrderUiState,
@@ -75,19 +78,20 @@ fun buildOrderText(
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
         val desc = state.customChargeDesc.ifBlank { "Pesanan Custom" }
         appendLine(desc)
-        appendLine(alignedReceiptLine("Qty 1", formatIdr(state.activeSubtotal)))
+        appendLine(alignedReceiptLine("1x", formatAmount(state.activeSubtotal)))
     } else {
         state.selectedItems.forEach { item ->
             appendLine(item.product.name)
             appendLine(
                 alignedReceiptLine(
-                    "Qty ${item.qty}",
-                    formatIdr(item.product.price * item.qty),
+                    "${item.qty}x",
+                    formatAmount(item.product.price * item.qty),
                 ),
             )
         }
     }
     appendLine("-------------------------------")
+    appendLine(receiptField("Subtotal", formatIdr(state.activeSubtotal)))
     if (state.shippingValue > 0L) {
         appendLine(receiptField("Ongkir", formatIdr(state.shippingValue)))
     }

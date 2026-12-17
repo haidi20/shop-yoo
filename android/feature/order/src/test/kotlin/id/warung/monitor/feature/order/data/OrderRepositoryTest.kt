@@ -171,9 +171,10 @@ class OrderRepositoryTest {
         assertTrue(dateLine.endsWith(": $dateOnly"))
         assertFalse(text.contains(": ${store.timeZone.format(1_000L)}"))
         assertTrue(text.contains("Pempek bulat"))
-        val qtyLine = text.lines().single { it.startsWith("Qty 2") }
+        val qtyLine = text.lines().single { it.startsWith("2x") }
         assertEquals(31, qtyLine.length)
-        assertTrue(qtyLine.endsWith("Rp 160.000"))
+        assertTrue(qtyLine.endsWith("160.000"))
+        assertTrue(text.contains("Subtotal    : Rp 160.000"))
         assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
     }

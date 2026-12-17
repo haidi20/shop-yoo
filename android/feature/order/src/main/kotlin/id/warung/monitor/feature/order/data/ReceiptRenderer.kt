@@ -293,10 +293,10 @@ internal fun receiptHeight(
 /**
  * Splits [line] into lines that fit [maxWidth] pixels at word boundaries.
  *
- * A qty line (`Qty 2 ... Rp 160.000`) is split at the last space before the
- * price so the amount stays whole on the right; any other line wraps word by
- * word, and a single word wider than the page is cut as a last resort.
- * Continuation lines of a product name get [WRAP_INDENT].
+ * A qty line (`2x ... 160.000`) is split before the amount so it stays whole
+ * on the right; any other line wraps word by word, and a single word wider
+ * than the page is cut as a last resort. Continuation lines of a product
+ * name get [WRAP_INDENT].
  */
 internal fun wrapLine(
     line: String,
@@ -308,9 +308,9 @@ internal fun wrapLine(
     // No room for even one character: return the line instead of looping
     // forever, since every cut would be forced to length 1.
     if (maxWidth <= 0f) return listOf(line)
-    // A qty line is split before the amount so "Rp 160.000" moves as a whole
+    // A qty line is split before the amount so "160.000" moves as a whole
     // to the next line instead of being cut mid-number.
-    val qtySplit = if (line.startsWith("Qty ")) line.indexOf(" Rp ") + 1 else -1
+    val qtySplit = if (QTY_LINE.containsMatchIn(line)) line.indexOfLast { it == ' ' } + 1 else -1
     if (qtySplit > 0 && measure(line.take(qtySplit).trimEnd()) <= maxWidth) {
         return listOf(line.take(qtySplit).trimEnd(), line.substring(qtySplit))
     }
@@ -335,6 +335,9 @@ internal fun wrapLine(
     out += rest
     return out
 }
+
+/** `2x` at the start of a qty line; the amount follows after the padding. */
+private val QTY_LINE = Regex("^\\d+x\\b")
 
 /** Length of the longest prefix of [text] that fits [maxWidth]. */
 private fun longestPrefixThatFits(
