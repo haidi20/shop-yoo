@@ -159,10 +159,13 @@ object DeviceAssessment {
                 summary = "Tidak dijalankan karena perangkat tidak memenuhi syarat dasar",
                 technical = technical,
             )
+            // The order/receipt app does not ship the Rust engine, so a
+            // native library that cannot load is a missing optional feature,
+            // not a reason to block the whole app.
             !capability.nativeLibraryLoadable -> row(
                 id = DeviceCheckId.Engine,
-                status = CheckStatus.Unsupported,
-                summary = errorMessage(DeviceErrorCode.LIBRARY_LOAD),
+                status = CheckStatus.Skipped,
+                summary = "Mesin kamera tidak dipakai di aplikasi ini; fitur order tetap berjalan",
                 technical = technical,
                 code = DeviceErrorCode.LIBRARY_LOAD,
             )

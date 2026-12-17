@@ -131,15 +131,17 @@ class DeviceAssessmentTest {
     }
 
     @Test
-    fun native_load_failure_is_unsupported_with_stable_code() {
+    fun native_load_failure_is_skipped_and_never_blocks_the_order_app() {
         val report = DeviceAssessment.assess(
             capability(nativeLoadable = false),
             WarmUpResult.Skipped,
         )
 
-        assertEquals(DeviceProfile.Blocked, report.profile)
-        assertEquals(DeviceErrorCode.LIBRARY_LOAD, report.blockedCode)
-        assertEquals(CheckStatus.Unsupported, row(report, DeviceCheckId.Engine).status)
+        // The app ships no Rust engine: a missing library only disables the
+        // camera feature, so the device must stay usable for orders.
+        assertFalse(report.isBlocked)
+        assertEquals(DeviceErrorCode.LIBRARY_LOAD, row(report, DeviceCheckId.Engine).errorCode)
+        assertEquals(CheckStatus.Skipped, row(report, DeviceCheckId.Engine).status)
     }
 
     @Test

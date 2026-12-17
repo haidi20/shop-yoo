@@ -33,11 +33,11 @@ android {
         // Nothing has been uploaded to Play Store yet. The test device
         // already holds versionCode 3, and Android refuses to install a lower
         // one, so every sideload or upload must keep increasing it.
-        versionCode = 14
+        versionCode = 15
         // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.
-        versionName = "0.2.9"
+        versionName = "0.2.10"
         // The on-device benchmark is an instrumented test, so it needs a runner.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -99,6 +99,10 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // The order/receipt MVP does not use the Rust engine, so the Rust
+        // cdylib staged in jniLibs is left out of the APK. The Kotlin code
+        // degrades to `null` engine when the library is absent.
+        jniLibs.excludes += "**/libcore_ffi.so"
     }
 
     // Release signing: the real key lives in CI (docs/release.md). Locally the
@@ -184,11 +188,14 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.androidx.datastore.preferences)
+    // Media3 is still compiled in by the unused CCTV preview screen, so it
+    // stays until that code is deleted. JNA is the runtime of the generated
+    // UniFFI bindings, which still compile even though the Rust library is
+    // not shipped. ONNX Runtime only serves the CCTV engine and is left out.
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.rtsp)
     implementation(libs.androidx.media3.ui)
     implementation(libs.jna) { artifact { type = "aar" } }
-    implementation(libs.onnxruntime.android)
     ksp(libs.hilt.compiler)
 
     testImplementation(libs.junit)

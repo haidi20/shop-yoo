@@ -78,13 +78,6 @@
             android:name=".service.StopMonitoringReceiver"
             android:exported="false" />
 
-        <!-- onnxruntime-android 1.32.0 ships a telemetry ContentProvider that
-             initialises an HTTP client. This app is offline-first, so the
-             provider is dropped at manifest merge. -->
-        <provider
-            android:name="ai.onnxruntime.TelemetryInitializer"
-            tools:node="remove" />
-
         <!-- Shares the rendered receipt PNG from cache/invoices with WhatsApp. -->
         <provider
             android:name="androidx.core.content.FileProvider"
