@@ -170,8 +170,8 @@ class OrderRepositoryTest {
         val dateLine = text.lines().single { it.startsWith("Tgl Pesanan") }
         assertTrue(dateLine.endsWith(": $zonedDate"))
         assertTrue(text.contains("Pempek bulat"))
-        val qtyLine = text.lines().single { it.startsWith("2x") }
-        assertTrue(qtyLine.startsWith("2x 80.000"))
+        val qtyLine = text.lines().single { it.trimStart().startsWith("2x") }
+        assertTrue(qtyLine.startsWith("  2x 80.000"))
         assertTrue(qtyLine.endsWith("160.000"))
         assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))

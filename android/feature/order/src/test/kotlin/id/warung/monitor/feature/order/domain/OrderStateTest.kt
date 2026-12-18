@@ -81,8 +81,8 @@ class OrderStateTest {
         assertTrue(text.contains("Pempek bulat"))
         // The unit price follows the qty and the item total sits at the right
         // edge, both without `Rp`.
-        val qtyLine = text.lines().single { it.startsWith("2x") }
-        assertTrue(qtyLine.startsWith("2x 80.000 "))
+        val qtyLine = text.lines().single { it.trimStart().startsWith("2x") }
+        assertTrue(qtyLine.startsWith("  2x 80.000 "))
         assertTrue(qtyLine.endsWith("160.000"))
         assertEquals(31, qtyLine.length)
         assertTrue(text.contains("Pembayaran  : QRIS"))
@@ -113,10 +113,12 @@ class OrderStateTest {
     @Test
     fun item_line_shows_the_unit_price_next_to_the_qty_and_the_total_on_the_right() {
         val line = itemReceiptLine(qty = 2, unitPrice = 30_000L, total = 60_000L)
-        val left = "2x 30.000"
+        val left = "  2x 30.000"
         val right = "60.000"
 
         assertEquals(31, line.length)
+        // The qty is indented so it does not line up with the product name.
+        assertTrue(line.startsWith("  "))
         assertTrue(line.startsWith("$left "))
         assertTrue(line.endsWith(right))
         // The gap between the two amounts is only spaces.

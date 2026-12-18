@@ -121,10 +121,10 @@ Aturan dari revisi terakhir:
 - Semua `:` sejajar (kolom ke-12 dari label): satu kolom untuk `Nama`,
   `No. HP`, `Tgl Pesanan`, `Pembayaran`, dan kolom yang sama untuk `Ongkir`,
   `Diskon`, `Pajak`, `Total Harga`.
-- Baris di bawah nama produk berisi `<n>x` (mis. `2x`) diikuti **harga
-  satuan** tanpa awalan `Rp` di kiri, lalu **total item** (`harga * n`) rata
-  kanan pada kolom separator: `2x 80.000              160.000`. Tidak ada
-  kata `Qty`.
+- Baris di bawah nama produk menjorok dua spasi, lalu `<n>x` (mis. `2x`)
+  diikuti **harga satuan** tanpa awalan `Rp`, dan **total item**
+  (`harga * n`) rata kanan pada kolom separator:
+  `  2x 80.000              160.000`. Tidak ada kata `Qty`.
 - `Subtotal` dicetak sebagai baris pertama blok total (di atas `Ongkir`,
   `Diskon`, `Pajak`) dan memakai `activeSubtotal`, yaitu total item atau
   nominal saat mode tagih tanpa katalog. Baris ini hanya dicetak bila ada
@@ -595,8 +595,10 @@ Belum dijalankan di perangkat (tidak ada perangkat ADB).
   rata kanan tanpa `Rp`, misalnya `2x 30.000              60.000`. Harga
   satuan yang berdampingan dengan qty mencocokkan harga katalog, sedangkan
   total rata kanan mengembalikan posisi awal yang sejajar dengan kolom
-  nominal. Bila baris tidak muat, pembungkus PNG memindahkan bagian kanan
-  utuh ke baris berikutnya.
+  nominal. Baris qty menjorok dua spasi dari nama produk supaya tidak
+  sejajar dan nama produk tetap terbaca sebagai judul item. Bila baris
+  tidak muat, pembungkus PNG memindahkan bagian kanan utuh ke baris
+  berikutnya.
 - Struk mencetak `Subtotal` di atas `Ongkir`, `Diskon`, dan `Pajak` hanya bila
   ada lebih dari satu item atau saat mode tagih tanpa katalog; nilainya
   `activeSubtotal`. Untuk satu item nominalnya sudah ada di baris qty.

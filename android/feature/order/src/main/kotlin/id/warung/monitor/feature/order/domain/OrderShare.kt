@@ -16,6 +16,9 @@ fun formatAmount(amount: Long): String = formatNumberOnly(amount)
 /** Width of the receipt separators; qty and price lines align to it too. */
 private const val RECEIPT_WIDTH = 31
 
+/** Indent of the qty line under a product name, so it reads as its detail. */
+private const val ITEM_INDENT = "  "
+
 /**
  * Column where every `:` starts, so the labels line up both in the customer
  * block (`Nama`, `No. HP`, `Tgl Pesanan`, `Pembayaran`) and in the totals
@@ -38,15 +41,19 @@ internal fun alignedReceiptLine(left: String, right: String): String {
 }
 
 /**
- * Item line: `2x 80.000` on the left and the item total `160.000` at the
- * right edge.
+ * Item line: `  2x 80.000` indented under the product name and the item
+ * total `160.000` at the right edge.
  *
  * The number after `x` is the unit price, matching what the cashier sees in
  * the catalog; the right-aligned amount is `unit price * qty`, so the line
- * can be checked against the product price at a glance.
+ * can be checked against the product price at a glance. The indent keeps the
+ * qty from lining up with the product name, so the name stays the heading.
  */
 internal fun itemReceiptLine(qty: Int, unitPrice: Long, total: Long): String =
-    alignedReceiptLine("${qty}x ${formatAmount(unitPrice)}", formatAmount(total))
+    alignedReceiptLine(
+        left = ITEM_INDENT + "${qty}x ${formatAmount(unitPrice)}",
+        right = formatAmount(total),
+    )
 
 /**
  * Receipt text shared with the customer.
