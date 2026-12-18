@@ -38,22 +38,23 @@ internal fun alignedReceiptLine(left: String, right: String): String {
 }
 
 /**
- * Item line: `2x 160.000`.
+ * Item line: `2x 80.000` on the left and the item total `160.000` at the
+ * right edge.
  *
- * The qty and the amount stay next to each other instead of being pushed to
- * opposite edges. Under a product name the line already belongs to that
- * product, so the long gap only made the amount look detached from the qty.
+ * The number after `x` is the unit price, matching what the cashier sees in
+ * the catalog; the right-aligned amount is `unit price * qty`, so the line
+ * can be checked against the product price at a glance.
  */
-internal fun itemReceiptLine(qty: Int, amount: Long): String =
-    "${qty}x ${formatAmount(amount)}"
+internal fun itemReceiptLine(qty: Int, unitPrice: Long, total: Long): String =
+    alignedReceiptLine("${qty}x ${formatAmount(unitPrice)}", formatAmount(total))
 
 /**
  * Receipt text shared with the customer.
  *
  * Layout follows the last Gemini revision: only name, phone, order date,
  * payment, products, subtotal, shipping, discount, total and the thank-you
- * line. The qty line under a product reads `2x 160.000`: qty first, then the
- * line total without `Rp`, side by side.
+ * line. The qty line under a product reads `2x 80.000` with `160.000` at the
+ * right edge: unit price next to the qty, item total on the right, no `Rp`.
  */
 fun buildOrderText(
     state: CreateOrderUiState,
@@ -88,11 +89,17 @@ fun buildOrderText(
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
         val desc = state.customChargeDesc.ifBlank { "Pesanan Custom" }
         appendLine(desc)
-        appendLine(itemReceiptLine(1, state.activeSubtotal))
+        appendLine(itemReceiptLine(1, state.activeSubtotal, state.activeSubtotal))
     } else {
         state.selectedItems.forEach { item ->
             appendLine(item.product.name)
-            appendLine(itemReceiptLine(item.qty, item.product.price * item.qty))
+            appendLine(
+                itemReceiptLine(
+                    qty = item.qty,
+                    unitPrice = item.product.price,
+                    total = item.product.price * item.qty,
+                ),
+            )
         }
     }
     appendLine("-------------------------------")

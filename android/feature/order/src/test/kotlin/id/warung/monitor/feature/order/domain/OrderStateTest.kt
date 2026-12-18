@@ -79,9 +79,12 @@ class OrderStateTest {
         // placeholder title.
         assertTrue(buildOrderText(state).startsWith("=================="))
         assertTrue(text.contains("Pempek bulat"))
-        // The qty and the item amount stay side by side, without `Rp`.
+        // The unit price follows the qty and the item total sits at the right
+        // edge, both without `Rp`.
         val qtyLine = text.lines().single { it.startsWith("2x") }
-        assertEquals("2x 160.000", qtyLine)
+        assertTrue(qtyLine.startsWith("2x 80.000 "))
+        assertTrue(qtyLine.endsWith("160.000"))
+        assertEquals(31, qtyLine.length)
         assertTrue(text.contains("Pembayaran  : QRIS"))
         // One item already shows its amount on the qty line, so Subtotal is
         // not repeated.
@@ -105,6 +108,19 @@ class OrderStateTest {
         assertTrue(subtotalAt >= 0)
         assertEquals(subtotalAt + 1, ongkirAt)
         assertEquals("Subtotal    : Rp 210.000", lines[subtotalAt])
+    }
+
+    @Test
+    fun item_line_shows_the_unit_price_next_to_the_qty_and_the_total_on_the_right() {
+        val line = itemReceiptLine(qty = 2, unitPrice = 30_000L, total = 60_000L)
+        val left = "2x 30.000"
+        val right = "60.000"
+
+        assertEquals(31, line.length)
+        assertTrue(line.startsWith("$left "))
+        assertTrue(line.endsWith(right))
+        // The gap between the two amounts is only spaces.
+        assertTrue(line.removePrefix(left).removeSuffix(right).all { it == ' ' })
     }
 
     @Test

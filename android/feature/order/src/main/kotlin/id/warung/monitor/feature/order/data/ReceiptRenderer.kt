@@ -317,10 +317,10 @@ internal fun receiptHeight(
 /**
  * Splits [line] into lines that fit [maxWidth] pixels at word boundaries.
  *
- * A qty line (`2x 160.000`) is split after the qty so the amount stays whole
- * on the next line; any other line wraps word by word, and a single word
- * wider than the page is cut as a last resort. Continuation lines of a
- * product name get [WRAP_INDENT].
+ * A qty line (`2x 30.000          60.000`) is split after the qty so the
+ * amounts stay whole on the next line when the rest still fits; any other
+ * line wraps word by word, and a single word wider than the page is cut as a
+ * last resort. Continuation lines of a product name get [WRAP_INDENT].
  */
 internal fun wrapLine(
     line: String,
@@ -333,9 +333,13 @@ internal fun wrapLine(
     // forever, since every cut would be forced to length 1.
     if (maxWidth <= 0f) return listOf(line)
     // A qty line is split after the qty so "160.000" moves as a whole to the
-    // next line instead of being cut mid-number.
+    // next line instead of being cut mid-number. When the rest does not fit
+    // either, the generic word wrap below keeps the unit price with the qty.
     val qtySplit = if (QTY_LINE.containsMatchIn(line)) line.indexOf(' ') + 1 else -1
-    if (qtySplit > 0 && measure(line.take(qtySplit).trimEnd()) <= maxWidth) {
+    if (qtySplit > 0 &&
+        measure(line.take(qtySplit).trimEnd()) <= maxWidth &&
+        measure(line.substring(qtySplit)) <= maxWidth
+    ) {
         return listOf(line.take(qtySplit).trimEnd(), line.substring(qtySplit))
     }
     val indent = WRAP_INDENT
@@ -360,12 +364,12 @@ internal fun wrapLine(
     return out
 }
 
-/** `2x` at the start of a qty line; the amount follows after one space. */
+/** `2x` at the start of a qty line; the unit price follows after one space. */
 private val QTY_LINE = Regex("^\\d+x\\b")
 
 /**
  * True when [lines] at [index] is an item heading: the next line is the qty
- * line of that item (`2x 160.000`). The receipt prints the product name
+ * line of that item (`2x 30.000`). The receipt prints the product name
  * directly above its qty line.
  */
 internal fun isItemHeading(lines: List<String>, index: Int): Boolean =
