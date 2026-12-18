@@ -94,8 +94,12 @@ class ReceiptRenderer(private val context: Context) {
         // The store contact row is drawn at the smaller size, so it is never
         // wrapped: splitting it would put TikTok and the store phone on
         // separate lines.
-        val wrapped = lines.flatMap { line ->
-            if (isStoreContact(line)) listOf(line) else wrapLine(line, wall, measure)
+        // A product name is the line right above its qty line, so it is
+        // drawn bold; the flag rides along when the name wraps.
+        val wrapped = lines.flatMapIndexed { index, line ->
+            val isHeading = isItemHeading(lines, index)
+            val pieces = if (isStoreContact(line)) listOf(line) else wrapLine(line, wall, measure)
+            pieces.map { piece -> piece to isHeading }
         }
         // The store name is the first line and may wrap; every piece of it is
         // centered over the receipt column.
@@ -109,7 +113,7 @@ class ReceiptRenderer(private val context: Context) {
         // The image is exactly the content plus equal padding on both sides,
         // so the receipt is symmetric instead of left-aligned in a fixed
         // 720 px page with a wide empty band on the right.
-        val contentWidth = wrapped.maxOfOrNull { line ->
+        val contentWidth = wrapped.maxOfOrNull { (line, _) ->
             if (isStoreContact(line)) {
                 // The row is cut to the wall when drawn, so it can never
                 // widen the page past the separator column.
@@ -165,10 +169,10 @@ class ReceiptRenderer(private val context: Context) {
             logo.recycle()
         }
         var baseline = y - metrics.ascent
-        wrapped.forEachIndexed { index, line ->
+        wrapped.forEachIndexed { index, (line, isHeading) ->
             val isTitle = index < titleLineCount
             val contactLine = isStoreContact(line)
-            paint.isFakeBoldText = isTitle || line.startsWith("Total Harga")
+            paint.isFakeBoldText = isTitle || isHeading || line.startsWith("Total Harga")
             // The store contact line is an annotation: smaller than the
             // customer info and the product list. TikTok stays on the left
             // and the store phone follows it on the same row.
@@ -358,6 +362,14 @@ internal fun wrapLine(
 
 /** `2x` at the start of a qty line; the amount follows after one space. */
 private val QTY_LINE = Regex("^\\d+x\\b")
+
+/**
+ * True when [lines] at [index] is an item heading: the next line is the qty
+ * line of that item (`2x 160.000`). The receipt prints the product name
+ * directly above its qty line.
+ */
+internal fun isItemHeading(lines: List<String>, index: Int): Boolean =
+    index + 1 < lines.size && QTY_LINE.containsMatchIn(lines[index + 1])
 
 /** Length of the longest prefix of [text] that fits [maxWidth]. */
 private fun longestPrefixThatFits(

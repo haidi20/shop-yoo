@@ -608,4 +608,29 @@ class ReceiptWrapTest {
     fun an_empty_line_stays_one_empty_line() {
         assertEquals(listOf(""), wrapLine("", 100f, measure))
     }
+
+    @Test
+    fun product_name_above_its_qty_line_is_an_item_heading() {
+        val lines = listOf(
+            "===============================",
+            "Nama         : Ahmad",
+            "-------------------------------",
+            "Pempek bulat",
+            "2x 160.000",
+            "Extra cuko",
+            "1x 15.000",
+            "-------------------------------",
+        )
+
+        assertTrue(isItemHeading(lines, 3))
+        assertTrue(isItemHeading(lines, 5))
+        // Labels and separators are not product names.
+        assertFalse(isItemHeading(lines, 1))
+        assertFalse(isItemHeading(lines, 0))
+    }
+
+    @Test
+    fun last_line_is_never_an_item_heading() {
+        assertFalse(isItemHeading(listOf("Pempek bulat"), 0))
+    }
 }
