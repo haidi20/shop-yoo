@@ -272,7 +272,7 @@ class ReceiptRenderer(private val context: Context) {
         const val MAX_LOGO_HEIGHT = 160f
 
         /** Space between the logo and the receipt title. */
-        const val LOGO_GAP = 24f
+        const val LOGO_GAP = 12f
 
     }
 }
