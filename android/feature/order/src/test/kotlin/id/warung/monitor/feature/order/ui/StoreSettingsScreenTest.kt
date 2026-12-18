@@ -178,4 +178,26 @@ class StoreSettingsScreenTest {
 
         assertEquals(1, opened)
     }
+
+    @Test
+    fun version_is_shown_at_the_bottom() {
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(),
+                appVersion = "0.2.10",
+                onChange = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Versi 0.2.10").assertExists()
+    }
+
+    @Test
+    fun version_row_is_hidden_without_a_version() {
+        composeRule.setContent {
+            StoreSettingsScreen(settings = StoreSettings(), onChange = {})
+        }
+
+        composeRule.onNodeWithTag("settings-version").assertDoesNotExist()
+    }
 }

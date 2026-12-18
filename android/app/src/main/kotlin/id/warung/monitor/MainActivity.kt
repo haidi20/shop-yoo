@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                     repository = orderRepository,
                     catalogRepository = catalogRepository,
                     paymentMethodRepository = paymentMethodRepository,
+                    appVersion = BuildConfig.VERSION_NAME,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },
                 )

@@ -54,6 +54,7 @@ fun OrderRoute(
     repository: OrderRepository? = null,
     catalogRepository: CatalogRepository? = null,
     paymentMethodRepository: PaymentMethodRepository? = null,
+    appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -177,6 +178,7 @@ fun OrderRoute(
                 )
                 OrderDestination.Settings -> StoreSettingsScreen(
                     settings = effectiveStore,
+                    appVersion = appVersion,
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
                     onChange = autosave::submit,

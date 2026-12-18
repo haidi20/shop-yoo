@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,6 +79,7 @@ private val DeleteRed = Color(0xFFD32F2F)
 @Composable
 fun StoreSettingsScreen(
     settings: StoreSettings,
+    appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
     onChange: (StoreSettings) -> Unit,
@@ -110,7 +112,7 @@ fun StoreSettingsScreen(
             .statusBarsPadding()
             // The round `+` of the bottom bar sticks up over the content, so
             // the last row (delete) must be scrollable clear of it.
-            .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 32.dp)
             .testTag("store-settings-screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -375,6 +377,20 @@ fun StoreSettingsScreen(
                 fontSize = 16.sp,
             )
         }
+        // Last row: the running version, then empty space so the round `+`
+        // of the bottom bar never covers it.
+        if (appVersion.isNotBlank()) {
+            Text(
+                text = "Versi $appVersion",
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .testTag("settings-version"),
+            )
+        }
+        Spacer(modifier = Modifier.height(72.dp))
     }
 
     if (confirmingDelete) {
