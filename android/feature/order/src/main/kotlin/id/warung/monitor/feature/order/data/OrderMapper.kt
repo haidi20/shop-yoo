@@ -120,9 +120,9 @@ object OrderMapper {
         val state = toState(saved, catalog).second
         return state.copy(
             customer = state.customer.copy(
-                // Date only: the receipt prints "Tgl Pesanan", not the clock.
-                dateText = store.timeZone.format(saved.order.createdAt)
-                    .substringBeforeLast(' '),
+                // The receipt prints "Tgl Pesanan" with the time in the
+                // store's zone, rebuilt from the stored UTC instant.
+                dateText = store.timeZone.format(saved.order.createdAt),
             ),
         )
     }

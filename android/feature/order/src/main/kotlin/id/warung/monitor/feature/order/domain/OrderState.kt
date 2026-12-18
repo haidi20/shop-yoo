@@ -1,7 +1,7 @@
 package id.warung.monitor.feature.order.domain
 
 import androidx.compose.ui.graphics.Color
-import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -126,12 +126,13 @@ data class CreateOrderUiState(
 }
 
 /**
- * Today's date label. It is display text only; the stored timestamp
+ * Today's date and time label. It is display text only; the stored timestamp
  * (`created_at`) is the UTC instant used for sorting and the time zone aware
  * history.
  */
-fun defaultDateText(date: LocalDate = LocalDate.now()): String =
-    DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(date)
+fun defaultDateText(dateTime: LocalDateTime = LocalDateTime.now()): String =
+    DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
+        .format(dateTime)
 
 /** Default Cemilin Pempek Samarinda catalog. */
 fun defaultPempekCatalog(): List<CatalogProduct> = listOf(

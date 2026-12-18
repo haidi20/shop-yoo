@@ -165,11 +165,10 @@ class OrderRepositoryTest {
         assertTrue(text.startsWith("*WARUNG A*"))
         assertTrue(text.contains("WA: 0812"))
         assertFalse(text.contains("TikTok:"))
-        // Date only: the receipt drops the clock from the zone format.
-        val dateOnly = store.timeZone.format(1_000L).substringBeforeLast(' ')
+        // The receipt shows the date and clock in the store's zone.
+        val zonedDate = store.timeZone.format(1_000L)
         val dateLine = text.lines().single { it.startsWith("Tgl Pesanan") }
-        assertTrue(dateLine.endsWith(": $dateOnly"))
-        assertFalse(text.contains(": ${store.timeZone.format(1_000L)}"))
+        assertTrue(dateLine.endsWith(": $zonedDate"))
         assertTrue(text.contains("Pempek bulat"))
         val qtyLine = text.lines().single { it.startsWith("2x") }
         assertEquals("2x 160.000", qtyLine)

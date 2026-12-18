@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.domain
 
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +11,13 @@ class OrderStateTest {
     private val bulat = defaultPempekCatalog().first { it.id == "1" }
     private val siomay = defaultPempekCatalog().first { it.id == "2" }
     private val cuko = defaultPempekCatalog().first { it.id == "3" }
+
+    @Test
+    fun default_date_text_has_the_date_and_clock() {
+        val dateTime = LocalDateTime.of(2026, 12, 15, 14, 30)
+
+        assertEquals("15 Des 2026 14:30", defaultDateText(dateTime))
+    }
 
     @Test
     fun items_subtotal_multiplies_price_by_qty() {

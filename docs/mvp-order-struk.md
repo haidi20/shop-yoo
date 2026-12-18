@@ -548,9 +548,10 @@ terputus saat akan dipasang).
 - Nama toko (baris judul, termasuk kelanjutannya bila dibungkus) digambar
   di tengah kolom struk; baris penutup `TERIMA KASIH ...` juga di tengah,
   baris lain tetap rata kiri.
-- Tanggal pesanan memakai nama bulan singkat Bahasa Indonesia
-  (`dd MMM yyyy`, mis. `15 Des 2026`) di form, struk teks, dan struk PNG;
-  struk hanya menampilkan tanggal, tanpa jam.
+- Tanggal pesanan memakai nama bulan singkat Bahasa Indonesia beserta jam
+  dan menit 24 jam (`dd MMM yyyy HH:mm`, mis. `15 Des 2026 14:30`) di form,
+  struk teks, dan struk PNG. Struk yang dibagikan dari riwayat membangun
+  ulang waktu dari `created_at` UTC menurut zona waktu toko.
 - `renderBitmap` dipisah dari penulisan file + `FileProvider` di `render`,
   sehingga bitmap struk bisa diuji tanpa provider.
 - Tombol simpan di header form order diganti tombol hapus untuk pesanan yang
