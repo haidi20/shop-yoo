@@ -42,9 +42,16 @@ class ReceiptWrapTest {
 
     @Test
     fun qty_line_moves_the_whole_amount_to_the_next_line() {
-        val lines = wrapLine("2x                 160.000", 120f, measure)
+        val lines = wrapLine("2x 160.000", 70f, measure)
 
         assertEquals(listOf("2x", "160.000"), lines)
+    }
+
+    @Test
+    fun qty_line_that_fits_stays_side_by_side() {
+        val lines = wrapLine("2x 160.000", 120f, measure)
+
+        assertEquals(listOf("2x 160.000"), lines)
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.junit.Test
 class OrderStateTest {
 
     private val bulat = defaultPempekCatalog().first { it.id == "1" }
+    private val siomay = defaultPempekCatalog().first { it.id == "2" }
     private val cuko = defaultPempekCatalog().first { it.id == "3" }
 
     @Test
@@ -70,13 +71,13 @@ class OrderStateTest {
         // placeholder title.
         assertTrue(buildOrderText(state).startsWith("=================="))
         assertTrue(text.contains("Pempek bulat"))
-        // The amount is right-aligned on the qty line, without `Rp`.
+        // The qty and the item amount stay side by side, without `Rp`.
         val qtyLine = text.lines().single { it.startsWith("2x") }
-        assertEquals(31, qtyLine.length)
-        assertTrue(qtyLine.endsWith("160.000"))
-        assertFalse(qtyLine.contains("Rp"))
+        assertEquals("2x 160.000", qtyLine)
         assertTrue(text.contains("Pembayaran  : QRIS"))
-        assertTrue(text.contains("Subtotal    : Rp 160.000"))
+        // One item already shows its amount on the qty line, so Subtotal is
+        // not repeated.
+        assertFalse(text.contains("Subtotal"))
         assertTrue(text.contains("Ongkir      : Rp 10.000"))
         assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
@@ -84,9 +85,9 @@ class OrderStateTest {
     }
 
     @Test
-    fun subtotal_sits_above_ongkir_and_uses_the_items_total() {
+    fun subtotal_sits_above_ongkir_for_several_items() {
         val state = CreateOrderUiState(
-            selectedItems = listOf(OrderItem(bulat, 2)),
+            selectedItems = listOf(OrderItem(bulat, 2), OrderItem(siomay, 1)),
             shippingIdr = "10000",
         )
         val lines = buildOrderText(state).lines()
@@ -95,7 +96,7 @@ class OrderStateTest {
 
         assertTrue(subtotalAt >= 0)
         assertEquals(subtotalAt + 1, ongkirAt)
-        assertEquals("Subtotal    : Rp 160.000", lines[subtotalAt])
+        assertEquals("Subtotal    : Rp 210.000", lines[subtotalAt])
     }
 
     @Test

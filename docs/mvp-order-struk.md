@@ -89,7 +89,7 @@ Tgl Pesanan  : <tanggal pesanan>
 Pembayaran   : <metode>
 -------------------------------
 <nama produk>
-<n>x                 <harga * n tanpa Rp>
+<n>x <harga * n tanpa Rp>
 -------------------------------
 Subtotal     : Rp ...
 Ongkir       : Rp ...
@@ -121,13 +121,15 @@ Aturan dari revisi terakhir:
 - Semua `:` sejajar (kolom ke-12 dari label): satu kolom untuk `Nama`,
   `No. HP`, `Tgl Pesanan`, `Pembayaran`, dan kolom yang sama untuk `Ongkir`,
   `Diskon`, `Pajak`, `Total Harga`.
-- Baris di bawah nama produk hanya berisi `<n>x` (mis. `2x`), tanpa kata
-  `Qty`, dan nominal `<harga * n>` tanpa awalan `Rp`, rata kanan pada baris
-  yang sama (lebar 31 karakter, sama dengan separator).
+- Baris di bawah nama produk berisi `<n>x` (mis. `2x`) diikuti nominal
+  `<harga * n>` tanpa awalan `Rp`, berdampingan dengan satu spasi:
+  `2x 160.000`. Tidak ada kata `Qty` dan tidak ada dorongan ke tepi kanan.
 - `Subtotal` dicetak sebagai baris pertama blok total (di atas `Ongkir`,
   `Diskon`, `Pajak`) dan memakai `activeSubtotal`, yaitu total item atau
-  nominal saat mode tagih tanpa katalog. Form order menampilkan ringkasan
-  Subtotal, Diskon, Ongkir, Pajak, lalu Total sebelum tombol aksi.
+  nominal saat mode tagih tanpa katalog. Baris ini hanya dicetak bila ada
+  lebih dari satu item atau saat mode tagih tanpa katalog, supaya nominal
+  satu item tidak tampil dua kali. Form order menampilkan ringkasan
+  Subtotal, Diskon, Ongkir, Pajak; Total ada di bilah bawah.
 - Tanpa ruang kosong berlebih di antara bagian.
 - Baris judul pemilik tetap `CEMILIN PEMPEK SAMARINDA`.
 
@@ -587,18 +589,16 @@ Belum dijalankan di perangkat (tidak ada perangkat ADB).
 
 ## 28. Format qty struk dan baris Subtotal (2026-12-18)
 
-- Baris item di struk sekarang `<n>x` dengan nominal tanpa `Rp`, misalnya
-  `2x                 160.000`; nominal tetap rata kanan pada kolom separator
-  31 karakter. Pembungkusan PNG memisahkan baris tepat sebelum nominal, bukan
-  lagi sebelum `Rp`.
-- Struk mencetak `Subtotal` sebagai baris pertama blok total, di atas
-  `Ongkir`, `Diskon`, dan `Pajak`. Nilainya `activeSubtotal`, sehingga mode
-  tagih tanpa katalog juga menampilkan nominal yang diketik.
+- Baris item di struk berformat `<n>x <nominal>` tanpa `Rp`, misalnya
+  `2x 30.000`, sehingga qty dan harga produk terbaca berurutan. Sebelumnya
+  nominal didorong ke tepi kanan dan tampak terpisah dari qty. Bila baris
+  tidak muat, pembungkus PNG memindahkan nominal utuh ke baris berikutnya.
+- Struk mencetak `Subtotal` di atas `Ongkir`, `Diskon`, dan `Pajak` hanya bila
+  ada lebih dari satu item atau saat mode tagih tanpa katalog; nilainya
+  `activeSubtotal`. Untuk satu item nominalnya sudah ada di baris qty.
 - Ringkasan di form order menampilkan `Subtotal` di atas `Diskon`, `Ongkir`,
   dan `Pajak`. Total akhir tetap di bottom action bar, tidak diulang di
   ringkasan.
 
-Bukti: `:feature:order:testDebugUnitTest` dan `:app:testDebugUnitTest` hijau,
-`:app:assembleDebug` hijau. `:app:lintDebug` tertahan error `MissingClass`
-untuk `ai.onnxruntime.TelemetryInitializer` di `AndroidManifest.xml` (tidak
-berkaitan dengan perubahan ini). Belum dijalankan di perangkat.
+Bukti: `:feature:order:testDebugUnitTest` hijau lewat wrapper Gradle.
+Belum dijalankan di perangkat.

@@ -38,12 +38,22 @@ internal fun alignedReceiptLine(left: String, right: String): String {
 }
 
 /**
+ * Item line: `2x 160.000`.
+ *
+ * The qty and the amount stay next to each other instead of being pushed to
+ * opposite edges. Under a product name the line already belongs to that
+ * product, so the long gap only made the amount look detached from the qty.
+ */
+internal fun itemReceiptLine(qty: Int, amount: Long): String =
+    "${qty}x ${formatAmount(amount)}"
+
+/**
  * Receipt text shared with the customer.
  *
  * Layout follows the last Gemini revision: only name, phone, order date,
  * payment, products, subtotal, shipping, discount, total and the thank-you
  * line. The qty line under a product reads `2x 160.000`: qty first, then the
- * line total without `Rp`, right-aligned on the receipt column.
+ * line total without `Rp`, side by side.
  */
 fun buildOrderText(
     state: CreateOrderUiState,
@@ -78,20 +88,20 @@ fun buildOrderText(
     if (state.mode == OrderScreenMode.ChargeWithoutCatalog) {
         val desc = state.customChargeDesc.ifBlank { "Pesanan Custom" }
         appendLine(desc)
-        appendLine(alignedReceiptLine("1x", formatAmount(state.activeSubtotal)))
+        appendLine(itemReceiptLine(1, state.activeSubtotal))
     } else {
         state.selectedItems.forEach { item ->
             appendLine(item.product.name)
-            appendLine(
-                alignedReceiptLine(
-                    "${item.qty}x",
-                    formatAmount(item.product.price * item.qty),
-                ),
-            )
+            appendLine(itemReceiptLine(item.qty, item.product.price * item.qty))
         }
     }
     appendLine("-------------------------------")
-    appendLine(receiptField("Subtotal", formatIdr(state.activeSubtotal)))
+    // One item already prints its amount on the qty line, so repeating it as
+    // Subtotal would show the same number twice. With several items (or a
+    // charge without catalog) the sum is still useful above the extras.
+    if (state.selectedItems.size > 1 || state.mode == OrderScreenMode.ChargeWithoutCatalog) {
+        appendLine(receiptField("Subtotal", formatIdr(state.activeSubtotal)))
+    }
     if (state.shippingValue > 0L) {
         appendLine(receiptField("Ongkir", formatIdr(state.shippingValue)))
     }
