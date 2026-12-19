@@ -233,14 +233,16 @@ data class ReportPeriodState(
 
 ### Keputusan
 
-- Kotlin hanya menangani UI: membaca Room, memetakan entity ke record FFI,
-  memanggil Rust di dispatcher latar, memformat angka dan tanggal, lalu
-  menggambar layar.
+- Kotlin hanya menangani UI: memberi path database, periode, dan id produk
+  tersembunyi ke Rust, memformat angka dan tanggal, lalu menggambar layar.
+- Rust membuka file Room **read-only** dan membaca per halaman keyset; Kotlin
+  tidak lagi mengoper daftar order ke laporan. Detail dan pagar keselamatan ada
+  di `docs/report-rust-db-plan.md`.
 - Penyaringan periode, pengelompokan, agregasi, dan pengurutan laporan
   dikerjakan modul Rust baru `report-engine`, diekspos ke Kotlin lewat
   UniFFI di `core-ffi`.
-- Rust stateless dan tidak membuka database. Room tetap sumber data
-  (ADR 0006); Kotlin mengoper daftar order sebagai argumen.
+- Room tetap satu-satunya penulis dan migrator (ADR 0006); Rust hanya pembaca
+  read-only dengan `busy_timeout` dan cek `PRAGMA user_version`.
 - Sejalan dengan ADR 0002 (core Rust + UniFFI) dan ADR 0006 (database dan
   sinkronisasi di Kotlin).
 
@@ -248,8 +250,9 @@ data class ReportPeriodState(
 
 | Tanggung jawab | Lokasi |
 | --- | --- |
-| Baca order dari Room | `OrderRepository` / `OrderDao` (Kotlin) |
-| Petakan entity ke record FFI | `ReportRepository` (Kotlin) |
+| Menulis order dan migrasi schema | `OrderRepository` / Room (Kotlin) |
+| Baca order untuk laporan | `report-engine::summarize_from_db` (Rust, read-only) |
+| Path database dan periode | `ReportRepository` (Kotlin) |
 | Resolusi periode ke rentang UTC dan kunci hari di zona toko | `report-engine` (Rust) |
 | Filter periode, grup per hari, jumlah transaksi, omzet, rata-rata | `report-engine` (Rust) |
 | Agregasi per produk, qty, urutan deterministik | `report-engine` (Rust) |
@@ -423,7 +426,7 @@ ReportScreen (Compose)                   Kotlin: format Rp, label, warna
   tidak memakai engine Rust. Pengecualian itu harus dihapus, dan
   `libc++_shared.so` ikut dikemas per ABI (sudah dilakukan
   `tools/android-build/build-rust.ps1`).
-- Naikkan `versionCode` sebelum build dibagikan (aturan AGENTS.md butir 17).
+- Naikkan `versionCode` sebelum build dibagikan (aturan AGENTS.md butir 18).
 - Ukuran APK bertambah; catat ukuran baru setelah build pertama.
 
 ### Error
@@ -453,8 +456,11 @@ ReportScreen (Compose)                   Kotlin: format Rp, label, warna
 
 ### Alternatif yang ditolak
 
-- **Rust membuka SQLite langsung**: melanggar ADR 0006; dua bahasa berbagi
-  satu file database rawan lock.
+- ~~**Rust membuka SQLite langsung**~~: sekarang dipakai dengan pola single
+  writer/multiple readers - Room satu-satunya penulis, Rust pembaca
+  `SQLITE_OPEN_READ_ONLY` + WAL + `busy_timeout` (dibuktikan skenario S5 di
+  `docs/report-rust-db-test-plan.md`). Alternatif lama (Kotlin memuat semua
+  order) ditolak karena memory sebanding seluruh riwayat.
 - **Perhitungan di Kotlin, Rust hanya memformat**: tidak memenuhi tujuan;
   logika laporan tetap berpindah ke Rust.
 - **Kotlin menghitung batas tanggal, Rust hanya menjumlah**: logika zona dan

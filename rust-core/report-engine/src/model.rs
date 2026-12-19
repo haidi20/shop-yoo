@@ -120,6 +120,8 @@ pub struct TransactionReport {
     pub daily: Vec<DailyTotal>,
     /// Orders inside the period, newest first.
     pub rows: Vec<TransactionRow>,
+    /// Whether [`Self::rows`] was capped and more orders exist in the period.
+    pub rows_truncated: bool,
 }
 
 /// One product row of the Products tab.
@@ -148,4 +150,6 @@ pub struct ProductReport {
     pub unique_products: u32,
     /// Rows sorted by revenue, then qty, then name.
     pub rows: Vec<ProductSales>,
+    /// Whether some products were folded away by the display limit.
+    pub products_truncated: bool,
 }

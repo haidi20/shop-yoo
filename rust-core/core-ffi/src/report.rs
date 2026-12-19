@@ -36,6 +36,18 @@ pub enum ReportError {
     /// A native panic was caught at the FFI boundary.
     #[error("internal report error")]
     Internal,
+    /// The database file is missing or cannot be opened read-only.
+    #[error("report database is not readable")]
+    DatabaseUnavailable,
+    /// The database was written by a newer app than this build knows.
+    #[error("report database schema is not supported")]
+    UnsupportedSchema,
+    /// Another connection kept the write lock past the busy timeout.
+    #[error("report database is busy")]
+    DatabaseBusy,
+    /// A stored value could not be read as the expected type.
+    #[error("report database row is malformed")]
+    MalformedRow,
 }
 
 impl ReportError {
@@ -46,6 +58,10 @@ impl ReportError {
             Self::InvalidRange { .. } => "Rentang tanggal tidak valid",
             Self::Overflow => "Angka laporan terlalu besar",
             Self::Internal => "Terjadi kesalahan internal",
+            Self::DatabaseUnavailable => "Data pesanan tidak bisa dibaca",
+            Self::UnsupportedSchema => "Perbarui aplikasi",
+            Self::DatabaseBusy => "Data sedang dipakai, coba lagi",
+            Self::MalformedRow => "Data pesanan rusak",
         }
     }
 }
@@ -166,6 +182,8 @@ pub struct TransactionReport {
     pub daily: Vec<DailyTotal>,
     /// Orders inside the period, newest first.
     pub rows: Vec<TransactionRow>,
+    /// Whether `rows` was capped and more orders exist in the period.
+    pub rows_truncated: bool,
 }
 
 /// One product row of the Products tab.
@@ -194,6 +212,19 @@ pub struct ProductReport {
     pub unique_products: u32,
     /// Rows sorted by revenue, then qty, then name.
     pub rows: Vec<ProductSales>,
+    /// Whether some products were folded away by the display limit.
+    pub products_truncated: bool,
+}
+
+/// Both tabs for one period, read straight from the database by Rust.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReportResult {
+    /// Transactions tab totals and rows.
+    pub transactions: TransactionReport,
+    /// Products tab totals, with hidden products skipped.
+    pub products: ProductReport,
+    /// Orders read across all pages.
+    pub scanned_orders: u64,
 }
 
 /// Run `operation`, converting a panic into [`ReportError::Internal`].
@@ -240,12 +271,42 @@ pub fn summarize_products(
     })
 }
 
+/// Both tabs for one period, read from the Room database by Rust.
+///
+/// Kotlin passes the database path, the period, and the ids of catalog
+/// products hidden from the Products tab; it never receives order lists for
+/// this path. Rust opens the file read-only, so it can never create, migrate,
+/// or write it.
+#[uniffi::export]
+pub fn summarize_from_db(
+    db_path: String,
+    period: ReportPeriod,
+    hidden_product_ids: Vec<String>,
+) -> Result<ReportResult, ReportError> {
+    guard(|| {
+        let result = engine::summarize_from_db(
+            std::path::Path::new(&db_path),
+            &period.into(),
+            &hidden_product_ids,
+        )?;
+        Ok(ReportResult {
+            transactions: result.transactions.into(),
+            products: result.products.into(),
+            scanned_orders: result.scanned_orders,
+        })
+    })
+}
+
 impl From<engine::ReportError> for ReportError {
     fn from(error: engine::ReportError) -> Self {
         match error {
             engine::ReportError::InvalidZone { zone } => Self::InvalidZone { zone },
             engine::ReportError::InvalidRange { reason } => Self::InvalidRange { reason },
             engine::ReportError::Overflow => Self::Overflow,
+            engine::ReportError::DatabaseUnavailable => Self::DatabaseUnavailable,
+            engine::ReportError::UnsupportedSchema { .. } => Self::UnsupportedSchema,
+            engine::ReportError::DatabaseBusy => Self::DatabaseBusy,
+            engine::ReportError::MalformedRow { .. } => Self::MalformedRow,
         }
     }
 }
@@ -341,6 +402,7 @@ impl From<engine::TransactionReport> for TransactionReport {
             average: report.average,
             daily: report.daily.into_iter().map(Into::into).collect(),
             rows: report.rows.into_iter().map(Into::into).collect(),
+            rows_truncated: report.rows_truncated,
         }
     }
 }
@@ -364,6 +426,7 @@ impl From<engine::ProductReport> for ProductReport {
             revenue: report.revenue,
             unique_products: report.unique_products,
             rows: report.rows.into_iter().map(Into::into).collect(),
+            products_truncated: report.products_truncated,
         }
     }
 }

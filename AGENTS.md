@@ -132,7 +132,7 @@ Catatan tool: `android` CLI sudah terpasang di
 
 | Skill | Wajib dipakai saat |
 | --- | --- |
-| `gitpush` | **Setiap task selesai**: satu task = satu commit (lihat §4 butir 10) |
+| `gitpush` | **Setiap task selesai**: satu task = satu commit (lihat §4 butir 11) |
 | `find-skills` | Butuh skill baru yang belum terpasang |
 
 Aturan pemakaian:
@@ -198,16 +198,22 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
    Layout adaptif berdasarkan lebar, bukan orientasi.
 5. **`unknown` tidak boleh dilebur menjadi kosong.** Kamera mati tidak sama dengan meja
    kosong.
-6. **Jangan commit** media besar (`*.mp4`, `*.mkv`, frame), model (`*.onnx`),
+6. **Satu penulis DB: Room (Kotlin).** Semua upsert dan migrasi skema lewat Room. Rust
+   hanya membaca file SQLite yang sama dengan `SQLITE_OPEN_READ_ONLY`, `busy_timeout`,
+   dan cek `PRAGMA user_version` (lihat `docs/report-rust-db-plan.md` §16). Jangan
+   menambah statement yang menulis, membuat, atau memigrasikan tabel dari Rust; bila
+   Room menaikkan versi skema, naikkan juga `MAX_SCHEMA` di
+   `rust-core/report-engine/src/db.rs` pada task yang sama.
+7. **Jangan commit** media besar (`*.mp4`, `*.mkv`, frame), model (`*.onnx`),
    `jniLibs/`, `local.properties`, atau kredensial. Sudah ada di `.gitignore`; jangan
    melemahkannya.
-7. **Jangan log kredensial.** URL RTSP lengkap, password, dan token tidak boleh
+8. **Jangan log kredensial.** URL RTSP lengkap, password, dan token tidak boleh
    muncul di log, pesan error, atau crash report. Gunakan redaksi terpusat.
-8. **Jangan menurunkan versi pin** (`ort`, `pretty-hex`, MSRV 1.96) tanpa menjalankan
+9. **Jangan menurunkan versi pin** (`ort`, `pretty-hex`, MSRV 1.96) tanpa menjalankan
    seluruh gate dan mencatat alasannya.
-9. **Jangan mengubah dokumen keputusan** (ADR, `android-app-plan.md`) tanpa menyebut
+10. **Jangan mengubah dokumen keputusan** (ADR, `android-app-plan.md`) tanpa menyebut
    perubahan itu ke pengguna.
-10. **Auto commit dan auto `$gitpush`.** Setiap task yang selesai langsung di-commit
+11. **Auto commit dan auto `$gitpush`.** Setiap task yang selesai langsung di-commit
     dan di-push tanpa menunggu konfirmasi pengguna, lewat alur skill `gitpush` (pull ->
     analisis perubahan -> commit -> push). Satu task = satu commit berformat
     `[Tipe] deskripsi`, supaya riwayat tidak menumpuk menjadi satu commit raksasa.
@@ -216,21 +222,21 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     memuat WIP lain), lalu push ke branch aktif. Jangan commit hanya bila gate belum
     hijau, perubahan belum lengkap, atau pengguna menyatakan "jangan commit"/"jangan
     push" pada giliran itu; laporkan apa yang tertunda beserta alasannya.
-11. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
+12. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
     pernah menyetel `shell` ke `bash`/WSL. Repo ini tidak punya skrip `.sh`, dan semua
     tool (cargo, cargo-ndk, python, adb, gradlew.bat) berjalan native di Windows. Bila
     VM WSL tidak sengaja hidup, bersihkan dengan `wsl.exe --shutdown` dan pastikan
     `vmmemWSL` hilang. `Remove-Item` diblokir kebijakan - hapus file lewat
     `apply_patch` atau `[System.IO.File]::Delete()`. File `.md` UTF-8 tanpa BOM;
     verifikasi dengan `[System.IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)`.
-12. Cargo/rustup menulis progres ke stderr; exit code PowerShell bisa menyesatkan. Cek
+13. Cargo/rustup menulis progres ke stderr; exit code PowerShell bisa menyesatkan. Cek
     `$LASTEXITCODE` setelah perintah.
-13. **Jangan membuat atau memuat gambar.** Agen tidak boleh menghasilkan gambar (mockup,
+14. **Jangan membuat atau memuat gambar.** Agen tidak boleh menghasilkan gambar (mockup,
     diagram raster, screenshot sintetis) dan tidak boleh membuka file gambar ke konteks.
     Bila analisis visual benar-benar diperlukan, lakukan lewat skrip Python (mis. Pillow
     atau OpenCV) yang mencetak angka/teks - bukan dengan menampilkan gambar. Diagram
     teknis ditulis sebagai ASCII/markdown, bukan berkas gambar.
-14. **Git worktree untuk kerja paralel.** Satu task besar = satu worktree di luar folder
+15. **Git worktree untuk kerja paralel.** Satu task besar = satu worktree di luar folder
     utama, mis. `git worktree add ..\cctv-stream-rust -b feat/<topik> HEAD`. Aturan:
     - Kotlin/Compose dikerjakan di worktree utama; pekerjaan Rust (`rust-core/`,
       `contracts/`) dipindah ke worktree Rust agar WIP kedua sisi tidak tercampur.
@@ -245,16 +251,16 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
       merge bersihkan dengan `git worktree remove --force <path>` lalu hapus branch-nya.
     - Commit tetap lewat `gitpush`: satu task = satu commit di branch worktree, lalu
       merge/push hanya sesuai instruksi pengguna pada giliran itu.
-15. **Bahasa tampilan ke pengguna: Bahasa Indonesia.** Semua teks UI yang dilihat
+16. **Bahasa tampilan ke pengguna: Bahasa Indonesia.** Semua teks UI yang dilihat
     pengguna (label, tombol, pesan error, struk) ditulis dalam Bahasa Indonesia;
     nama produk katalog boleh tetap apa adanya dari pemilik (mis. "Pempek bulat").
     Komentar kode dan nama identifier tetap Bahasa Inggris.
-16. **Mode terang dan gelap, default gelap.** Aplikasi mendukung dua skema warna
+17. **Mode terang dan gelap, default gelap.** Aplikasi mendukung dua skema warna
     (terang dan gelap) dan memulai dengan mode gelap bila belum ada pilihan
     tersimpan. Mode terang harus tetap terbaca (kontras teks/latar memadai);
     palet gelap MVP mengikuti `docs/mvp-order-struk.md` (BgBlack `0xFF0B0B0B`,
     CardDark `0xFF171717`, WaGreen `0xFF25D366`).
-17. **`versionCode` di perangkat tidak boleh turun.** Setiap build yang
+18. **`versionCode` di perangkat tidak boleh turun.** Setiap build yang
     dibagikan atau dipasang harus punya `versionCode` lebih tinggi dari yang
     sudah terpasang di perangkat uji, karena Android menolak instalasi dengan
     versionCode lebih rendah ("App not installed" tanpa detail). Sebelum
@@ -353,7 +359,7 @@ tetap ditulis **belum diverifikasi**.
 
 Gate merge: semua di atas hijau, tidak ada `TODO` baru di `feature/*/src/main`, dan
 tidak ada kredensial di diff. Perubahan sudah ter-commit per task lewat `gitpush`
-(butir 10 §4), bukan menumpuk sebagai satu diff besar yang belum di-commit.
+(butir 11 §4), bukan menumpuk sebagai satu diff besar yang belum di-commit.
 
 ## 6. Status terakhir yang tercatat
 

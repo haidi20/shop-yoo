@@ -23,6 +23,28 @@ pub enum ReportError {
     /// A sum no longer fits in `i64`/`u64`.
     #[error("report total overflowed")]
     Overflow,
+    /// The database file does not exist or cannot be opened read-only.
+    #[error("report database is not readable")]
+    DatabaseUnavailable,
+    /// The database schema was written by a newer app than this build knows.
+    #[error("report database schema {found} is not supported (expected {min}..={max})")]
+    UnsupportedSchema {
+        /// `PRAGMA user_version` read from the file.
+        found: i32,
+        /// Oldest schema this build reads.
+        min: i32,
+        /// Newest schema this build reads.
+        max: i32,
+    },
+    /// Another connection kept the write lock past the busy timeout.
+    #[error("report database is busy")]
+    DatabaseBusy,
+    /// A stored value could not be read as the expected type.
+    #[error("report database row is malformed: {reason}")]
+    MalformedRow {
+        /// Short explanation, e.g. `qty is negative`.
+        reason: String,
+    },
 }
 
 impl ReportError {
@@ -32,6 +54,10 @@ impl ReportError {
             Self::InvalidZone { .. } => "Zona waktu tidak dikenal",
             Self::InvalidRange { .. } => "Rentang tanggal tidak valid",
             Self::Overflow => "Angka laporan terlalu besar",
+            Self::DatabaseUnavailable => "Data pesanan tidak bisa dibaca",
+            Self::UnsupportedSchema { .. } => "Perbarui aplikasi",
+            Self::DatabaseBusy => "Data sedang dipakai, coba lagi",
+            Self::MalformedRow { .. } => "Data pesanan rusak",
         }
     }
 }

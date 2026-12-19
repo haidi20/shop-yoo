@@ -74,6 +74,8 @@ data class TransactionReport(
     val average: Long,
     val daily: List<DailyTotal>,
     val rows: List<TransactionRow>,
+    /** Whether [rows] was capped and more orders exist in the period. */
+    val rowsTruncated: Boolean = false,
 )
 
 /** One product row of the Products tab. */
@@ -91,7 +93,24 @@ data class ProductReport(
     val revenue: Long,
     val uniqueProducts: Int,
     val rows: List<ProductSales>,
+    /** Whether some products were folded away by the display limit. */
+    val productsTruncated: Boolean = false,
 )
+
+/** Both tabs for one period, read from the database by the engine. */
+data class ReportResult(
+    val transactions: TransactionReport,
+    val products: ProductReport,
+    val scannedOrders: Long,
+)
+
+/**
+ * Report failure whose [message] is already safe to show in the UI.
+ *
+ * The FFI wrapper translates native errors into this type so screens never
+ * depend on the generated binding.
+ */
+class ReportFailure(message: String) : Exception(message)
 
 /**
  * Report maths, implemented by the Rust engine in the app module.
@@ -102,4 +121,16 @@ interface ReportEngine {
     fun periodBounds(period: ReportPeriod): PeriodBounds
     fun summarizeTransactions(period: ReportPeriod, orders: List<ReportOrderInput>): TransactionReport
     fun summarizeProducts(period: ReportPeriod, orders: List<ReportOrderInput>): ProductReport
+
+    /**
+     * Reads the database at [dbPath] read-only and returns both tabs.
+     *
+     * [hiddenProductIds] are catalog products the cashier hid from the
+     * Products tab. Implementations must never receive order lists here.
+     */
+    fun summarizeFromDb(
+        dbPath: String,
+        period: ReportPeriod,
+        hiddenProductIds: Set<String>,
+    ): ReportResult
 }

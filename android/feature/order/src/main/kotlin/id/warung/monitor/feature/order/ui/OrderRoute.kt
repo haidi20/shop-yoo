@@ -22,9 +22,8 @@ import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
-import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.StoreSettings
-import id.warung.monitor.feature.order.domain.TransactionReport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -58,6 +57,7 @@ fun OrderRoute(
     catalogRepository: CatalogRepository? = null,
     paymentMethodRepository: PaymentMethodRepository? = null,
     reportRepository: ReportRepository? = null,
+    reportDbPath: String? = null,
     appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -97,44 +97,45 @@ fun OrderRoute(
     var productsPeriod by rememberSaveable(
         stateSaver = ReportPeriodStateSaver,
     ) { mutableStateOf(ReportPeriodState()) }
-    var transactionReport by remember { mutableStateOf<TransactionReport?>(null) }
-    var productReport by remember { mutableStateOf<ProductReport?>(null) }
+    var reportResult by remember { mutableStateOf<ReportResult?>(null) }
     var reportError by remember { mutableStateOf<String?>(null) }
     val hiddenProductIds = remember(catalog) {
         catalog.orEmpty().filterNot { it.showInReport }.map { it.id }.toSet()
     }
-    LaunchedEffect(reportRepository, orders, transactionsPeriod, store.timeZone, destination) {
-        if (destination == OrderDestination.Report.name && reportRepository != null) {
-            runCatching {
-                reportRepository.transactions(
-                    orders,
-                    transactionsPeriod.toPeriod(store.timeZone.zoneId),
-                )
-            }.onSuccess {
-                transactionReport = it
-                reportError = null
-            }.onFailure { reportError = "Laporan transaksi gagal dihitung" }
-        }
-    }
+    // One read per tab: Rust opens the database read-only, so Kotlin never
+    // sees an order list for the report. `observeAll` stays for Home and
+    // History; its newest row is only a refresh trigger here.
+    val ordersRevision = orders.size to orders.firstOrNull()?.order?.updatedAt
     LaunchedEffect(
         reportRepository,
-        orders,
+        reportDbPath,
+        ordersRevision,
+        transactionsPeriod,
         productsPeriod,
         store.timeZone,
         destination,
         hiddenProductIds,
     ) {
-        if (destination == OrderDestination.Report.name && reportRepository != null) {
-            runCatching {
-                reportRepository.products(
-                    orders,
-                    productsPeriod.toPeriod(store.timeZone.zoneId),
-                    hiddenProductIds,
-                )
-            }.onSuccess {
-                productReport = it
-                reportError = null
-            }.onFailure { reportError = "Laporan produk gagal dihitung" }
+        if (destination != OrderDestination.Report.name) return@LaunchedEffect
+        val repository = reportRepository ?: return@LaunchedEffect
+        val dbPath = reportDbPath ?: return@LaunchedEffect
+        val transactionsPeriod = transactionsPeriod.toPeriod(store.timeZone.zoneId)
+        val productsPeriod = productsPeriod.toPeriod(store.timeZone.zoneId)
+        runCatching {
+            // Both tabs share one database pass per tab; the Transactions
+            // filter is applied first because it is the default tab.
+            val result = repository.summarizeFromDb(dbPath, transactionsPeriod, hiddenProductIds)
+            val products = if (productsPeriod == transactionsPeriod) {
+                result?.products
+            } else {
+                repository.summarizeFromDb(dbPath, productsPeriod, hiddenProductIds)?.products
+            }
+            result?.copy(products = products ?: result.products)
+        }.onSuccess {
+            reportResult = it
+            reportError = null
+        }.onFailure { error ->
+            reportError = error.message ?: "Laporan gagal dihitung"
         }
     }
 
@@ -277,8 +278,8 @@ fun OrderRoute(
                     onBack = { destination = OrderDestination.Settings.name },
                 )
                 OrderDestination.Report -> ReportScreen(
-                    transactions = transactionReport,
-                    products = productReport,
+                    transactions = reportResult?.transactions,
+                    products = reportResult?.products,
                     transactionsPeriod = transactionsPeriod,
                     productsPeriod = productsPeriod,
                     catalog = catalog.orEmpty(),

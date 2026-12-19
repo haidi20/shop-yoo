@@ -1,4 +1,9 @@
 //! Aggregation of saved orders into report totals.
+//!
+//! The same accumulators serve two callers: the in-memory API
+//! ([`summarize_transactions`], [`summarize_products`]) which keeps every row,
+//! and the database reader, which feeds them page by page with a row and group
+//! limit so memory stays bounded no matter how much history exists.
 
 use std::collections::BTreeMap;
 
@@ -7,8 +12,8 @@ use chrono_tz::Tz;
 
 use crate::error::ReportError;
 use crate::model::{
-    DailyTotal, ProductReport, ProductSales, ReportOrderInput, ReportPeriod, TransactionReport,
-    TransactionRow,
+    DailyTotal, PeriodBounds, ProductReport, ProductSales, ReportOrderInput, ReportPeriod,
+    TransactionReport, TransactionRow,
 };
 use crate::period::{parse_zone, period_bounds};
 
@@ -21,68 +26,11 @@ pub fn summarize_transactions(
     period: &ReportPeriod,
     orders: &[ReportOrderInput],
 ) -> Result<TransactionReport, ReportError> {
-    let zone = parse_zone(&period.zone_id)?;
-    let bounds = period_bounds(period)?;
-    let mut order_count: u32 = 0;
-    let mut revenue: i64 = 0;
-    let mut daily: BTreeMap<NaiveDate, (u32, i64)> = BTreeMap::new();
-    let mut rows: Vec<TransactionRow> = Vec::new();
-
+    let mut accumulator = TransactionsAccumulator::new(period, None)?;
     for order in orders {
-        if !in_period(order.created_at, &bounds) {
-            continue;
-        }
-        order_count = order_count.checked_add(1).ok_or(ReportError::Overflow)?;
-        revenue = revenue
-            .checked_add(order.grand_total)
-            .ok_or(ReportError::Overflow)?;
-        let day = local_date(order.created_at, zone)?;
-        let entry = daily.entry(day).or_insert((0, 0));
-        entry.0 = entry.0.checked_add(1).ok_or(ReportError::Overflow)?;
-        entry.1 = entry
-            .1
-            .checked_add(order.grand_total)
-            .ok_or(ReportError::Overflow)?;
-        let item_count = order.items.iter().try_fold(0u32, |sum, item| {
-            sum.checked_add(item.qty).ok_or(ReportError::Overflow)
-        })?;
-        rows.push(TransactionRow {
-            id: order.id,
-            created_at: order.created_at,
-            date: day.format("%Y-%m-%d").to_string(),
-            customer_name: order.customer_name.trim().to_string(),
-            payment_method: order.payment_method.clone(),
-            grand_total: order.grand_total,
-            item_count,
-        });
+        accumulator.push(order)?;
     }
-    rows.sort_by(|a, b| {
-        b.created_at
-            .cmp(&a.created_at)
-            .then_with(|| b.id.cmp(&a.id))
-    });
-
-    let average = if order_count == 0 {
-        0
-    } else {
-        revenue / i64::from(order_count)
-    };
-    let daily = daily
-        .into_iter()
-        .map(|(date, (order_count, revenue))| DailyTotal {
-            date: date.format("%Y-%m-%d").to_string(),
-            order_count,
-            revenue,
-        })
-        .collect();
-
-    Ok(TransactionReport {
-        order_count,
-        revenue,
-        average,
-        daily,
-        rows,
-    })
+    Ok(accumulator.finish())
 }
 
 /// Totals for the Products tab.
@@ -96,30 +44,191 @@ pub fn summarize_products(
     period: &ReportPeriod,
     orders: &[ReportOrderInput],
 ) -> Result<ProductReport, ReportError> {
-    let bounds = period_bounds(period)?;
-    let mut groups: BTreeMap<String, Accumulator> = BTreeMap::new();
-
+    let mut accumulator = ProductsAccumulator::new(period, None, None)?;
     for order in orders {
-        if !in_period(order.created_at, &bounds) {
-            continue;
+        accumulator.push(order)?;
+    }
+    accumulator.finish()
+}
+
+/// Streaming totals of the Transactions tab.
+///
+/// `row_limit` caps the stored [`TransactionRow`]s (the first ones pushed win,
+/// so feed newest first); totals and the daily breakdown always cover every
+/// order in the period. [`TransactionsAccumulator::finish`] reports whether
+/// rows were dropped through [`TransactionReport::rows_truncated`].
+pub struct TransactionsAccumulator {
+    zone: Tz,
+    bounds: PeriodBounds,
+    order_count: u32,
+    revenue: i64,
+    daily: BTreeMap<NaiveDate, (u32, i64)>,
+    rows: Vec<TransactionRow>,
+    row_limit: Option<usize>,
+    rows_truncated: bool,
+}
+
+impl TransactionsAccumulator {
+    /// Resolves the period once, so every pushed order is judged cheaply.
+    pub fn new(period: &ReportPeriod, row_limit: Option<usize>) -> Result<Self, ReportError> {
+        Ok(Self {
+            zone: parse_zone(&period.zone_id)?,
+            bounds: period_bounds(period)?,
+            order_count: 0,
+            revenue: 0,
+            daily: BTreeMap::new(),
+            rows: Vec::new(),
+            row_limit,
+            rows_truncated: false,
+        })
+    }
+
+    /// Adds one order; orders outside the period are ignored.
+    pub fn push(&mut self, order: &ReportOrderInput) -> Result<(), ReportError> {
+        if !in_period(order.created_at, &self.bounds) {
+            return Ok(());
+        }
+        self.order_count = self
+            .order_count
+            .checked_add(1)
+            .ok_or(ReportError::Overflow)?;
+        self.revenue = self
+            .revenue
+            .checked_add(order.grand_total)
+            .ok_or(ReportError::Overflow)?;
+        let day = local_date(order.created_at, self.zone)?;
+        let entry = self.daily.entry(day).or_insert((0, 0));
+        entry.0 = entry.0.checked_add(1).ok_or(ReportError::Overflow)?;
+        entry.1 = entry
+            .1
+            .checked_add(order.grand_total)
+            .ok_or(ReportError::Overflow)?;
+        if self.row_limit.is_some_and(|limit| self.rows.len() >= limit) {
+            self.rows_truncated = true;
+        } else {
+            let item_count = order.items.iter().try_fold(0u32, |sum, item| {
+                sum.checked_add(item.qty).ok_or(ReportError::Overflow)
+            })?;
+            self.rows.push(TransactionRow {
+                id: order.id,
+                created_at: order.created_at,
+                date: day.format("%Y-%m-%d").to_string(),
+                customer_name: order.customer_name.trim().to_string(),
+                payment_method: order.payment_method.clone(),
+                grand_total: order.grand_total,
+                item_count,
+            });
+        }
+        Ok(())
+    }
+
+    /// Final report; rows are newest first.
+    pub fn finish(mut self) -> TransactionReport {
+        self.rows.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| b.id.cmp(&a.id))
+        });
+        let average = if self.order_count == 0 {
+            0
+        } else {
+            self.revenue / i64::from(self.order_count)
+        };
+        let daily = self
+            .daily
+            .into_iter()
+            .map(|(date, (order_count, revenue))| DailyTotal {
+                date: date.format("%Y-%m-%d").to_string(),
+                order_count,
+                revenue,
+            })
+            .collect();
+        TransactionReport {
+            order_count: self.order_count,
+            revenue: self.revenue,
+            average,
+            daily,
+            rows: self.rows,
+            rows_truncated: self.rows_truncated,
+        }
+    }
+}
+
+/// Streaming totals of the Products tab.
+///
+/// `group_limit` caps how many distinct products are tracked exactly; lines
+/// beyond it are folded into one overflow bucket so totals stay exact while
+/// memory stays bounded. `row_limit` caps the displayed rows after sorting by
+/// revenue. Both are `None` for the in-memory API, which is exact by design.
+pub struct ProductsAccumulator {
+    bounds: PeriodBounds,
+    groups: BTreeMap<String, Accumulator>,
+    total_qty: u64,
+    revenue: i64,
+    group_limit: Option<usize>,
+    row_limit: Option<usize>,
+    unique_products: u32,
+    products_truncated: bool,
+}
+
+impl ProductsAccumulator {
+    /// Resolves the period once, so every pushed order is judged cheaply.
+    pub fn new(
+        period: &ReportPeriod,
+        group_limit: Option<usize>,
+        row_limit: Option<usize>,
+    ) -> Result<Self, ReportError> {
+        Ok(Self {
+            bounds: period_bounds(period)?,
+            groups: BTreeMap::new(),
+            total_qty: 0,
+            revenue: 0,
+            group_limit,
+            row_limit,
+            unique_products: 0,
+            products_truncated: false,
+        })
+    }
+
+    /// Adds the visible lines of one order; orders outside the period are ignored.
+    pub fn push(&mut self, order: &ReportOrderInput) -> Result<(), ReportError> {
+        if !in_period(order.created_at, &self.bounds) {
+            return Ok(());
         }
         for item in &order.items {
             if !item.visible {
                 continue;
             }
-            let key = group_key(item);
-            let group = groups.entry(key).or_default();
-            group.qty = group
-                .qty
-                .checked_add(u64::from(item.qty))
-                .ok_or(ReportError::Overflow)?;
-            let line = item
+            let line_qty = u64::from(item.qty);
+            let line_revenue = item
                 .unit_price
                 .checked_mul(i64::from(item.qty))
                 .ok_or(ReportError::Overflow)?;
+            self.total_qty = self
+                .total_qty
+                .checked_add(line_qty)
+                .ok_or(ReportError::Overflow)?;
+            self.revenue = self
+                .revenue
+                .checked_add(line_revenue)
+                .ok_or(ReportError::Overflow)?;
+            let key = group_key(item);
+            if !self.groups.contains_key(&key)
+                && self
+                    .group_limit
+                    .is_some_and(|limit| self.groups.len() >= limit)
+            {
+                self.products_truncated = true;
+                continue;
+            }
+            let group = self.groups.entry(key).or_default();
+            group.qty = group
+                .qty
+                .checked_add(line_qty)
+                .ok_or(ReportError::Overflow)?;
             group.revenue = group
                 .revenue
-                .checked_add(line)
+                .checked_add(line_revenue)
                 .ok_or(ReportError::Overflow)?;
             let stamp = (order.created_at, order.id);
             if group.latest.is_none_or(|latest| stamp >= latest) {
@@ -128,42 +237,45 @@ pub fn summarize_products(
                 group.badge_label = item.badge_label.clone();
             }
         }
+        Ok(())
     }
 
-    let mut rows: Vec<ProductSales> = groups
-        .into_iter()
-        .map(|(key, group)| ProductSales {
-            key,
-            name: group.name,
-            badge_label: group.badge_label,
-            qty: group.qty,
-            revenue: group.revenue,
+    /// Final report; rows are sorted by revenue and capped by `row_limit`.
+    pub fn finish(mut self) -> Result<ProductReport, ReportError> {
+        let mut rows: Vec<ProductSales> = self
+            .groups
+            .into_iter()
+            .map(|(key, group)| ProductSales {
+                key,
+                name: group.name,
+                badge_label: group.badge_label,
+                qty: group.qty,
+                revenue: group.revenue,
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            b.revenue
+                .cmp(&a.revenue)
+                .then_with(|| b.qty.cmp(&a.qty))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        // With a group limit the count is a lower bound; the truncated flag
+        // tells the UI that more distinct products exist.
+        self.unique_products = u32::try_from(rows.len()).map_err(|_| ReportError::Overflow)?;
+        if let Some(limit) = self.row_limit {
+            if rows.len() > limit {
+                rows.truncate(limit);
+                self.products_truncated = true;
+            }
+        }
+        Ok(ProductReport {
+            total_qty: self.total_qty,
+            revenue: self.revenue,
+            unique_products: self.unique_products,
+            rows,
+            products_truncated: self.products_truncated,
         })
-        .collect();
-    rows.sort_by(|a, b| {
-        b.revenue
-            .cmp(&a.revenue)
-            .then_with(|| b.qty.cmp(&a.qty))
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    let mut total_qty: u64 = 0;
-    let mut revenue: i64 = 0;
-    for row in &rows {
-        total_qty = total_qty
-            .checked_add(row.qty)
-            .ok_or(ReportError::Overflow)?;
-        revenue = revenue
-            .checked_add(row.revenue)
-            .ok_or(ReportError::Overflow)?;
     }
-    let unique_products = u32::try_from(rows.len()).map_err(|_| ReportError::Overflow)?;
-    Ok(ProductReport {
-        total_qty,
-        revenue,
-        unique_products,
-        rows,
-    })
 }
 
 fn in_period(created_at: i64, bounds: &crate::model::PeriodBounds) -> bool {

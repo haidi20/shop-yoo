@@ -547,6 +547,7 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_13_14,
                 MonitorDatabase.MIGRATION_14_15,
                 MonitorDatabase.MIGRATION_15_16,
+                MonitorDatabase.MIGRATION_16_17,
             )
             .allowMainThreadQueries()
             .build()
@@ -625,6 +626,42 @@ class MonitorDatabaseMigrationTest {
             cursor.use {
                 assertTrue(it.moveToNext())
                 assertEquals(1, it.getInt(0))
+            }
+        } finally {
+            raw.close()
+        }
+    }
+
+    @Test
+    fun report_index_is_added_without_touching_saved_orders() {
+        val path = context.getDatabasePath(TEST_DB)
+        path.parentFile?.mkdirs()
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        try {
+            raw.execSQL(
+                "CREATE TABLE `orders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`grand_total` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "INSERT INTO `orders` (`grand_total`, `created_at`, `updated_at`) " +
+                    "VALUES (50000, 10, 20)",
+            )
+
+            raw.execSQL(MonitorDatabase.REPORT_INDEX_SQL)
+
+            val cursor = raw.rawQuery(
+                "SELECT `name` FROM `sqlite_master` WHERE `type` = 'index' " +
+                    "AND `tbl_name` = 'orders' AND `name` = 'index_orders_created_at_id'",
+                null,
+            )
+            cursor.use {
+                assertTrue(it.moveToNext())
+            }
+            val row = raw.rawQuery("SELECT `grand_total` FROM `orders`", null)
+            row.use {
+                assertTrue(it.moveToNext())
+                assertEquals(50000, it.getInt(0))
             }
         } finally {
             raw.close()

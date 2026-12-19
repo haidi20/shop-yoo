@@ -52,6 +52,7 @@ import id.warung.monitor.feature.settings.ui.DetectionRoute
 import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
 import id.warung.monitor.feature.order.data.OrderRepository
+import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
@@ -117,6 +118,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Rust reads the same Room file read-only; Kotlin owns all writes.
+        val reportDbPath = getDatabasePath(MonitorDatabase.NAME).absolutePath
         setContent {
             // Device compatibility check is commented out: no login, no gate,
             // straight to the order Home. AppShell/DeviceCheckRoute stay in the
@@ -133,6 +136,7 @@ class MainActivity : ComponentActivity() {
                     catalogRepository = catalogRepository,
                     paymentMethodRepository = paymentMethodRepository,
                     reportRepository = ReportRepository(engine = RustReportEngine()),
+                    reportDbPath = reportDbPath,
                     appVersion = BuildConfig.VERSION_NAME,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },

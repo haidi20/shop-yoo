@@ -9,11 +9,15 @@
 //! deterministic and the same code runs on host and Android.
 
 mod aggregate;
+mod db;
 mod error;
 mod model;
 mod period;
 
-pub use aggregate::{summarize_products, summarize_transactions};
+pub use aggregate::{
+    summarize_products, summarize_transactions, ProductsAccumulator, TransactionsAccumulator,
+};
+pub use db::{summarize_from_db, ReportResult, MAX_SCHEMA, MIN_SCHEMA, PAGE_SIZE};
 pub use error::ReportError;
 pub use model::{
     DailyTotal, PeriodBounds, ProductReport, ProductSales, ReportItemInput, ReportOrderInput,

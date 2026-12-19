@@ -18,7 +18,11 @@ import androidx.room.Relation
  */
 @Entity(
     tableName = "orders",
-    indices = [Index(value = ["updated_at"], name = "index_orders_updated_at")],
+    indices = [
+        Index(value = ["updated_at"], name = "index_orders_updated_at"),
+        // The report reader walks the period by (created_at, id) keyset.
+        Index(value = ["created_at", "id"], name = "index_orders_created_at_id"),
+    ],
 )
 data class OrderEntity(
     @PrimaryKey(autoGenerate = true)

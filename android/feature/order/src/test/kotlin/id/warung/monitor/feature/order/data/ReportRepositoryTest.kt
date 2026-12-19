@@ -8,6 +8,7 @@ import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.TransactionReport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -24,6 +25,23 @@ private class RecordingReportEngine : ReportEngine {
         period: ReportPeriod,
         orders: List<ReportOrderInput>,
     ): TransactionReport = TransactionReport(0, 0, 0, emptyList(), emptyList())
+
+    override fun summarizeFromDb(
+        dbPath: String,
+        period: ReportPeriod,
+        hiddenProductIds: Set<String>,
+    ): ReportResult {
+        lastDbPath = dbPath
+        lastHidden = hiddenProductIds
+        return ReportResult(
+            transactions = TransactionReport(0, 0, 0, emptyList(), emptyList()),
+            products = ProductReport(0, 0, 0, emptyList()),
+            scannedOrders = 0,
+        )
+    }
+
+    var lastDbPath: String? = null
+    var lastHidden: Set<String> = emptySet()
 
     override fun summarizeProducts(
         period: ReportPeriod,
@@ -88,5 +106,16 @@ class ReportRepositoryTest {
 
         val items = engine.lastOrders.single().items
         assertEquals(listOf(true, false, true), items.map { it.visible })
+    }
+
+    @Test
+    fun the_database_path_reaches_the_engine_with_hidden_ids() = runTest {
+        val engine = RecordingReportEngine()
+        val repository = ReportRepository(engine)
+
+        repository.summarizeFromDb("/data/monitor.db", period, setOf("cat_2"))
+
+        assertEquals("/data/monitor.db", engine.lastDbPath)
+        assertEquals(setOf("cat_2"), engine.lastHidden)
     }
 }

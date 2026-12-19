@@ -40,6 +40,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * percent to rupiah using the saved item subtotal (see [MIGRATION_14_15]).
  * Version 16 adds `show_in_report` to `catalog_products` so a product can be
  * hidden from the Products report tab; existing rows stay visible.
+ * Version 17 adds `orders(created_at, id)` so the Rust report reader walks a
+ * period with a keyset cursor instead of scanning or sorting the table.
  */
 @Database(
     entities = [
@@ -80,7 +82,7 @@ abstract class MonitorDatabase : RoomDatabase() {
     abstract fun paymentMethods(): PaymentMethodDao
 
     companion object {
-        const val VERSION: Int = 16
+        const val VERSION: Int = 17
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -419,6 +421,21 @@ abstract class MonitorDatabase : RoomDatabase() {
                 "`show_in_report` INTEGER NOT NULL DEFAULT 1"
 
         /**
+         * Adds the report keyset index. Additive: no row is rewritten, and the
+         * index only speeds up period reads ordered by `(created_at, id)`.
+         */
+        val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(REPORT_INDEX_SQL)
+            }
+        }
+
+        /** SQL of [MIGRATION_16_17], exposed so a test can run it directly. */
+        internal val REPORT_INDEX_SQL: String =
+            "CREATE INDEX IF NOT EXISTS `index_orders_created_at_id` " +
+                "ON `orders` (`created_at`, `id`)"
+
+        /**
          * SQL of [MIGRATION_14_15], exposed so a test can run it directly.
          *
          * `discount_percent` holds the text the cashier typed, so a comma
@@ -465,6 +482,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_14_15,
                     MIGRATION_15_16,
+                    MIGRATION_16_17,
                 )
                 .build()
     }

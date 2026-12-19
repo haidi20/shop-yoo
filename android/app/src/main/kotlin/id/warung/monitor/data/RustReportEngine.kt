@@ -8,8 +8,10 @@ import id.warung.monitor.core.ReportItemInput as FfiItemInput
 import id.warung.monitor.core.ReportOrderInput as FfiOrderInput
 import id.warung.monitor.core.ReportPeriod as FfiPeriod
 import id.warung.monitor.core.ReportPreset as FfiPreset
+import id.warung.monitor.core.ReportResult as FfiReportResult
 import id.warung.monitor.core.TransactionReport as FfiTransactionReport
 import id.warung.monitor.core.reportPeriodBounds
+import id.warung.monitor.core.summarizeFromDb
 import id.warung.monitor.core.summarizeProducts
 import id.warung.monitor.core.summarizeTransactions
 import id.warung.monitor.feature.order.domain.DailyTotal
@@ -17,10 +19,12 @@ import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.ProductSales
 import id.warung.monitor.feature.order.domain.ReportEngine
+import id.warung.monitor.feature.order.domain.ReportFailure
 import id.warung.monitor.feature.order.domain.ReportItemInput
 import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportPreset
+import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.TransactionReport
 import id.warung.monitor.feature.order.domain.TransactionRow
 
@@ -46,6 +50,20 @@ class RustReportEngine : ReportEngine {
         period: ReportPeriod,
         orders: List<ReportOrderInput>,
     ): ProductReport = summarizeProducts(period.toFfi(), orders.map { it.toFfi() }).toDomain()
+
+    override fun summarizeFromDb(
+        dbPath: String,
+        period: ReportPeriod,
+        hiddenProductIds: Set<String>,
+    ): ReportResult = try {
+        summarizeFromDb(
+            dbPath = dbPath,
+            period = period.toFfi(),
+            hiddenProductIds = hiddenProductIds.toList(),
+        ).toDomain()
+    } catch (error: FfiReportError) {
+        throw ReportFailure(error.userMessage())
+    }
 }
 
 /** Message of a report failure that is safe to show in the UI. */
@@ -54,6 +72,10 @@ fun FfiReportError.userMessage(): String = when (this) {
     is FfiReportError.InvalidRange -> "Rentang tanggal tidak valid"
     is FfiReportError.Overflow -> "Angka laporan terlalu besar"
     is FfiReportError.Internal -> "Terjadi kesalahan internal"
+    is FfiReportError.DatabaseUnavailable -> "Data pesanan tidak bisa dibaca"
+    is FfiReportError.UnsupportedSchema -> "Perbarui aplikasi"
+    is FfiReportError.DatabaseBusy -> "Data sedang dipakai, coba lagi"
+    is FfiReportError.MalformedRow -> "Data pesanan rusak"
 }
 
 private fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
@@ -109,6 +131,7 @@ private fun FfiTransactionReport.toDomain(): TransactionReport = TransactionRepo
             itemCount = row.itemCount.toInt(),
         )
     },
+    rowsTruncated = rowsTruncated,
 )
 
 private fun FfiProductReport.toDomain(): ProductReport = ProductReport(
@@ -124,4 +147,11 @@ private fun FfiProductReport.toDomain(): ProductReport = ProductReport(
             revenue = row.revenue,
         )
     },
+    productsTruncated = productsTruncated,
+)
+
+private fun FfiReportResult.toDomain(): ReportResult = ReportResult(
+    transactions = transactions.toDomain(),
+    products = products.toDomain(),
+    scannedOrders = scannedOrders.toLong(),
 )

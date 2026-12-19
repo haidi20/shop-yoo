@@ -6,6 +6,7 @@ import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportItemInput
 import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.TransactionReport
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -65,5 +66,19 @@ class ReportRepository(
         hiddenProductIds: Set<String> = emptySet(),
     ): ProductReport? = withContext(dispatcher) {
         engine?.summarizeProducts(period, toInputs(orders, hiddenProductIds))
+    }
+
+    /**
+     * Both tabs read straight from the database by the engine.
+     *
+     * No order list is loaded in Kotlin: the engine opens [dbPath] read-only
+     * and returns only the bounded result.
+     */
+    suspend fun summarizeFromDb(
+        dbPath: String,
+        period: ReportPeriod,
+        hiddenProductIds: Set<String> = emptySet(),
+    ): ReportResult? = withContext(dispatcher) {
+        engine?.summarizeFromDb(dbPath, period, hiddenProductIds)
     }
 }
