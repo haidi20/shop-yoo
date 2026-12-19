@@ -39,6 +39,29 @@ gateway*; VPS hanya menerima metadata status meja.
 [server: metadata JSON, dashboard, riwayat, monitoring]
 ```
 
+## Aplikasi desktop laporan (Rust + egui)
+
+Aplikasi desktop di `desktop/` membaca laporan dari HP lewat Wi-Fi lokal.
+Tidak ada input alamat atau port: pengguna cukup menekan tombol.
+
+Alur menghubungkan:
+
+1. Di HP, buka layar **Hubungkan desktop**. Layar ini mendaftarkan service
+   mDNS `_shopyoo._tcp.local` (Android membatasi service di background, jadi
+   service hanya aktif selama layar itu terbuka).
+2. Pastikan HP dan desktop berada di Wi-Fi yang sama (Wi-Fi router atau
+   hotspot HP).
+3. Di desktop, klik **Scan HP**. Desktop mencari service mDNS selama 3 detik
+   dan menampilkan daftar HP yang ditemukan.
+4. Pilih HP, lalu klik **Hubungkan**. HP menampilkan dialog izin
+   (`Izinkan`/`Tolak`); setelah diizinkan, desktop menarik data laporan ke
+   salinan SQLite lokal dan laporannya tetap bisa dibaca walau HP nanti
+   terputus.
+5. Tombol **Tema** menukar mode gelap (default) dan terang.
+
+Catatan: server mDNS di sisi HP belum dibangun di repo Android, dan alur ini
+baru teruji di desktop dengan service mDNS palsu, belum di perangkat nyata.
+
 ## Dokumen
 
 | Dokumen | Isi |
