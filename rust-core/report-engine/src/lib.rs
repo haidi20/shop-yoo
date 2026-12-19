@@ -17,7 +17,10 @@ mod period;
 pub use aggregate::{
     summarize_products, summarize_transactions, ProductsAccumulator, TransactionsAccumulator,
 };
-pub use db::{summarize_from_db, ReportResult, MAX_SCHEMA, MIN_SCHEMA, PAGE_SIZE};
+pub use db::{
+    items_sql, summarize_from_db, summarize_from_db_with_page_budget, ReportResult, MAX_PAGES,
+    MAX_SCHEMA, MIN_SCHEMA, ORDERS_PAGE_SQL, PAGE_SIZE, PRODUCT_GROUP_LIMIT, TRANSACTION_ROW_LIMIT,
+};
 pub use error::ReportError;
 pub use model::{
     DailyTotal, PeriodBounds, ProductReport, ProductSales, ReportItemInput, ReportOrderInput,

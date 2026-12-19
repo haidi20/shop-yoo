@@ -34,6 +34,16 @@ pub const TRANSACTION_ROW_LIMIT: usize = 200;
 /// product list is marked truncated.
 pub const PRODUCT_GROUP_LIMIT: usize = 5_000;
 
+/// The keyset page query of [`read_page`], exposed so tests can assert its
+/// query plan uses `orders(created_at, id)`.
+pub const ORDERS_PAGE_SQL: &str = "SELECT id, created_at, grand_total, customer_name, \
+     payment_method \
+     FROM orders \
+     WHERE created_at >= ?1 AND created_at < ?2 \
+       AND (created_at < ?3 OR (created_at = ?3 AND id < ?4)) \
+     ORDER BY created_at DESC, id DESC \
+     LIMIT ?5";
+
 /// Both tabs for one period, read straight from the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportResult {
@@ -55,8 +65,22 @@ pub fn summarize_from_db(
     period: &ReportPeriod,
     hidden_product_ids: &[String],
 ) -> Result<ReportResult, ReportError> {
+    summarize_from_db_with_page_budget(db_path, period, hidden_product_ids, MAX_PAGES)
+}
+
+/// Same as [`summarize_from_db`] with a caller-chosen page budget.
+///
+/// Exists so a test can prove the termination guard without generating
+/// hundreds of millions of orders; production always passes [`MAX_PAGES`].
+#[doc(hidden)]
+pub fn summarize_from_db_with_page_budget(
+    db_path: &Path,
+    period: &ReportPeriod,
+    hidden_product_ids: &[String],
+    page_budget: u32,
+) -> Result<ReportResult, ReportError> {
     let connection = open_read_only(db_path)?;
-    read_report(&connection, period, hidden_product_ids)
+    read_report(&connection, period, hidden_product_ids, page_budget)
 }
 
 /// Opens an existing database without ever creating or migrating it.
@@ -97,8 +121,12 @@ fn read_report(
     connection: &Connection,
     period: &ReportPeriod,
     hidden_product_ids: &[String],
+    page_budget: u32,
 ) -> Result<ReportResult, ReportError> {
     let bounds = crate::period::period_bounds(period)?;
+    // One hash set per call: the filter is O(1) per item, not O(hidden).
+    let hidden: std::collections::HashSet<&str> =
+        hidden_product_ids.iter().map(String::as_str).collect();
     let mut transactions = TransactionsAccumulator::new(period, Some(TRANSACTION_ROW_LIMIT))?;
     let mut products = ProductsAccumulator::new(period, Some(PRODUCT_GROUP_LIMIT), None)?;
     let mut cursor: Option<(i64, i64)> = None;
@@ -106,7 +134,7 @@ fn read_report(
     let mut pages: u32 = 0;
     loop {
         pages += 1;
-        if pages > MAX_PAGES {
+        if pages > page_budget {
             return Err(ReportError::MalformedRow {
                 reason: "pagination did not terminate".to_string(),
             });
@@ -122,7 +150,7 @@ fn read_report(
         // Pages are newest first; the transaction list keeps the first rows.
         for mut order in page {
             for item in &mut order.items {
-                item.visible = !hidden_product_ids.iter().any(|id| id == &item.product_id);
+                item.visible = !hidden.contains(item.product_id.as_str());
             }
             transactions.push(&order)?;
             products.push(&order)?;
@@ -145,14 +173,7 @@ fn read_page(
 ) -> Result<Vec<ReportOrderInput>, ReportError> {
     let (cursor_at, cursor_id) = cursor.unwrap_or((i64::MAX, i64::MAX));
     let mut statement = connection
-        .prepare_cached(
-            "SELECT id, created_at, grand_total, customer_name, payment_method \
-             FROM orders \
-             WHERE created_at >= ?1 AND created_at < ?2 \
-               AND (created_at < ?3 OR (created_at = ?3 AND id < ?4)) \
-             ORDER BY created_at DESC, id DESC \
-             LIMIT ?5",
-        )
+        .prepare_cached(ORDERS_PAGE_SQL)
         .map_err(map_sql_error)?;
     let mut page: Vec<ReportOrderInput> = statement
         .query_map(
@@ -211,7 +232,7 @@ fn read_page(
 }
 
 /// `SELECT ... WHERE order_id IN (?1..?N)` for `count` ids.
-fn items_sql(count: usize) -> String {
+pub fn items_sql(count: usize) -> String {
     let placeholders = (0..count)
         .map(|index| format!("?{}", index + 1))
         .collect::<Vec<_>>()
@@ -242,6 +263,11 @@ fn map_sql_error(error: rusqlite::Error) -> ReportError {
         rusqlite::Error::SqliteFailure(code, _) => match code.code {
             rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
                 ReportError::DatabaseBusy
+            }
+            rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase => {
+                ReportError::MalformedRow {
+                    reason: "database file is corrupt".to_string(),
+                }
             }
             _ => ReportError::DatabaseUnavailable,
         },

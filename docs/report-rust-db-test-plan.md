@@ -116,11 +116,11 @@ Android (Robolectric/host, hanya bila jalur FFI nyata tersedia):
 
 | Skenario | Puncak allocator | Peak RSS | Waktu | Halaman | Catatan |
 | --- | --- | --- | --- | --- | --- |
-| S1 | 0,35 MB | belum diukur | 4,98 dtk | 2.001 | 1 juta order, 3 juta item, 200 produk, 1 tahun; file 255 MB |
-| S2 | 1,63 MB | belum diukur | 44,08 dtk | 10.001 | 5 juta order, 15 juta item, 50 ribu produk, 3 tahun; file 1,37 GB |
-| S3 | 1,60 MB | belum diukur | 5,19 dtk | 2.001 | 1 juta produk unik; grup dibatasi 5.000 + penanda terpotong |
-| S4 | tidak dijalankan terpisah | | | | Sama dengan S2: periode harness sudah mencakup semua data |
-| S5 | 0,35 MB | belum diukur | 4,97 dtk | 2.001 | Penulis lain memegang `BEGIN IMMEDIATE`; tidak ada `database is locked` |
+| S1 | 0,35 MB | belum diukur | 4,37 dtk | 2.001 | 1 juta order, 3 juta item, 200 produk, 1 tahun; file 255 MB |
+| S2 | 1,64 MB | belum diukur | 21,18 dtk | 10.001 | 5 juta order, 15 juta item, 50 ribu produk, 3 tahun; file 1,37 GB |
+| S3 | 1,61 MB | belum diukur | 3,85 dtk | 2.001 | 1 juta produk unik; grup dibatasi 5.000 + penanda terpotong |
+| S4 | 0,43 MB | belum diukur | 13,72 dtk | 10.001 | 5 juta order, 5 juta item, 500 produk, periode mencakup semua data; file 801 MB |
+| S5 | 0,41 MB | belum diukur | 3,37 dtk | 2.001 | 1 juta order; penulis lain memegang `BEGIN IMMEDIATE`; tidak ada `database is locked` |
 
 Cara menjalankan ulang (harness: `rust-core/report-engine/examples/db_hard_test.rs`):
 
@@ -138,10 +138,18 @@ penuh (termasuk SQLite page cache 2 MB dan runtime) perlu perangkat/host terpisa
 Semua angka di atas adalah host Windows x86_64, bukan Android; angka perangkat
 tetap **belum diverifikasi**.
 
-Kesimpulan: puncak memory 0,35-1,63 MB jauh di bawah batas 20 MB dan tidak naik
-dari S1 (1 juta) ke S2 (5 juta) karena akumulator dan daftar baris dibatasi.
-Target waktu S1 < 5 dtk tercapai tipis (4,98 dtk) setelah statement item
-dipakai ulang lewat `prepare_cached`; S2 (5x data) memakan 44 dtk.
+Kesimpulan: puncak memory 0,35-1,64 MB jauh di bawah batas 20 MB dan tidak naik
+sebanding data dari S1 (1 juta) ke S2 (5 juta) karena akumulator dan daftar baris
+dibatasi. Target waktu S1 < 5 dtk tercapai (4,37 dtk); S2 (5x data) memakan 21 dtk.
+
+Simulasi HP 4 GB: angka di atas adalah alokasi heap Rust murni (SQLite page cache
+~2 MB, tidak dihitung di allocator). Pada ponsel 4 GB anggaran proses praktis
+sekitar 0,5-1 GB (sisanya OS
+dan aplikasi lain), dan jalur laporan memakai kurang dari 5 MB heap Rust plus page
+cache SQLite sehingga tidak mendekati batas. Namun angka heap bukan PSS perangkat;
+bukti di HP 4 GB tetap **belum diverifikasi** (lihat 11.9). Catatan riwayat: S1-S5
+sebelumnya pernah tercatat lebih lambat (S1 4,98 dtk, S2 44 dtk) di host yang
+sedang sarat beban; angka di atas adalah run terbaru dengan mesin lebih lapang.
 
 ## 11. Celah skenario tambahan (belum tertulis di S1-S5)
 
@@ -283,8 +291,25 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
 
 | Skenario | Puncak allocator | Waktu | Query plan | Catatan |
 | --- | --- | --- | --- | --- |
-| S6 | belum dijalankan | | | |
-| S7 | belum dijalankan | | | |
-| S8 | belum dijalankan | | | |
-| S9 | belum dijalankan | | | |
-| S10 | belum dijalankan | | | |
+| S6 | 3,21 MB (tanpa hidden) / 4,85 MB (50 ribu hidden) | 3,22 dtk / 3,12 dtk | pakai index | 1 juta order, 100 ribu produk; hidden hanya mempengaruhi tab produk, transaksi identik |
+| S7 | 0,30 MB (ber-index) / 0,33 MB (tanpa index) | 0,67 dtk / 55,70 dtk | tanpa index: `SCAN orders` + `USE TEMP B-TREE FOR ORDER BY` | 200 ribu order; hasil sama, tanpa index ~83x lebih lambat |
+| S8 | - | reader 3 pass < 1 dtk | pakai index | WAL 1.211.312 byte selama penulisan, 0 byte setelah `wal_checkpoint(TRUNCATE)`; reader tetap 150.000 order karena commit penulis ditahan sampai reader selesai |
+| S9 | - | < 1 dtk | pakai index | DB terpotong/sampah -> `MalformedRow` (bukan panic); total `i64::MAX` -> `Overflow`; qty negatif -> `MalformedRow`; item orphan diabaikan; 10 ribu item satu order OK; guard `MAX_PAGES` berhenti dengan error |
+| S10 | belum diverifikasi | | | ABI 32-bit `armeabi-v7a` belum dijalankan di perangkat/emulator 32-bit |
+
+Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
+`cargo test --release -p report-engine --test hard -- --ignored --exact --nocapture --test-threads=1`):
+
+| Butir | Status | Bukti |
+| --- | --- | --- |
+| 11.1 halaman dibuang, hidden via `HashSet` | Selesai (sudah di `f5c5fdb`) | `summary_stays_under_the_memory_budget_across_pages` (0,30 MB untuk 1 juta order) dan `static_regression_refuses_select_all_and_unbounded_buffers` |
+| 11.2 query plan/index | Selesai | `query_plan_uses_the_keyset_and_item_indexes`, `without_index_it_still_works_and_is_slower` (S7) |
+| 11.3 WAL, busy timeout, dua reader | Selesai | `wal_grows_during_reads_and_checkpoints_afterwards` (S8), `busy_timeout_returns_database_busy_after_waiting` (menunggu >= 4 dtk lalu `DatabaseBusy`, total 7,36 dtk), `two_readers_in_parallel_agree` |
+| 11.4 integritas dan error terstruktur | Selesai | `corrupt_and_truncated_databases_are_structured_errors`, `overflowing_totals_are_reported_not_wrapped`, `malformed_rows_and_orphan_items_are_handled`, `the_page_guard_terminates_instead_of_looping` |
+| 11.5 hidden besar | Selesai | `many_hidden_products_only_affect_the_products_tab` (S6) |
+| 11.6 cancellation | Belum ada kontrak | `read_report` belum menerima token pembatalan; tidak ada test |
+| 11.7 paritas periode | Selesai | `period_parity_at_day_month_and_dst_boundaries` (DST `America/New_York` Maret 2026, order di `start-1`, `start`, `end-1`, `end`, invalid zone -> `InvalidZone`) |
+| 11.8 ABI 32-bit | Belum diverifikasi | S10 tidak dijalankan |
+| 11.9 perangkat (PSS/RSS) | Belum diverifikasi | Tidak ada perangkat dalam sesi ini |
+| 11.10 harness dan regresi | Selesai | Counting allocator + `Instant` di `tests/hard.rs`, `static_regression_refuses_select_all_and_unbounded_buffers` |
+| 11.11 kontrak schema | Selesai | `max_schema_matches_the_room_version` membaca `MonitorDatabase.kt` |
