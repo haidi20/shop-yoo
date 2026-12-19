@@ -55,3 +55,6 @@ testdata/frames/
 *.onnx
 *.mp4
 *.mkv
+
+# Local copy database created at runtime by the desktop app
+desktop/data/

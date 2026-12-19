@@ -6,8 +6,47 @@ use chrono::NaiveDate;
 use eframe::egui;
 
 use crate::export::{render, transactions_table, write_file, ExportFormat};
+use crate::model::DeviceInfo;
+use crate::net::{client::ReportClient, discovery};
 use crate::report::{self, Period, Preset, Summary};
 use crate::store;
+
+/// Dark background of the window.
+const BACKGROUND: egui::Color32 = egui::Color32::from_rgb(0x02, 0x06, 0x17);
+/// Panels and cards.
+const SURFACE: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x12, 0x23);
+/// Secondary surface behind rows.
+const MUTED_SURFACE: egui::Color32 = egui::Color32::from_rgb(0x1A, 0x1E, 0x2F);
+/// Borders and separators.
+const BORDER: egui::Color32 = egui::Color32::from_rgb(0x33, 0x41, 0x55);
+/// Primary text.
+const FOREGROUND: egui::Color32 = egui::Color32::from_rgb(0xF8, 0xFA, 0xFC);
+/// Helper text.
+const MUTED: egui::Color32 = egui::Color32::from_rgb(0x94, 0xA3, 0xB8);
+/// Success, connect, and chart accent.
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x22, 0xC5, 0x5E);
+
+/// Dark palette applied once per frame; cheap and keeps eframe defaults out.
+pub fn apply_theme(context: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = BACKGROUND;
+    visuals.window_fill = SURFACE;
+    visuals.extreme_bg_color = SURFACE;
+    visuals.faint_bg_color = MUTED_SURFACE;
+    visuals.override_text_color = Some(FOREGROUND);
+    visuals.widgets.noninteractive.bg_fill = SURFACE;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
+    visuals.widgets.inactive.bg_fill = MUTED_SURFACE;
+    visuals.widgets.inactive.weak_bg_fill = MUTED_SURFACE;
+    visuals.widgets.hovered.bg_fill = BORDER;
+    visuals.widgets.hovered.weak_bg_fill = BORDER;
+    visuals.widgets.active.bg_fill = ACCENT;
+    visuals.widgets.active.weak_bg_fill = ACCENT;
+    visuals.selection.bg_fill = ACCENT.linear_multiply(0.45);
+    visuals.selection.stroke = egui::Stroke::new(1.0, FOREGROUND);
+    visuals.window_stroke = egui::Stroke::new(1.0, BORDER);
+    context.set_visuals(visuals);
+}
 
 /// Which tab is shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -15,30 +54,6 @@ pub enum ReportTab {
     #[default]
     Transactions,
     Products,
-}
-
-/// Connection form state, kept apart from egui so it can be tested.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ConnectionForm {
-    pub host: String,
-    pub port: String,
-}
-
-/// Validation result of the connect form.
-pub fn validate_connection(form: &ConnectionForm) -> Result<(&str, u16), String> {
-    let host = form.host.trim();
-    if host.is_empty() {
-        return Err("Alamat HP wajib diisi.".to_string());
-    }
-    let port: u16 = form
-        .port
-        .trim()
-        .parse()
-        .map_err(|_| "Port harus angka 1-65535.".to_string())?;
-    if port == 0 {
-        return Err("Port harus angka 1-65535.".to_string());
-    }
-    Ok((host, port))
 }
 
 /// Reads `dd/mm/yyyy` (also `d-m-yyyy`) as a date.
@@ -120,10 +135,14 @@ impl ConnectionState {
 
 /// Application state handed to eframe.
 pub struct DesktopApp {
-    connection: ConnectionForm,
     tab: ReportTab,
     export_format: ExportFormat,
     connection_state: ConnectionState,
+    devices: Vec<DeviceInfo>,
+    selected_device: Option<String>,
+    scanning: bool,
+    scan_receiver: Option<std::sync::mpsc::Receiver<Result<Vec<DeviceInfo>, String>>>,
+    connected_device: Option<DeviceInfo>,
     status: String,
     database: Option<Arc<Mutex<rusqlite::Connection>>>,
     saved_orders: usize,
@@ -140,10 +159,14 @@ pub struct DesktopApp {
 impl Default for DesktopApp {
     fn default() -> Self {
         let mut app = Self {
-            connection: ConnectionForm::default(),
             tab: ReportTab::default(),
             export_format: ExportFormat::Csv,
             connection_state: ConnectionState::default(),
+            devices: Vec::new(),
+            selected_device: None,
+            scanning: false,
+            scan_receiver: None,
+            connected_device: None,
             status: String::new(),
             database: None,
             saved_orders: 0,
@@ -285,37 +308,82 @@ impl DesktopApp {
         }
     }
 
-    fn connect(&mut self) {
-        self.connection_state = ConnectionState::Connecting;
-        match validate_connection(&self.connection) {
-            Ok((host, port)) => {
-                let client = crate::net::client::ReportClient::new(host, port, String::new());
-                match client.hello() {
-                    Ok(hello) => {
-                        self.connection_state = ConnectionState::after_attempt(Ok(format!(
-                            "{} ({})",
-                            hello.store_name, hello.time_zone
-                        )));
-                        self.status =
-                            format!("Terhubung: {} ({})", hello.store_name, hello.time_zone);
-                        self.sync_now(&client);
-                    }
-                    Err(error) => {
-                        self.connection_state =
-                            ConnectionState::after_attempt(Err(error.to_string()));
-                        self.status = format!("Gagal: {error}");
-                    }
-                }
+    /// Starts an mDNS scan on a worker thread so the window stays responsive.
+    fn start_scan(&mut self) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        self.devices.clear();
+        self.selected_device = None;
+        self.status = "Mencari HP di Wi-Fi yang sama...".to_string();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.scan_receiver = Some(receiver);
+        std::thread::spawn(move || {
+            let result = discovery::scan().map_err(|error| error.to_string());
+            let _ = sender.send(result);
+        });
+    }
+
+    /// Takes the scan result when the worker thread finished.
+    fn poll_scan(&mut self) {
+        let Some(receiver) = &self.scan_receiver else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(Ok(devices)) => {
+                self.scanning = false;
+                self.scan_receiver = None;
+                self.status = if devices.is_empty() {
+                    "Tidak ada HP ditemukan. Pastikan layar Hubungkan desktop terbuka di HP dan satu Wi-Fi.".to_string()
+                } else {
+                    format!("{} HP ditemukan.", devices.len())
+                };
+                self.selected_device = devices.first().map(|device| device.id.clone());
+                self.devices = devices;
             }
-            Err(reason) => {
+            Ok(Err(reason)) => {
+                self.scanning = false;
+                self.scan_receiver = None;
                 self.connection_state = ConnectionState::after_attempt(Err(reason.clone()));
                 self.status = reason;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.scanning = false;
+                self.scan_receiver = None;
+            }
+        }
+    }
+
+    /// Device the user picked in the scan list.
+    fn selected(&self) -> Option<DeviceInfo> {
+        let id = self.selected_device.as_ref()?;
+        self.devices.iter().find(|device| &device.id == id).cloned()
+    }
+
+    fn connect_to(&mut self, device: DeviceInfo) {
+        self.connection_state = ConnectionState::Connecting;
+        let client = ReportClient::new(&device.host, device.port, String::new());
+        match client.hello() {
+            Ok(hello) => {
+                self.connection_state = ConnectionState::after_attempt(Ok(format!(
+                    "{} ({})",
+                    hello.store_name, hello.time_zone
+                )));
+                self.status = format!("Terhubung: {} ({})", hello.store_name, hello.time_zone);
+                self.connected_device = Some(device.clone());
+                self.sync_now(&client, &device.name);
+            }
+            Err(error) => {
+                self.connection_state = ConnectionState::after_attempt(Err(error.to_string()));
+                self.status = format!("Gagal: {error}");
             }
         }
     }
 
     /// Pulls the phone export into the local copy right away.
-    fn sync_now(&mut self, client: &crate::net::client::ReportClient) {
+    fn sync_now(&mut self, client: &ReportClient, source: &str) {
         let Some(database) = &self.database else {
             self.status = "Salinan belum siap.".to_string();
             return;
@@ -325,7 +393,7 @@ impl DesktopApp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_millis() as i64)
             .unwrap_or(0);
-        match crate::sync::pull_once(&connection, client, &self.connection.host, now) {
+        match crate::sync::pull_once(&connection, client, source, now) {
             Ok(outcome) => {
                 self.saved_orders = store::orders(&connection)
                     .map(|rows| rows.len())
@@ -348,22 +416,59 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        apply_theme(context);
+        self.poll_scan();
+        if self.scanning {
+            context.request_repaint_after(std::time::Duration::from_millis(120));
+        }
         let layout = layout_for(context.screen_rect().width());
         let connect_panel = |app: &mut Self, ui: &mut egui::Ui| {
+            ui.add_space(8.0);
             ui.heading("Hubungkan HP");
-            ui.horizontal(|ui| {
-                ui.label("Alamat");
-                ui.text_edit_singleline(&mut app.connection.host);
-                ui.label("Port");
-                ui.add_sized(
-                    [56.0, 20.0],
-                    egui::TextEdit::singleline(&mut app.connection.port),
-                );
-            });
-            ui.label("Tanpa login: HP akan meminta izin saat dihubungkan.");
-            if ui.button("Hubungkan").clicked() {
-                app.connect();
+            ui.label(
+                egui::RichText::new("Pastikan HP dan desktop di Wi-Fi yang sama.").color(MUTED),
+            );
+            ui.add_space(8.0);
+            let scan_label = if app.scanning {
+                "Mencari..."
+            } else {
+                "Scan HP"
+            };
+            let scan = ui.add_enabled(
+                !app.scanning,
+                egui::Button::new(egui::RichText::new(scan_label).strong())
+                    .min_size(egui::vec2(ui.available_width().min(200.0), 32.0)),
+            );
+            if scan.clicked() {
+                app.start_scan();
             }
+            if app.scanning {
+                ui.spinner();
+            }
+            ui.add_space(4.0);
+            for device in &app.devices {
+                let selected = app.selected_device.as_deref() == Some(device.id.as_str());
+                let row = ui.add(
+                    egui::Button::new(format!("{}\n{}:{}", device.name, device.host, device.port))
+                        .selected(selected)
+                        .min_size(egui::vec2(ui.available_width(), 28.0)),
+                );
+                if row.clicked() {
+                    app.selected_device = Some(device.id.clone());
+                }
+            }
+            if let Some(device) = app.selected() {
+                ui.add_space(4.0);
+                let connect = ui.add(
+                    egui::Button::new(egui::RichText::new("Hubungkan").strong())
+                        .fill(ACCENT)
+                        .min_size(egui::vec2(ui.available_width().min(200.0), 32.0)),
+                );
+                if connect.clicked() {
+                    app.connect_to(device);
+                }
+            }
+            ui.add_space(4.0);
             ui.label(app.connection_state.label());
             ui.separator();
             ui.label(format!("Pesanan tersimpan: {}", app.saved_orders));
@@ -385,6 +490,24 @@ impl eframe::App for DesktopApp {
 
         let mut changed = false;
         egui::CentralPanel::default().show(context, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("Laporan Penjualan");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let connected = match (&self.connected_device, &self.connection_state) {
+                        (Some(device), ConnectionState::Connected { .. }) => Some(device.name.clone()),
+                        _ => None,
+                    };
+                    match connected {
+                        Some(name) => {
+                            ui.label(egui::RichText::new(format!("Terhubung: {name}")).color(ACCENT));
+                        }
+                        None => {
+                            ui.label(egui::RichText::new("Belum terhubung").color(MUTED));
+                        }
+                    }
+                });
+            });
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.tab, ReportTab::Transactions, "Transaksi");
                 ui.selectable_value(&mut self.tab, ReportTab::Products, "Per Produk");
@@ -502,7 +625,7 @@ fn daily_chart(ui: &mut egui::Ui, summary: &Summary) {
                         egui::pos2(rect.left() + 3.0, base - height.max(1.0)),
                         egui::pos2(rect.right() - 3.0, base),
                     );
-                    painter.rect_filled(bar, 2.0, egui::Color32::from_rgb(37, 211, 102));
+                    painter.rect_filled(bar, 2.0, ACCENT);
                     response.on_hover_text(format!(
                         "{}: {}",
                         day.format("%d/%m"),
@@ -558,28 +681,6 @@ fn product_list(ui: &mut egui::Ui, summary: &Summary) {
 mod tests {
     use super::*;
 
-    fn form(host: &str, port: &str) -> ConnectionForm {
-        ConnectionForm {
-            host: host.to_string(),
-            port: port.to_string(),
-        }
-    }
-
-    #[test]
-    fn a_complete_form_is_accepted() {
-        assert_eq!(
-            validate_connection(&form("192.168.1.10", "8765")),
-            Ok(("192.168.1.10", 8765))
-        );
-    }
-
-    #[test]
-    fn missing_or_invalid_fields_are_explained() {
-        assert!(validate_connection(&form("", "8765")).is_err());
-        assert!(validate_connection(&form("192.168.1.10", "0")).is_err());
-        assert!(validate_connection(&form("192.168.1.10", "x")).is_err());
-    }
-
     #[test]
     fn the_connection_state_follows_the_attempt() {
         let mut state = ConnectionState::default();
@@ -633,5 +734,71 @@ mod tests {
         ] {
             assert_eq!(layout_for(width), expected, "{width}");
         }
+    }
+
+    #[test]
+    fn the_selected_device_is_the_one_highlighted() {
+        let mut app = DesktopApp {
+            devices: vec![
+                DeviceInfo {
+                    id: "a".to_string(),
+                    name: "HP A".to_string(),
+                    host: "10.0.0.1".to_string(),
+                    port: 8765,
+                },
+                DeviceInfo {
+                    id: "b".to_string(),
+                    name: "HP B".to_string(),
+                    host: "10.0.0.2".to_string(),
+                    port: 8765,
+                },
+            ],
+            selected_device: Some("b".to_string()),
+            ..DesktopApp::default()
+        };
+        assert_eq!(app.selected().unwrap().name, "HP B");
+        app.selected_device = Some("hilang".to_string());
+        assert_eq!(app.selected(), None);
+    }
+
+    #[test]
+    fn a_finished_scan_selects_the_first_device() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut app = DesktopApp {
+            scanning: true,
+            scan_receiver: Some(receiver),
+            ..DesktopApp::default()
+        };
+        sender
+            .send(Ok(vec![DeviceInfo {
+                id: "a".to_string(),
+                name: "HP A".to_string(),
+                host: "10.0.0.1".to_string(),
+                port: 8765,
+            }]))
+            .unwrap();
+        app.poll_scan();
+        assert!(!app.scanning);
+        assert_eq!(app.devices.len(), 1);
+        assert_eq!(app.selected_device.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_failed_scan_is_reported() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut app = DesktopApp {
+            scanning: true,
+            scan_receiver: Some(receiver),
+            ..DesktopApp::default()
+        };
+        sender.send(Err("mdns mati".to_string())).unwrap();
+        app.poll_scan();
+        assert!(!app.scanning);
+        assert_eq!(
+            app.connection_state,
+            ConnectionState::Failed {
+                reason: "mdns mati".to_string()
+            }
+        );
     }
 }
