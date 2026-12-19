@@ -7,7 +7,7 @@ class QtyInputTest {
 
     @Test
     fun keeps_only_digits() {
-        assertEquals("1234", sanitizeQtyInput("1.234"))
+        assertEquals("234", sanitizeQtyInput("2.34"))
         assertEquals("12", sanitizeQtyInput("1-2 abc"))
         assertEquals("", sanitizeQtyInput(""))
         assertEquals("", sanitizeQtyInput("abc"))
