@@ -120,10 +120,47 @@ impl DesktopApp {
 
     fn connect(&mut self) {
         match validate_connection(&self.connection) {
-            Ok((_host, _port)) => {
-                self.status = "Menghubungkan... (HTTP client menyusul)".to_string();
+            Ok((host, port)) => {
+                let client = crate::net::client::ReportClient::new(host, port, String::new());
+                match client.hello() {
+                    Ok(hello) => {
+                        self.status =
+                            format!("Terhubung: {} ({})", hello.store_name, hello.time_zone);
+                        self.sync_now(&client);
+                    }
+                    Err(error) => self.status = format!("Gagal: {error}"),
+                }
             }
             Err(reason) => self.status = reason,
+        }
+    }
+
+    /// Pulls the phone export into the local copy right away.
+    fn sync_now(&mut self, client: &crate::net::client::ReportClient) {
+        let Some(database) = &self.database else {
+            self.status = "Salinan belum siap.".to_string();
+            return;
+        };
+        let connection = database.lock().expect("database lock");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis() as i64)
+            .unwrap_or(0);
+        match crate::sync::pull_once(&connection, client, &self.connection.host, now) {
+            Ok(outcome) => {
+                self.saved_orders = store::orders(&connection)
+                    .map(|rows| rows.len())
+                    .unwrap_or(0);
+                self.last_sync = store::sync_state(&connection)
+                    .ok()
+                    .flatten()
+                    .map(|(source, at, _)| format!("{source} · {at}"));
+                self.status = format!(
+                    "Tersinkron: {} baru, {} dilewati",
+                    outcome.written, outcome.skipped
+                );
+            }
+            Err(error) => self.status = format!("Sync gagal: {error}"),
         }
     }
 }
@@ -158,7 +195,7 @@ impl eframe::App for DesktopApp {
             ui.separator();
             match self.tab {
                 ReportTab::Transactions => {
-                    ui.label("Belum ada data langsung; tampilkan salinan lokal.");
+                    ui.label("Transaksi dari salinan lokal; sinkron otomatis setiap 60 detik saat terhubung.");
                 }
                 ReportTab::Products => {
                     ui.label("Ringkasan produk dari salinan lokal menyusul.");

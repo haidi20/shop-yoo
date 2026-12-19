@@ -97,6 +97,11 @@ impl ReportClient {
         parse_hello(&self.get("/v1/hello")?)
     }
 
+    /// Streams the JSONL exchange file used to fill the local copy.
+    pub fn export(&self) -> Result<String, ClientError> {
+        self.get("/v1/export?format=jsonl")
+    }
+
     /// Fetch for the report body; JSON parsing arrives with the phone server.
     pub fn report(&self, request: &ReportRequest) -> Result<ReportResult, ClientError> {
         let body = self.get(&format!("/v1/report?{}", request.query()))?;
