@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use eframe::egui;
 
 use crate::export::{render, transactions_table, write_file, ExportFormat};
@@ -126,18 +126,173 @@ pub enum ReportTab {
     Products,
 }
 
-/// Reads `dd/mm/yyyy` (also `d-m-yyyy`) as a date.
-pub fn parse_day(text: &str) -> Option<NaiveDate> {
-    let text = text.trim();
-    let separator = if text.contains('/') { '/' } else { '-' };
-    let mut parts = text.split(separator);
-    let day: u32 = parts.next()?.trim().parse().ok()?;
-    let month: u32 = parts.next()?.trim().parse().ok()?;
-    let year: i32 = parts.next()?.trim().parse().ok()?;
-    if parts.next().is_some() {
-        return None;
+/// Short date label used by the range buttons, e.g. `18 Des 2026`.
+pub fn date_label(date: NaiveDate) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+    ];
+    format!(
+        "{} {} {}",
+        date.day(),
+        MONTHS[date.month0() as usize],
+        date.year()
+    )
+}
+
+/// First day of the calendar month shown for `date`.
+pub fn month_start(date: NaiveDate) -> NaiveDate {
+    NaiveDate::from_ymd_opt(date.year(), date.month(), 1).unwrap_or(date)
+}
+
+/// Shifts `date` by whole months, clamping the day to the target month.
+pub fn shift_month(date: NaiveDate, months: i32) -> NaiveDate {
+    let index = date.year() * 12 + date.month0() as i32 + months;
+    let (year, month0) = (index.div_euclid(12), index.rem_euclid(12) as u32);
+    let first = NaiveDate::from_ymd_opt(year, month0 + 1, 1).unwrap_or(date);
+    let next_month = if month0 == 11 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month0 + 2, 1)
     }
-    NaiveDate::from_ymd_opt(year, month, day)
+    .unwrap_or(first);
+    let last_day = next_month.pred_opt().unwrap_or(first).day();
+    NaiveDate::from_ymd_opt(year, month0 + 1, date.day().min(last_day)).unwrap_or(first)
+}
+
+/// Month and year header of the calendar, e.g. `Desember 2026`.
+pub fn month_label(date: NaiveDate) -> String {
+    const MONTHS: [&str; 12] = [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember",
+    ];
+    format!("{} {}", MONTHS[date.month0() as usize], date.year())
+}
+
+/// Six weeks of the month containing `month`, Monday first, padded with
+/// `None` so the grid never changes height between months.
+pub fn month_grid(month: NaiveDate) -> Vec<Option<NaiveDate>> {
+    let first = month_start(month);
+    let offset = u64::from(first.weekday().num_days_from_monday());
+    let start = first - chrono::Days::new(offset);
+    (0..42)
+        .map(|index| start.checked_add_days(chrono::Days::new(index)))
+        .collect()
+}
+
+/// Clicked day of a calendar popup, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarChoice {
+    Day(NaiveDate),
+    PreviousMonth,
+    NextMonth,
+}
+
+/// Draws one month as a grid; returns the clicked cell.
+pub fn calendar(
+    ui: &mut egui::Ui,
+    month: &mut NaiveDate,
+    selected: Option<NaiveDate>,
+    palette: Palette,
+) -> Option<CalendarChoice> {
+    let mut choice = None;
+    ui.horizontal(|ui| {
+        if ui.button("<").on_hover_text("Bulan sebelumnya").clicked() {
+            choice = Some(CalendarChoice::PreviousMonth);
+        }
+        ui.label(
+            egui::RichText::new(month_label(*month))
+                .strong()
+                .color(palette.foreground),
+        );
+        if ui.button(">").on_hover_text("Bulan berikutnya").clicked() {
+            choice = Some(CalendarChoice::NextMonth);
+        }
+    });
+    ui.horizontal(|ui| {
+        for day in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"] {
+            ui.add_sized(
+                [24.0, 18.0],
+                egui::Label::new(egui::RichText::new(day).small().color(palette.muted)),
+            );
+        }
+    });
+    egui::Grid::new("calendar")
+        .spacing([2.0, 2.0])
+        .show(ui, |ui| {
+            for (index, cell) in month_grid(*month).into_iter().enumerate() {
+                match cell {
+                    Some(date) => {
+                        let is_selected = selected == Some(date);
+                        let label = if is_selected {
+                            egui::RichText::new(date.day().to_string()).color(palette.on_accent)
+                        } else {
+                            egui::RichText::new(date.day().to_string())
+                        };
+                        let button = egui::Button::new(label)
+                            .min_size(egui::vec2(24.0, 22.0))
+                            .selected(is_selected);
+                        if ui.add(button).clicked() {
+                            choice = Some(CalendarChoice::Day(date));
+                        }
+                    }
+                    None => {
+                        ui.add_sized([24.0, 22.0], egui::Label::new(" "));
+                    }
+                }
+                if index % 7 == 6 {
+                    ui.end_row();
+                }
+            }
+        });
+    choice
+}
+
+/// Pops the calendar under `button_text`; returns the picked day.
+pub fn date_picker(
+    ui: &mut egui::Ui,
+    id: &str,
+    button_text: String,
+    value: Option<NaiveDate>,
+    today: NaiveDate,
+    palette: Palette,
+) -> Option<NaiveDate> {
+    let mut picked = None;
+    let memory_id = egui::Id::new(("date-picker", id));
+    let mut month = ui.data_mut(|data| {
+        data.get_temp_mut_or_insert_with(memory_id, || value.unwrap_or(today))
+            .to_owned()
+    });
+    ui.menu_button(button_text, |ui| {
+        match calendar(ui, &mut month, value, palette) {
+            Some(CalendarChoice::Day(date)) => {
+                picked = Some(date);
+                ui.close();
+            }
+            Some(CalendarChoice::PreviousMonth) => {
+                month = month_start(shift_month(month_start(month), -1));
+            }
+            Some(CalendarChoice::NextMonth) => {
+                month = month_start(shift_month(month_start(month), 1));
+            }
+            None => {}
+        }
+        if ui.button("Hari ini").clicked() {
+            picked = Some(today);
+            ui.close();
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(memory_id, month));
+    picked
 }
 
 /// Store zone, falling back to WITA for an unknown name.
@@ -220,8 +375,6 @@ pub struct DesktopApp {
     last_sync: Option<String>,
     transactions_period: Period,
     products_period: Period,
-    range_start: String,
-    range_end: String,
     transactions_summary: Summary,
     products_summary: Summary,
     shown_periods: (Period, Period),
@@ -245,8 +398,6 @@ impl Default for DesktopApp {
             last_sync: None,
             transactions_period: Period::default(),
             products_period: Period::default(),
-            range_start: String::new(),
-            range_end: String::new(),
             transactions_summary: Summary::default(),
             products_summary: Summary::default(),
             shown_periods: (Period::default(), Period::default()),
@@ -310,31 +461,61 @@ impl DesktopApp {
         before != *period
     }
 
-    /// Two date fields shown only for `Rentang`.
+    /// Two calendar pickers shown only for `Rentang`; no manual typing.
     fn range_fields(
         ui: &mut egui::Ui,
+        id: &str,
         period: &mut Period,
-        start_text: &mut String,
-        end_text: &mut String,
+        today: NaiveDate,
+        palette: Palette,
     ) -> bool {
         let mut changed = false;
         if period.preset != Preset::Range {
             return changed;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Mulai");
-            changed |= ui.text_edit_singleline(start_text).changed();
+            let start_text = period
+                .start
+                .map(date_label)
+                .unwrap_or_else(|| "Pilih tanggal".to_string());
+            if let Some(day) = date_picker(
+                ui,
+                &format!("{id}-start"),
+                start_text,
+                period.start,
+                today,
+                palette,
+            ) {
+                if period.start != Some(day) {
+                    period.start = Some(day);
+                    if period.end.is_some_and(|end| end < day) {
+                        period.end = Some(day);
+                    }
+                    changed = true;
+                }
+            }
             ui.label("Selesai");
-            changed |= ui.text_edit_singleline(end_text).changed();
-            if let Some(day) = parse_day(start_text) {
-                changed |= period.start != Some(day);
-                period.start = Some(day);
+            let end_text = period
+                .end
+                .map(date_label)
+                .unwrap_or_else(|| "Pilih tanggal".to_string());
+            if let Some(day) = date_picker(
+                ui,
+                &format!("{id}-end"),
+                end_text,
+                period.end,
+                today,
+                palette,
+            ) {
+                if period.end != Some(day) {
+                    period.end = Some(day);
+                    if period.start.is_some_and(|start| start > day) {
+                        period.start = Some(day);
+                    }
+                    changed = true;
+                }
             }
-            if let Some(day) = parse_day(end_text) {
-                changed |= period.end != Some(day);
-                period.end = Some(day);
-            }
-            ui.label("dd/mm/yyyy");
         });
         changed
     }
@@ -495,6 +676,10 @@ impl eframe::App for DesktopApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         apply_theme(context, self.theme);
         let palette = *self.palette();
+        let today = {
+            let now = chrono::Utc::now().with_timezone(&store_zone());
+            now.date_naive()
+        };
         self.poll_scan();
         if self.scanning {
             context.request_repaint_after(std::time::Duration::from_millis(120));
@@ -607,9 +792,10 @@ impl eframe::App for DesktopApp {
                     changed |= Self::period_chips(ui, &mut self.transactions_period);
                     changed |= Self::range_fields(
                         ui,
+                        "transactions",
                         &mut self.transactions_period,
-                        &mut self.range_start,
-                        &mut self.range_end,
+                        today,
+                        palette,
                     );
                     ui.separator();
                     summary_cards(ui, &self.transactions_summary, palette);
@@ -620,9 +806,10 @@ impl eframe::App for DesktopApp {
                     changed |= Self::period_chips(ui, &mut self.products_period);
                     changed |= Self::range_fields(
                         ui,
+                        "products",
                         &mut self.products_period,
-                        &mut self.range_start,
-                        &mut self.range_end,
+                        today,
+                        palette,
                     );
                     ui.separator();
                     summary_cards(ui, &self.products_summary, palette);
@@ -799,16 +986,36 @@ mod tests {
     }
 
     #[test]
-    fn a_day_is_read_from_the_range_fields() {
+    fn a_picked_day_is_labelled_and_the_month_grid_is_stable() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        assert_eq!(date_label(day), "12 Des 2026");
+        assert_eq!(month_label(day), "Desember 2026");
+        // Desember 2026 starts on a Tuesday; the grid pads the Monday before.
+        let grid = month_grid(day);
+        assert_eq!(grid.len(), 42);
         assert_eq!(
-            parse_day("12/12/2026"),
-            NaiveDate::from_ymd_opt(2026, 12, 12)
+            grid[0],
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap())
         );
-        assert_eq!(parse_day(" 1-2-2026 "), NaiveDate::from_ymd_opt(2026, 2, 1));
-        assert_eq!(parse_day("31/02/2026"), None);
-        assert_eq!(parse_day("12/2026"), None);
-        assert_eq!(parse_day("12/12/2026/1"), None);
-        assert_eq!(parse_day(""), None);
+        assert_eq!(grid[1], day.with_day(1));
+        assert!(grid.contains(&Some(day)));
+    }
+
+    #[test]
+    fn months_shift_and_clamp_the_day() {
+        let january_31 = NaiveDate::from_ymd_opt(2026, 1, 31).unwrap();
+        assert_eq!(
+            shift_month(january_31, 1),
+            NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
+        );
+        assert_eq!(
+            shift_month(NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(), -1),
+            NaiveDate::from_ymd_opt(2025, 12, 15).unwrap()
+        );
+        assert_eq!(
+            month_start(NaiveDate::from_ymd_opt(2026, 1, 31).unwrap()),
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()
+        );
     }
 
     #[test]

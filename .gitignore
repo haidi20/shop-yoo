@@ -58,3 +58,4 @@ testdata/frames/
 
 # Local copy database created at runtime by the desktop app
 desktop/data/
+data/
