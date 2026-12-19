@@ -1,6 +1,11 @@
 # Perencanaan: Import Catatan Penjualan CSV (nama produk mengikuti JSONL)
 
-Status: rencana (2026-12-19). Belum dikerjakan.
+Status: dikerjakan (2026-12-19). Parser CSV, peta nama, preview, dan batch import
+sudah ada di `rust-core/report-engine/src/transfer/` (`csv.rs`, `import.rs`) dengan
+test di `rust-core/report-engine/tests/transfer.rs`. Format dideteksi dari isi file
+(baris pertama `{` -> JSONL, selain itu CSV), bukan dari ekstensi. Gate Rust
+(`fmt`, `clippy -D warnings`, `cargo test --workspace`) dan
+`:feature:order:testDebugUnitTest` hijau.
 Acuan: `docs/laporan-import-export.md` (import JSONL kanonik), `docs/laporan-ux.md`,
 `docs/report-rust-db-plan.md` §16.1 (Room satu-satunya penulis DB).
 

@@ -224,15 +224,15 @@ pub fn parse_sales_csv(text: &str, zone: Tz) -> Result<CsvSalesFile, TransferErr
 /// spelling (`+-` for `±`, case, extra spaces, `ML` for `ml`) it is matched
 /// after normalisation. No fuzzy guessing: an unknown name returns `None`.
 pub fn kind_for_catalog_name(name: &str) -> Option<ProductKind> {
-    let wanted = normalize_name(name);
+    let wanted = normalize_catalog_name(name);
     SALES_COLUMNS
         .iter()
         .map(|column| column.kind)
-        .find(|kind| normalize_name(kind.jsonl_name()) == wanted)
+        .find(|kind| normalize_catalog_name(kind.jsonl_name()) == wanted)
 }
 
 /// Lowercase, trim, collapse spaces, unify `±` and the unit case.
-fn normalize_name(name: &str) -> String {
+pub fn normalize_catalog_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut last_space = true;
     for ch in name.trim().chars() {

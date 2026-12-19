@@ -210,6 +210,97 @@ fn count(connection: &Connection, sql: &str) -> i64 {
         .expect("count")
 }
 
+/// Small sales CSV fixture in the owner's spreadsheet layout: two header
+/// lines, a month block, one sale with two products and a monthly `TOTAL`.
+const SALES_CSV: &str = "\
+No.,TANGGAL,NAMA,TT/IG/WA,Qty (bks),,,,THERMAL BAG,,CUKO,,ALAMAT,HARGA,,,,TAS,,CUKO,,DISC/PROMO,TOTAL,KETERANGAN
+,,,,BULAT,PEMSOY,SELAM,LENJER,BESAR,KECIL,250ml,150ml,,BULAT,PEMSOY,SELAM,LENJER,BESAR,KECIL,250ml,150ml,,,,
+OKTOBER 2026
+1,1 October 2026,R - Pelanggan 1,WA,3,1,,,,,,,,80000,50000,86000,85000,8000,6000,15000,9000,,290000,
+TOTAL,,,,3,1,,,,,,,,,,,,,,,,,,290000,
+";
+
+#[test]
+fn csv_sales_import_as_orders_and_new_products() {
+    let target = Fixture::new("sales-csv-target");
+    target.create();
+    let db = Connection::open(&target.path).expect("db");
+    db.execute_batch(
+        "INSERT INTO store_settings VALUES (1, 'Cemilin Pempek', '', '', 0, 0,
+             'Asia/Makassar', NULL, 0);",
+    )
+    .expect("store");
+    drop(db);
+
+    let mut session = ImportSession::open(SALES_CSV.as_bytes().to_vec()).expect("open csv");
+    assert!(session.is_csv());
+    let preview = session
+        .preview(&target.path(), ConflictPolicy::SkipExisting)
+        .expect("preview");
+    assert_eq!(preview.counts.error, 0, "errors: {:?}", preview.errors);
+    assert_eq!(preview.orders, 1);
+    assert_eq!(preview.items, 2);
+    // Both product names are unknown to the empty catalog.
+    assert_eq!(preview.catalog, 2);
+    assert!(!preview.has_store, "a sales CSV carries no store row");
+
+    let batch = session.next_batch(100).expect("batch").expect("some");
+    let order = batch
+        .entries
+        .iter()
+        .find_map(|entry| match &entry.row {
+            TransferRow::Order(order) => Some(order.clone()),
+            _ => None,
+        })
+        .expect("one order");
+    assert!(order.id > 0);
+    assert_eq!(order.customer_name, "Pelanggan 1");
+    assert_eq!(order.instructions, "Reseller");
+    assert_eq!(order.mode, "CatalogOrder");
+    assert_eq!(order.grand_total, 290_000);
+    assert!(order.date_text.ends_with("00:00"), "{}", order.date_text);
+    let quantities: Vec<i64> = order.items.iter().map(|item| item.qty).collect();
+    assert_eq!(quantities, vec![3, 1]);
+    assert!(order.items.iter().all(|item| !item.product_id.is_empty()));
+    assert!(order
+        .items
+        .iter()
+        .all(|item| item.name.starts_with("Pempek")));
+}
+
+#[test]
+fn csv_import_twice_is_a_no_op() {
+    let target = Fixture::new("sales-csv-idempotent");
+    target.create();
+    let first = import_all(
+        &target.path(),
+        SALES_CSV.as_bytes().to_vec(),
+        ConflictPolicy::SkipExisting,
+    );
+    apply(&target.path(), &first.0);
+    let second = import_all(
+        &target.path(),
+        SALES_CSV.as_bytes().to_vec(),
+        ConflictPolicy::SkipExisting,
+    );
+    assert!(
+        second
+            .1
+            .iter()
+            .all(|action| *action == TransferAction::Skip),
+        "second import must skip: {:?}",
+        second.1
+    );
+}
+
+#[test]
+fn csv_without_any_sale_is_rejected_as_unknown_format() {
+    assert_eq!(
+        ImportSession::open(b"just some text\n".to_vec()).err(),
+        Some(TransferError::FormatUnsupported)
+    );
+}
+
 #[test]
 fn jsonl_round_trip_into_empty_database_is_identical_per_table() {
     let source = Fixture::new("round-trip-source");
@@ -712,13 +803,15 @@ fn apply(db_path: &str, rows: &[TransferRow]) {
                     .execute("DELETE FROM order_items WHERE order_id = ?1", [order.id])
                     .expect("items");
                 for item in &order.items {
+                    // Room treats id 0 as "new row" and assigns a fresh one.
+                    let item_id = (item.id != 0).then_some(item.id);
                     connection
                         .execute(
                             "INSERT INTO order_items (id, order_id, product_id, name,
                              subtitle, price, qty, badge_label, position)
                              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
                             rusqlite::params![
-                                item.id,
+                                item_id,
                                 order.id,
                                 item.product_id,
                                 item.name,

@@ -257,7 +257,9 @@ fun OrderRoute(
     }
 
     // SAF: the import file is copied to the cache as-is (no parsing), then
-    // Rust opens it. The copy is deleted when the sheet closes.
+    // Rust opens it and decides the format from the content (JSONL backup or
+    // sales CSV), never from the extension. The copy is deleted when the
+    // sheet closes.
     val openImportFile = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
@@ -266,7 +268,7 @@ fun OrderRoute(
         importState = ImportUiState.Validating
         scope.launch {
             releaseImport()
-            val cacheFile = File(context.cacheDir, "import-${System.nanoTime()}.jsonl")
+            val cacheFile = File(context.cacheDir, "import-${System.nanoTime()}.data")
             val result = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     cacheFile.outputStream().use { output -> input.copyTo(output) }

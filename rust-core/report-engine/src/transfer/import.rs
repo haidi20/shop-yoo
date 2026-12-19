@@ -1,4 +1,4 @@
-//! Import of a JSONL backup: parse, validate, preview, and batch.
+//! Import of a backup or a sales CSV: parse, validate, preview, and batch.
 //!
 //! Rust alone decides what happens to each row; the caller only writes the
 //! batches it receives and acknowledges them. The database is opened
@@ -6,16 +6,25 @@
 //! or migrate it. Memory stays bounded: the file bytes (or the cache path they
 //! were spooled to) plus one action byte per line, and one batch of parsed rows
 //! at a time.
+//!
+//! Two input formats share the same session, chosen by the content of the
+//! first line, never by the file extension: a JSONL backup starts with `{`
+//! and is verified with its meta line and footer checksum; anything else is
+//! read as the warung sales CSV, whose rows become ordinary orders and
+//! catalog products before the preview.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
+use chrono::{TimeZone, Utc};
+use chrono_tz::Tz;
 use rusqlite::Connection;
 
 use crate::db::open_read_only;
 
 use super::base64::decode as decode_base64;
+use super::csv::{self, CsvSale};
 use super::error::TransferError;
 use super::json::{self, JsonValue};
 use super::model::{
@@ -31,6 +40,10 @@ use super::{FORMAT_NAME, FORMAT_VERSION};
 pub const MAX_REPORTED_ERRORS: u32 = 100;
 /// Largest file accepted, matching the plan (2 GB).
 pub const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Largest sales CSV accepted: the file is parsed in memory, unlike a JSONL
+/// backup that is read line by line. A hand-written spreadsheet stays far
+/// below this.
+pub const MAX_CSV_BYTES: u64 = 32 * 1024 * 1024;
 /// Largest number of lines accepted.
 pub const MAX_IMPORT_LINES: usize = 10_000_000;
 /// Largest logo accepted from a file.
@@ -45,6 +58,10 @@ const MAX_PHONE_CHARS: usize = 32;
 const MAX_PAYMENT_NAME_CHARS: usize = 64;
 /// Largest accepted quantity; the order screen keeps `qty` in `0..=MAX_QTY`.
 const MAX_QTY: i64 = 999;
+/// Badge colors of a product created from the CSV: the peachy default pair
+/// used by the seeded catalog.
+const DEFAULT_BADGE_COLOR1: i64 = 0xFFD6A874_u32 as i64;
+const DEFAULT_BADGE_COLOR2: i64 = 0xFF7D5836_u32 as i64;
 
 /// Action byte of one line: none (meta) or a decided outcome.
 const ACTION_NONE: u8 = 0;
@@ -78,6 +95,8 @@ pub struct ImportSession {
     meta: Meta,
     /// Action per line (index 0 is the meta line, the last is the footer).
     actions: Vec<u8>,
+    /// 1-based file line of each entry, for error and progress text.
+    lines: Vec<u32>,
     errors: Vec<TransferLineError>,
     total_errors: u32,
     counts: TransferCounts,
@@ -93,6 +112,17 @@ pub struct ImportSession {
     /// Rows parsed at preview time, so `next_batch` never re-reads the file.
     values: Vec<LineValue>,
     summary: TransferSummary,
+    /// Whether the file is a JSONL backup or the sales CSV.
+    format: SourceFormat,
+}
+
+/// Input format of one session, decided from the first line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceFormat {
+    /// Canonical backup with meta line and checksummed footer.
+    Jsonl,
+    /// Warung sales CSV written in a spreadsheet.
+    Csv,
 }
 
 /// Where the file bytes live.
@@ -155,6 +185,24 @@ impl Source {
         let line = line.strip_suffix(b"\n").unwrap_or(&line);
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         Ok(String::from_utf8_lossy(line).into_owned())
+    }
+
+    /// Whole file as text, only for the CSV format, which is capped at
+    /// [`MAX_CSV_BYTES`] and parsed in one pass.
+    fn all_text(&self) -> Result<String, TransferError> {
+        let bytes = match self {
+            Self::Memory(bytes) => bytes.clone(),
+            Self::Spooled { path, len, .. } => {
+                if *len > MAX_CSV_BYTES {
+                    return Err(TransferError::FileUnreadable);
+                }
+                std::fs::read(path).map_err(|_| TransferError::FileUnreadable)?
+            }
+        };
+        if bytes.len() as u64 > MAX_CSV_BYTES {
+            return Err(TransferError::FileUnreadable);
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 
@@ -229,7 +277,21 @@ impl ImportSession {
         Ok(session)
     }
 
+    /// Format detected from the first line: JSONL backup or sales CSV.
+    pub fn is_csv(&self) -> bool {
+        self.format == SourceFormat::Csv
+    }
+
     fn from_source(source: Source) -> Result<Self, TransferError> {
+        if first_line_is_json(&source)? {
+            Self::from_jsonl_source(source)
+        } else {
+            Self::from_csv_source(source)
+        }
+    }
+
+    /// Session over a JSONL backup: scan lines, verify footer and checksum.
+    fn from_jsonl_source(source: Source) -> Result<Self, TransferError> {
         let len = source.len();
         let mut starts = Vec::new();
         let mut offset = 0u64;
@@ -358,6 +420,7 @@ impl ImportSession {
         };
         Ok(Self {
             actions: vec![ACTION_NONE; starts.len()],
+            lines: (1..=starts.len() as u32).collect(),
             values: vec![LineValue::None; starts.len()],
             source: Some(source),
             reopen_path: None,
@@ -375,6 +438,52 @@ impl ImportSession {
             cursor: 1,
             last_batch: Vec::new(),
             summary: TransferSummary::default(),
+            format: SourceFormat::Jsonl,
+        })
+    }
+
+    /// Session over the sales CSV: the rows are built at preview time, so
+    /// only the source is kept here. The file is parsed once here as well so
+    /// a file that is not a sales sheet is rejected at open, like a bad backup.
+    fn from_csv_source(source: Source) -> Result<Self, TransferError> {
+        // The zone only fills `created_at`; any zone can decide whether the
+        // file holds sale rows at all.
+        let check = csv::parse_sales_csv(&source.all_text()?, Tz::UTC)?;
+        if check.sales.is_empty() && check.errors.is_empty() {
+            return Err(TransferError::FormatUnsupported);
+        }
+        Ok(Self {
+            actions: vec![ACTION_NONE],
+            lines: vec![1],
+            values: vec![LineValue::None],
+            source: Some(source),
+            reopen_path: None,
+            starts: vec![0],
+            meta: Meta {
+                version: FORMAT_VERSION,
+                db_schema: 0,
+                app_version: "Catatan penjualan (CSV)".to_string(),
+                exported_at: String::new(),
+                // The CSV only carries orders and, when needed, products.
+                scope: TransferScope {
+                    orders: true,
+                    catalog: true,
+                    ..TransferScope::default()
+                },
+            },
+            errors: Vec::new(),
+            total_errors: 0,
+            counts: TransferCounts::default(),
+            orders: 0,
+            items: 0,
+            catalog: 0,
+            payment_methods: 0,
+            has_store: false,
+            policy: None,
+            cursor: 1,
+            last_batch: Vec::new(),
+            summary: TransferSummary::default(),
+            format: SourceFormat::Csv,
         })
     }
 
@@ -400,124 +509,51 @@ impl ImportSession {
         self.catalog = 0;
         self.payment_methods = 0;
         self.has_store = false;
-        let mut seen_orders: HashSet<i64> = HashSet::new();
-        let mut seen_catalog: HashSet<String> = HashSet::new();
-        let mut seen_payment: HashSet<String> = HashSet::new();
-        let mut seen_singletons: HashSet<&'static str> = HashSet::new();
         let lookups = Lookups::new(&connection)?;
-        for index in 1..self.starts.len() - 1 {
-            let text = self.text(index)?;
-            let line_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-            match parse_line(&text, &self.meta) {
-                Ok(row) => {
-                    self.values[index] = LineValue::Row(Box::new(row.clone()));
-                    let decision = match &row {
-                        TransferRow::Order(order) => {
-                            self.orders = self.orders.saturating_add(1);
-                            self.items = self.items.saturating_add(order.items.len() as u32);
-                            if order.id <= 0 {
-                                Err("id pesanan harus lebih dari 0".to_string())
-                            } else if !seen_orders.insert(order.id) {
-                                Err(format!("pesanan {} muncul dua kali", order.id))
-                            } else {
-                                lookups.order_action(order, policy)
-                            }
-                        }
-                        TransferRow::CatalogProduct(product) => {
-                            self.catalog = self.catalog.saturating_add(1);
-                            if product.name.chars().count() > MAX_NAME_CHARS {
-                                Err("nama produk maksimal 200 karakter".to_string())
-                            } else if !seen_catalog.insert(product.id.clone()) {
-                                Err(format!("produk {} muncul dua kali", product.id))
-                            } else {
-                                lookups.key_action(
-                                    "SELECT 1 FROM catalog_products WHERE id = ?1",
-                                    &product.id,
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::CatalogMeta(_) => {
-                            if !seen_singletons.insert("catalog_meta") {
-                                Err("penanda katalog muncul dua kali".to_string())
-                            } else {
-                                lookups.singleton_action(
-                                    "SELECT 1 FROM catalog_meta WHERE id = 1",
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::PaymentMethod(method) => {
-                            self.payment_methods = self.payment_methods.saturating_add(1);
-                            if method.name.chars().count() > MAX_PAYMENT_NAME_CHARS {
-                                Err("nama metode bayar maksimal 64 karakter".to_string())
-                            } else if !seen_payment.insert(method.id.clone()) {
-                                Err(format!("metode bayar {} muncul dua kali", method.id))
-                            } else {
-                                lookups.key_action(
-                                    "SELECT 1 FROM payment_methods WHERE id = ?1",
-                                    &method.id,
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::PaymentMethodMeta(_) => {
-                            if !seen_singletons.insert("payment_method_meta") {
-                                Err("penanda metode bayar muncul dua kali".to_string())
-                            } else {
-                                lookups.singleton_action(
-                                    "SELECT 1 FROM payment_method_meta WHERE id = 1",
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::StoreSettings(store) => {
-                            self.has_store = true;
-                            if store.name.chars().count() > MAX_STORE_NAME_CHARS {
-                                Err("nama toko maksimal 100 karakter".to_string())
-                            } else if store.phone.chars().count() > MAX_PHONE_CHARS {
-                                Err("telepon toko maksimal 32 karakter".to_string())
-                            } else if !seen_singletons.insert("store") {
-                                Err("setelan toko muncul dua kali".to_string())
-                            } else {
-                                lookups.singleton_action(
-                                    "SELECT 1 FROM store_settings WHERE id = 1",
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::DeviceSettings(_) => {
-                            if !seen_singletons.insert("device") {
-                                Err("setelan perangkat muncul dua kali".to_string())
-                            } else {
-                                lookups.singleton_action(
-                                    "SELECT 1 FROM device_settings WHERE id = 1",
-                                    policy,
-                                )
-                            }
-                        }
-                        TransferRow::CameraProfile(camera) => lookups.camera_action(camera, policy),
-                        TransferRow::TableRevision(revision) => {
-                            lookups.revision_action(revision, policy)
-                        }
-                    };
-                    match decision {
-                        Ok(TransferAction::Insert) => {
-                            self.actions[index] = ACTION_INSERT;
-                            self.counts.insert = self.counts.insert.saturating_add(1);
-                        }
-                        Ok(TransferAction::Replace) => {
-                            self.actions[index] = ACTION_REPLACE;
-                            self.counts.update = self.counts.update.saturating_add(1);
-                        }
-                        Ok(TransferAction::Skip) => {
-                            self.actions[index] = ACTION_SKIP;
-                            self.counts.skip = self.counts.skip.saturating_add(1);
-                        }
-                        Err(reason) => self.reject(index, line_number, reason),
-                    }
+        let mut seen = Seen::default();
+        match self.format {
+            SourceFormat::Jsonl => {
+                for index in 1..self.starts.len() - 1 {
+                    let text = self.text(index)?;
+                    let line_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+                    let parsed = parse_line(&text, &self.meta);
+                    self.decide(index, line_number, parsed, policy, &lookups, &mut seen);
                 }
-                Err(reason) => self.reject(index, line_number, reason),
+            }
+            SourceFormat::Csv => {
+                let text = match &self.source {
+                    Some(source) => source.all_text()?,
+                    None => {
+                        return Err(TransferError::InvalidState {
+                            reason: "file sudah selesai diproses".to_string(),
+                        })
+                    }
+                };
+                // The store zone decides what a date like `1 October 2026`
+                // means; without a store row the device zone is used.
+                let zone = lookups.store_zone().unwrap_or(Tz::UTC);
+                let parsed = csv::parse_sales_csv(&text, zone)?;
+                if parsed.sales.is_empty() && parsed.errors.is_empty() {
+                    // Nothing sale-like in the file: same answer as a random
+                    // file, instead of a successful import of zero rows.
+                    return Err(TransferError::FormatUnsupported);
+                }
+                let file_hash = super::sha256::hex(text.as_bytes());
+                // Rows of the CSV become the whole session; the text lines
+                // of the file are not reported one by one.
+                self.starts = vec![0];
+                self.actions = vec![ACTION_NONE];
+                self.lines = vec![1];
+                self.values = vec![LineValue::None];
+                self.cursor = 1;
+                for (row, line_number) in csv_rows(parsed, &lookups, &file_hash) {
+                    let index = self.starts.len();
+                    self.starts.push(0);
+                    self.actions.push(ACTION_NONE);
+                    self.lines.push(line_number);
+                    self.values.push(LineValue::None);
+                    self.decide(index, line_number, row, policy, &lookups, &mut seen);
+                }
             }
         }
         // Every line is parsed now; release the file (and its spool copy).
@@ -539,6 +575,127 @@ impl ImportSession {
         })
     }
 
+    /// Applies the action decision of one parsed row.
+    fn decide(
+        &mut self,
+        index: usize,
+        line_number: u32,
+        parsed: Result<TransferRow, String>,
+        policy: ConflictPolicy,
+        lookups: &Lookups<'_>,
+        seen: &mut Seen,
+    ) {
+        match parsed {
+            Ok(row) => {
+                self.values[index] = LineValue::Row(Box::new(row.clone()));
+                let decision = match &row {
+                    TransferRow::Order(order) => {
+                        self.orders = self.orders.saturating_add(1);
+                        self.items = self.items.saturating_add(order.items.len() as u32);
+                        if order.id <= 0 {
+                            Err("id pesanan harus lebih dari 0".to_string())
+                        } else if !seen.orders.insert(order.id) {
+                            Err(format!("pesanan {} muncul dua kali", order.id))
+                        } else {
+                            lookups.order_action(order, policy)
+                        }
+                    }
+                    TransferRow::CatalogProduct(product) => {
+                        self.catalog = self.catalog.saturating_add(1);
+                        if product.name.chars().count() > MAX_NAME_CHARS {
+                            Err("nama produk maksimal 200 karakter".to_string())
+                        } else if !seen.catalog.insert(product.id.clone()) {
+                            Err(format!("produk {} muncul dua kali", product.id))
+                        } else {
+                            lookups.key_action(
+                                "SELECT 1 FROM catalog_products WHERE id = ?1",
+                                &product.id,
+                                policy,
+                            )
+                        }
+                    }
+                    TransferRow::CatalogMeta(_) => {
+                        if !seen.singletons.insert("catalog_meta") {
+                            Err("penanda katalog muncul dua kali".to_string())
+                        } else {
+                            lookups
+                                .singleton_action("SELECT 1 FROM catalog_meta WHERE id = 1", policy)
+                        }
+                    }
+                    TransferRow::PaymentMethod(method) => {
+                        self.payment_methods = self.payment_methods.saturating_add(1);
+                        if method.name.chars().count() > MAX_PAYMENT_NAME_CHARS {
+                            Err("nama metode bayar maksimal 64 karakter".to_string())
+                        } else if !seen.payments.insert(method.id.clone()) {
+                            Err(format!("metode bayar {} muncul dua kali", method.id))
+                        } else {
+                            lookups.key_action(
+                                "SELECT 1 FROM payment_methods WHERE id = ?1",
+                                &method.id,
+                                policy,
+                            )
+                        }
+                    }
+                    TransferRow::PaymentMethodMeta(_) => {
+                        if !seen.singletons.insert("payment_method_meta") {
+                            Err("penanda metode bayar muncul dua kali".to_string())
+                        } else {
+                            lookups.singleton_action(
+                                "SELECT 1 FROM payment_method_meta WHERE id = 1",
+                                policy,
+                            )
+                        }
+                    }
+                    TransferRow::StoreSettings(store) => {
+                        self.has_store = true;
+                        if store.name.chars().count() > MAX_STORE_NAME_CHARS {
+                            Err("nama toko maksimal 100 karakter".to_string())
+                        } else if store.phone.chars().count() > MAX_PHONE_CHARS {
+                            Err("telepon toko maksimal 32 karakter".to_string())
+                        } else if !seen.singletons.insert("store") {
+                            Err("setelan toko muncul dua kali".to_string())
+                        } else {
+                            lookups.singleton_action(
+                                "SELECT 1 FROM store_settings WHERE id = 1",
+                                policy,
+                            )
+                        }
+                    }
+                    TransferRow::DeviceSettings(_) => {
+                        if !seen.singletons.insert("device") {
+                            Err("setelan perangkat muncul dua kali".to_string())
+                        } else {
+                            lookups.singleton_action(
+                                "SELECT 1 FROM device_settings WHERE id = 1",
+                                policy,
+                            )
+                        }
+                    }
+                    TransferRow::CameraProfile(camera) => lookups.camera_action(camera, policy),
+                    TransferRow::TableRevision(revision) => {
+                        lookups.revision_action(revision, policy)
+                    }
+                };
+                match decision {
+                    Ok(TransferAction::Insert) => {
+                        self.actions[index] = ACTION_INSERT;
+                        self.counts.insert = self.counts.insert.saturating_add(1);
+                    }
+                    Ok(TransferAction::Replace) => {
+                        self.actions[index] = ACTION_REPLACE;
+                        self.counts.update = self.counts.update.saturating_add(1);
+                    }
+                    Ok(TransferAction::Skip) => {
+                        self.actions[index] = ACTION_SKIP;
+                        self.counts.skip = self.counts.skip.saturating_add(1);
+                    }
+                    Err(reason) => self.reject(index, line_number, reason),
+                }
+            }
+            Err(reason) => self.reject(index, line_number, reason),
+        }
+    }
+
     /// Next batch of rows to write, or `None` when the file is done.
     pub fn next_batch(&mut self, max_rows: u32) -> Result<Option<TransferBatch>, TransferError> {
         if self.policy.is_none() {
@@ -557,17 +714,18 @@ impl ImportSession {
                 total: self.total_errors,
             });
         }
-        if self.cursor >= self.starts.len() - 1 {
+        if self.cursor >= self.end_index() {
             return Ok(None);
         }
         let limit = max_rows.max(1) as usize;
         let mut entries = Vec::new();
         let mut skipped = 0u32;
         let mut last_line = 0u32;
-        while self.cursor < self.starts.len() - 1 && entries.len() < limit {
+        while self.cursor < self.end_index() && entries.len() < limit {
             let index = self.cursor;
             self.cursor += 1;
             last_line = u32::try_from(index + 1).unwrap_or(u32::MAX);
+            last_line = self.lines.get(index).copied().unwrap_or(last_line);
             match self.actions[index] {
                 ACTION_SKIP => skipped = skipped.saturating_add(1),
                 ACTION_INSERT | ACTION_REPLACE => {
@@ -586,7 +744,7 @@ impl ImportSession {
                 _ => {}
             }
         }
-        let finished = self.cursor >= self.starts.len() - 1;
+        let finished = self.cursor >= self.end_index();
         self.last_batch = entries.iter().map(|entry| entry.action).collect();
         Ok(Some(TransferBatch {
             entries,
@@ -640,6 +798,15 @@ impl ImportSession {
         }
     }
 
+    /// First index past the payload rows: a JSONL file ends with its footer,
+    /// a CSV file has no footer.
+    fn end_index(&self) -> usize {
+        match self.format {
+            SourceFormat::Jsonl => self.starts.len().saturating_sub(1),
+            SourceFormat::Csv => self.starts.len(),
+        }
+    }
+
     /// Re-reads the caller's file after a first preview, so the user can
     /// change the conflict policy and preview again.
     fn reopen_source(&mut self) -> Result<(), TransferError> {
@@ -657,6 +824,15 @@ impl ImportSession {
             // The file belongs to the caller; only spool copies are deleted.
             owned: false,
         });
+        // A CSV preview rebuilds its rows from the file, so the previous
+        // ones are dropped first; a JSONL session keeps its line table.
+        if self.format == SourceFormat::Csv {
+            self.starts = vec![0];
+            self.actions = vec![ACTION_NONE];
+            self.lines = vec![1];
+            self.values = vec![LineValue::None];
+            self.cursor = 1;
+        }
         Ok(())
     }
 
@@ -671,6 +847,197 @@ impl ImportSession {
             });
         }
     }
+}
+
+/// Keys already seen in one preview, to reject duplicates.
+#[derive(Default)]
+struct Seen {
+    orders: HashSet<i64>,
+    catalog: HashSet<String>,
+    payments: HashSet<String>,
+    singletons: HashSet<&'static str>,
+}
+
+/// Whether the first non-blank byte starts a JSON object.
+fn first_line_is_json(source: &Source) -> Result<bool, TransferError> {
+    let head = source.range(0, source.len().min(4096))?;
+    let text = String::from_utf8_lossy(&head);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    Ok(text.trim_start().starts_with('{'))
+}
+
+/// Turns the parsed sales into import rows: one order per sale and one
+/// catalog row per product the database does not know yet.
+///
+/// Ids are derived from the file hash and the row, so importing the same
+/// file twice is a no-op and two files never collide.
+fn csv_rows(
+    file: csv::CsvSalesFile,
+    lookups: &Lookups<'_>,
+    file_hash: &str,
+) -> Vec<(Result<TransferRow, String>, u32)> {
+    let mut rows = Vec::new();
+    let mut used_ids: HashSet<i64> = HashSet::new();
+    let mut known: HashMap<String, String> = lookups.catalog_by_name();
+    let mut next_position = lookups
+        .max_catalog_position()
+        .unwrap_or(0)
+        .saturating_add(1);
+    for error in &file.errors {
+        rows.push((
+            Err(error.reason.clone()),
+            u32::try_from(error.line).unwrap_or(u32::MAX),
+        ));
+    }
+    for sale in &file.sales {
+        let line = u32::try_from(sale.line).unwrap_or(u32::MAX);
+        // Same file and row -> same id, so a second import is a no-op.
+        let mut order_id = row_id(file_hash, sale);
+        while !used_ids.insert(order_id) {
+            order_id = order_id.saturating_add(1);
+        }
+        let mut items = Vec::new();
+        for (position, item) in sale.items.iter().enumerate() {
+            let key = csv::normalize_catalog_name(&item.name);
+            let product_id = match known.get(&key) {
+                Some(id) => id.clone(),
+                None => {
+                    let id = format!("cat_csv_{}", sanitize_id(&item.name));
+                    rows.push((
+                        Ok(TransferRow::CatalogProduct(TransferCatalogProduct {
+                            id: id.clone(),
+                            name: item.name.clone(),
+                            subtitle: None,
+                            price: item.price,
+                            badge_label: item.kind.badge().to_string(),
+                            badge_color1: DEFAULT_BADGE_COLOR1,
+                            badge_color2: DEFAULT_BADGE_COLOR2,
+                            position: next_position,
+                            show_in_report: true,
+                        })),
+                        line,
+                    ));
+                    next_position = next_position.saturating_add(1);
+                    known.insert(key, id.clone());
+                    id
+                }
+            };
+            items.push(TransferOrderItem {
+                id: 0,
+                order_id,
+                product_id,
+                name: item.name.clone(),
+                subtitle: None,
+                price: item.price,
+                qty: i64::from(item.qty),
+                badge_label: item.kind.badge().to_string(),
+                position: position as i64,
+            });
+        }
+        let total = sale.total.unwrap_or_else(|| sale.computed_total());
+        let order = TransferOrder {
+            id: order_id,
+            customer_name: customer_name(&sale.customer),
+            customer_phone: String::new(),
+            date_text: date_text(sale.created_at, lookups.store_zone()),
+            mode: "CatalogOrder".to_string(),
+            payment_method: String::new(),
+            instructions: customer_note(&sale.customer),
+            discount_idr: String::new(),
+            shipping_idr: "0".to_string(),
+            tax_percent: "0".to_string(),
+            custom_charge_amount: "0".to_string(),
+            custom_charge_desc: String::new(),
+            grand_total: total.max(0),
+            created_at: sale.created_at,
+            updated_at: sale.created_at,
+            items,
+        };
+        rows.push((Ok(TransferRow::Order(order)), line));
+    }
+    rows
+}
+
+/// Positive id derived from the file hash and the row, stable across runs.
+fn row_id(file_hash: &str, sale: &CsvSale) -> i64 {
+    let key = format!(
+        "csv:{file_hash}:{}:{}:{}",
+        sale.date,
+        sale.customer,
+        sale.total.unwrap_or(0)
+    );
+    let hash = super::sha256::hex(key.as_bytes());
+    let value = i64::from_str_radix(&hash[..16], 16).unwrap_or(0);
+    // Keep it positive and away from 0 ("new row") and small ids.
+    (value & i64::MAX) | (1 << 40)
+}
+
+/// `dd/MM/yyyy HH:mm` in the store zone, the same clock the report uses.
+fn date_text(millis: i64, zone: Option<Tz>) -> String {
+    let zone = zone.unwrap_or(Tz::UTC);
+    match Utc.timestamp_millis_opt(millis).single() {
+        Some(instant) => instant
+            .with_timezone(&zone)
+            .format("%d/%m/%Y %H:%M")
+            .to_string(),
+        None => String::new(),
+    }
+}
+
+/// `R - Ani` becomes `Ani`; `-` and empty mean no name.
+fn customer_name(text: &str) -> String {
+    let text = strip_prefix_marker(text);
+    if text.trim().is_empty() || text.trim() == "-" {
+        "Pelanggan".to_string()
+    } else {
+        text.trim().to_string()
+    }
+}
+
+/// Note kept from the name prefix: reseller or ojek.
+fn customer_note(text: &str) -> String {
+    let upper = text.trim().to_uppercase();
+    if upper.starts_with("R -") || upper.starts_with("R-") {
+        "Reseller".to_string()
+    } else if upper.starts_with("J -") || upper.starts_with("J-") {
+        "Ojek".to_string()
+    } else {
+        String::new()
+    }
+}
+
+fn strip_prefix_marker(text: &str) -> &str {
+    let trimmed = text.trim();
+    for marker in ["R -", "J -", "R-", "J-"] {
+        if let Some(rest) = trimmed.strip_prefix(marker) {
+            return rest;
+        }
+    }
+    trimmed
+}
+
+/// Stable, lowercase, collision-free part of a generated catalog id.
+fn sanitize_id(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut last_separator = true;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_separator = false;
+        } else if !last_separator {
+            out.push('_');
+            last_separator = true;
+        }
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in name.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100_0000_01b3);
+    }
+    format!("{out}_{hash:x}")
 }
 
 /// Parses and validates one payload line into its database row.
@@ -899,6 +1266,51 @@ struct Lookups<'a> {
 impl<'a> Lookups<'a> {
     fn new(connection: &'a Connection) -> Result<Self, TransferError> {
         Ok(Self { connection })
+    }
+
+    /// Store zone, `None` when the store row was never saved.
+    fn store_zone(&self) -> Option<Tz> {
+        let text: String = self
+            .connection
+            .query_row(
+                "SELECT time_zone FROM store_settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .ok()?;
+        text.parse().ok()
+    }
+
+    /// Catalog products by normalised name, so a CSV column finds its row.
+    fn catalog_by_name(&self) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        let Ok(mut statement) = self
+            .connection
+            .prepare("SELECT id, name FROM catalog_products ORDER BY position, id")
+        else {
+            return map;
+        };
+        let Ok(mut rows) = statement.query([]) else {
+            return map;
+        };
+        while let Ok(Some(row)) = rows.next() {
+            let (Ok(id), Ok(name)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
+                continue;
+            };
+            map.entry(csv::normalize_catalog_name(&name)).or_insert(id);
+        }
+        map
+    }
+
+    /// Next free sort position of the catalog.
+    fn max_catalog_position(&self) -> Option<i64> {
+        self.connection
+            .query_row(
+                "SELECT COALESCE(MAX(position), 0) FROM catalog_products",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
     }
 
     /// Action of a row keyed by `sql` with the key as `?1`.
