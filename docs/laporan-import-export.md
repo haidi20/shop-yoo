@@ -356,6 +356,34 @@ Angka test aktual:
 | `:feature:order:testDebugUnitTest` | hijau (termasuk `ReportTransferStateTest`) |
 | `:app:testDebugUnitTest` + `:app:lintDebug` | hijau |
 
-Belum diverifikasi: export/import end-to-end lewat SAF di perangkat nyata
-(tidak ada perangkat di sesi ini), dan harness memory jutaan baris
-(`docs/report-rust-db-test-plan.md` §11).
+Verifikasi end-to-end di emulator (2026-12-19, `emulator-5554`, x86_64,
+API 34, RAM 2 GB - bukan 4 GB):
+
+- Export CSV lewat SAF `CreateDocument` berhasil (134 B, 5 baris, file terbaca
+  dengan header `Transaksi` dan `Produk`).
+- Export JSONL berhasil (2.568 B, 16 baris) dengan `meta`, `catalog`,
+  `payment_method`, `order`, dan `footer` ber-checksum; checksum footer
+  dicocokkan ulang secara eksternal dan sama.
+- Import JSONL lewat SAF `OpenDocument`: preview `0 baru · 0 diperbarui ·
+  14 dilewati · 0 error`, lalu ganti kebijakan ke `Ganti semua` dengan
+  konfirmasi `GANTI`: preview `0 baru · 14 diperbarui`, import selesai
+  `0 baru · 14 diperbarui · 0 dilewati · 0 error`, dan laporan tetap
+  `Rp 50.000` setelahnya.
+- PSS aplikasi setelah import: 136.921 kB, RSS 227.188 kB (`dumpsys meminfo`).
+
+Dua bug ditemukan dan diperbaiki dari verifikasi ini:
+
+1. `open_file` mengosongkan path sumber, sehingga `preview` gagal dengan
+   `FileUnreadable`. Kepemilikan file sekarang ditandai flag `owned`, bukan
+   path kosong; test `open_file_reads_the_callers_file_and_never_deletes_it`.
+2. Mengganti kebijakan konflik memanggil `preview` lagi, tetapi sumber file
+   sudah dilepas setelah preview pertama (`InvalidState`). Path pemanggil kini
+   disimpan dan dibuka ulang; test
+   `preview_can_run_again_after_changing_the_policy`.
+
+Catatan: `jniLibs` di mesin ini sempat memuat `libcore_ffi.so` lama tanpa
+simbol transfer; jalankan `tools/android-build/build-rust.ps1` sebelum
+`assembleDebug`.
+
+Belum diverifikasi: harness memory jutaan baris
+(`docs/report-rust-db-test-plan.md` §11) dan klaim RAM di HP 4 GB asli.

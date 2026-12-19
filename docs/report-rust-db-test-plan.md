@@ -310,6 +310,6 @@ Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 | 11.6 cancellation | Belum ada kontrak | `read_report` belum menerima token pembatalan; tidak ada test |
 | 11.7 paritas periode | Selesai | `period_parity_at_day_month_and_dst_boundaries` (DST `America/New_York` Maret 2026, order di `start-1`, `start`, `end-1`, `end`, invalid zone -> `InvalidZone`) |
 | 11.8 ABI 32-bit | Belum diverifikasi | S10 tidak dijalankan |
-| 11.9 perangkat (PSS/RSS) | Belum diverifikasi | Tidak ada perangkat dalam sesi ini |
+| 11.9 perangkat (PSS/RSS) | Sebagian (emulator) | 2026-12-19 di emulator x86_64 API 34, RAM 2 GB: PSS 136.921 kB / RSS 227.188 kB setelah import/export 15 baris; uji beban jutaan baris di perangkat belum |
 | 11.10 harness dan regresi | Selesai | Counting allocator + `Instant` di `tests/hard.rs`, `static_regression_refuses_select_all_and_unbounded_buffers` |
 | 11.11 kontrak schema | Selesai | `max_schema_matches_the_room_version` membaca `MonitorDatabase.kt` |

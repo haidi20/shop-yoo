@@ -411,6 +411,55 @@ fn large_files_are_spooled_to_disk_and_still_parse() {
 }
 
 #[test]
+fn preview_can_run_again_after_changing_the_policy() {
+    let source = Fixture::new("policy-repeat-source");
+    let _source_db = source.seeded();
+    let target = Fixture::new("policy-repeat-target");
+    target.create();
+    // Same path as the app: the SAF copy is a file in the cache.
+    let path = std::env::temp_dir().join(format!(
+        "transfer-policy-repeat-{}.jsonl",
+        std::process::id()
+    ));
+    std::fs::write(&path, export(&source.path())).expect("write backup");
+    let mut session = ImportSession::open_file(&path).expect("open_file");
+    let first = session
+        .preview(&target.path(), ConflictPolicy::SkipExisting)
+        .expect("first preview");
+    assert_eq!(first.counts.skip, 0);
+    let second = session
+        .preview(&target.path(), ConflictPolicy::ReplaceAll)
+        .expect("second preview with another policy");
+    assert!(second.counts.insert > 0);
+    drop(session);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn open_file_reads_the_callers_file_and_never_deletes_it() {
+    let source = Fixture::new("open-file-source");
+    let _source_db = source.seeded();
+    let target = Fixture::new("open-file-target");
+    target.create();
+    let path =
+        std::env::temp_dir().join(format!("transfer-open-file-{}.jsonl", std::process::id()));
+    std::fs::write(&path, export(&source.path())).expect("write backup");
+    {
+        let mut session = ImportSession::open_file(&path).expect("open_file");
+        let preview = session
+            .preview(&target.path(), ConflictPolicy::SkipExisting)
+            .expect("preview reads the caller's file");
+        assert!(preview.orders > 0);
+        assert_eq!(preview.counts.error, 0);
+    }
+    assert!(
+        path.exists(),
+        "the caller owns the file; dropping the session must not delete it"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn malformed_lines_are_reported_per_line_and_block_writing() {
     let target = Fixture::new("malformed");
     target.create();

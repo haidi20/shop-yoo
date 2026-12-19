@@ -70,6 +70,9 @@ pub struct ImportSession {
     /// Once every line is parsed it is released, so a finished session keeps
     /// only the small counters.
     source: Option<Source>,
+    /// Path of the caller's file, kept so a new policy can preview again
+    /// after the source was released. `None` for in-memory sessions.
+    reopen_path: Option<std::path::PathBuf>,
     /// Byte offset of each line; the last entry is the footer.
     starts: Vec<u32>,
     meta: Meta,
@@ -98,7 +101,13 @@ enum Source {
     Memory(Vec<u8>),
     /// Files above [`SPOOL_THRESHOLD`] are written once to `path` and read
     /// back per line, so a 2 GB backup never sits in the heap.
-    Spooled { path: std::path::PathBuf, len: u64 },
+    Spooled {
+        path: std::path::PathBuf,
+        len: u64,
+        /// False for the caller's file (the SAF copy in the cache), which is
+        /// never deleted here; true for the spool copy this session wrote.
+        owned: bool,
+    },
 }
 
 /// What one payload line turned into during the preview.
@@ -151,11 +160,10 @@ impl Source {
 
 impl Drop for Source {
     fn drop(&mut self) {
-        if let Self::Spooled { path, .. } = self {
-            // `open_file` clears the path: the caller owns that file.
-            if path.as_os_str().is_empty() {
-                return;
-            }
+        if let Self::Spooled {
+            path, owned: true, ..
+        } = self
+        {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -192,6 +200,7 @@ impl ImportSession {
             Source::Spooled {
                 path,
                 len: bytes.len() as u64,
+                owned: true,
             }
         } else {
             Source::Memory(bytes)
@@ -212,11 +221,11 @@ impl ImportSession {
         let mut session = Self::from_source(Source::Spooled {
             path: path.to_path_buf(),
             len,
+            // The file belongs to the caller; only spool copies are deleted.
+            owned: false,
         })?;
-        // The file belongs to the caller; only spool copies are deleted.
-        if let Some(Source::Spooled { path, .. }) = &mut session.source {
-            path.clear();
-        }
+        // Kept after the source is released so another policy can preview.
+        session.reopen_path = Some(path.to_path_buf());
         Ok(session)
     }
 
@@ -351,6 +360,7 @@ impl ImportSession {
             actions: vec![ACTION_NONE; starts.len()],
             values: vec![LineValue::None; starts.len()],
             source: Some(source),
+            reopen_path: None,
             starts,
             meta,
             errors: Vec::new(),
@@ -374,6 +384,9 @@ impl ImportSession {
         db_path: &str,
         policy: ConflictPolicy,
     ) -> Result<TransferPreview, TransferError> {
+        if self.source.is_none() {
+            self.reopen_source()?;
+        }
         let connection = open_read_only(Path::new(db_path))?;
         self.policy = Some(policy);
         self.cursor = 1;
@@ -625,6 +638,26 @@ impl ImportSession {
                 reason: "file sudah selesai diproses".to_string(),
             }),
         }
+    }
+
+    /// Re-reads the caller's file after a first preview, so the user can
+    /// change the conflict policy and preview again.
+    fn reopen_source(&mut self) -> Result<(), TransferError> {
+        let Some(path) = self.reopen_path.clone() else {
+            return Err(TransferError::InvalidState {
+                reason: "file sudah selesai diproses".to_string(),
+            });
+        };
+        let len = std::fs::metadata(&path)
+            .map_err(|_| TransferError::FileUnreadable)?
+            .len();
+        self.source = Some(Source::Spooled {
+            path,
+            len,
+            // The file belongs to the caller; only spool copies are deleted.
+            owned: false,
+        });
+        Ok(())
     }
 
     fn reject(&mut self, index: usize, line_number: u32, reason: String) {
