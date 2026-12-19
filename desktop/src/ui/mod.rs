@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
+use crate::export::{render, transactions_table, write_file, ExportFormat};
 use crate::store;
 
 /// Which tab is shown.
@@ -76,6 +77,7 @@ impl ConnectionState {
 pub struct DesktopApp {
     connection: ConnectionForm,
     tab: ReportTab,
+    export_format: ExportFormat,
     connection_state: ConnectionState,
     status: String,
     database: Option<Arc<Mutex<rusqlite::Connection>>>,
@@ -88,6 +90,7 @@ impl Default for DesktopApp {
         let mut app = Self {
             connection: ConnectionForm::default(),
             tab: ReportTab::default(),
+            export_format: ExportFormat::Csv,
             connection_state: ConnectionState::default(),
             status: String::new(),
             database: None,
@@ -119,8 +122,8 @@ impl DesktopApp {
         }
     }
 
-    /// Writes the local orders as CSV next to the database.
-    fn export_csv(&mut self) {
+    /// Writes the local orders in the chosen format next to the database.
+    fn export_report(&mut self) {
         let Some(database) = &self.database else {
             self.status = "Salinan belum siap.".to_string();
             return;
@@ -133,23 +136,15 @@ impl DesktopApp {
                 return;
             }
         };
-        let mut csv = String::from("id;tanggal;pelanggan;metode_bayar;total\n");
-        for row in &rows {
-            csv.push_str(&format!(
-                "{};{};{};{};{}\n",
-                row.id,
-                row.created_at,
-                row.customer_name.replace(';', ","),
-                row.payment_method.replace(';', ","),
-                row.grand_total
-            ));
-        }
+        drop(connection);
+        let table = transactions_table(&rows);
+        let bytes = render(&table, self.export_format);
         let path = std::env::current_dir()
             .unwrap_or_default()
             .join("data")
-            .join("salinan-transaksi.csv");
-        match std::fs::write(&path, csv) {
-            Ok(()) => self.status = format!("Tersimpan: {}", path.display()),
+            .join(self.export_format.file_name());
+        match write_file(&path, &bytes) {
+            Ok(()) => self.status = format!("Tersimpan ({} baris): {}", rows.len(), path.display()),
             Err(error) => self.status = format!("Gagal menyimpan: {error}"),
         }
     }
@@ -231,8 +226,14 @@ impl eframe::App for DesktopApp {
             if let Some(last) = &self.last_sync {
                 ui.label(format!("Sync terakhir: {last}"));
             }
-            if ui.button("Ekspor CSV").clicked() {
-                self.export_csv();
+            ui.label("Format ekspor");
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.export_format, ExportFormat::Csv, "CSV");
+                ui.selectable_value(&mut self.export_format, ExportFormat::Excel, "Excel");
+                ui.selectable_value(&mut self.export_format, ExportFormat::Pdf, "PDF");
+            });
+            if ui.button("Ekspor laporan").clicked() {
+                self.export_report();
             }
         });
 
