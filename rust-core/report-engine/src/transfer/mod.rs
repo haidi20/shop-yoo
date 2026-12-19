@@ -7,6 +7,7 @@
 //! stays the only writer.
 
 mod base64;
+pub mod csv;
 mod error;
 mod export;
 mod import;
