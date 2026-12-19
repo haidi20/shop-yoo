@@ -89,7 +89,9 @@ pub fn summarize_transactions(
 ///
 /// Lines are grouped by catalog id; old lines without one fall back to the
 /// normalized name. The displayed name and badge are the newest snapshot in
-/// the period, so a renamed product stays one row.
+/// the period, so a renamed product stays one row. Lines with
+/// [`ReportItemInput::visible`] `false` are skipped here only; the
+/// Transactions tab keeps counting them.
 pub fn summarize_products(
     period: &ReportPeriod,
     orders: &[ReportOrderInput],
@@ -102,6 +104,9 @@ pub fn summarize_products(
             continue;
         }
         for item in &order.items {
+            if !item.visible {
+                continue;
+            }
             let key = group_key(item);
             let group = groups.entry(key).or_default();
             group.qty = group

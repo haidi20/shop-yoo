@@ -21,6 +21,11 @@ data class CatalogProduct(
     val badgeColor1: Color,
     val badgeColor2: Color,
     val badgeLabel: String,
+    /**
+     * Whether the Products report counts this product. Off hides it from that
+     * tab only; ordering and the receipt are unaffected.
+     */
+    val showInReport: Boolean = true,
 )
 
 data class OrderItem(

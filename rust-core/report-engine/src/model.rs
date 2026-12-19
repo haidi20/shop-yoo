@@ -55,6 +55,9 @@ pub struct ReportItemInput {
     pub unit_price: i64,
     /// Quantity sold on this line.
     pub qty: u32,
+    /// Whether the product is shown in the Products tab. Transactions always
+    /// count the line; `false` only skips it in [`crate::model::ProductReport`].
+    pub visible: bool,
 }
 
 /// One saved order, already read from Room by Kotlin.

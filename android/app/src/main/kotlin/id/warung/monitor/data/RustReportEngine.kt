@@ -82,6 +82,7 @@ private fun ReportOrderInput.toFfi(): FfiOrderInput = FfiOrderInput(
             badgeLabel = item.badgeLabel,
             unitPrice = item.unitPrice,
             qty = item.qty.toUInt(),
+            visible = item.visible,
         )
     },
 )

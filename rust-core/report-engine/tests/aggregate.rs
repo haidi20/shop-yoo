@@ -31,6 +31,7 @@ fn item(product_id: &str, name: &str, price: i64, qty: u32) -> ReportItemInput {
         badge_label: "PB".to_string(),
         unit_price: price,
         qty,
+        visible: true,
     }
 }
 
@@ -189,4 +190,24 @@ fn range_filters_items_inclusively() {
     let report = summarize_transactions(&range, &orders).unwrap();
     assert_eq!(report.order_count, 2);
     assert_eq!(report.revenue, 50_000);
+}
+
+#[test]
+fn hidden_products_leave_the_products_tab_but_stay_in_transactions() {
+    let mut hidden = item("9", "Kantong plastik", 500, 3);
+    hidden.visible = false;
+    let orders = vec![order(
+        1,
+        utc_day(19) + 3_600_000,
+        81_500,
+        vec![item("1", "Pempek bulat", 80_000, 1), hidden],
+    )];
+    let products = summarize_products(&period(ReportPreset::Today), &orders).unwrap();
+    assert_eq!(products.rows.len(), 1);
+    assert_eq!(products.rows[0].name, "Pempek bulat");
+    assert_eq!(products.total_qty, 1);
+    assert_eq!(products.revenue, 80_000);
+    let transactions = summarize_transactions(&period(ReportPreset::Today), &orders).unwrap();
+    assert_eq!(transactions.order_count, 1);
+    assert_eq!(transactions.revenue, 81_500);
 }

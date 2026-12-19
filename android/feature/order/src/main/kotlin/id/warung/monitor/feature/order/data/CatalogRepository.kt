@@ -16,6 +16,9 @@ interface CatalogRepository {
     suspend fun all(): List<CatalogProduct>
     suspend fun upsert(product: CatalogProduct)
     suspend fun delete(id: String): Boolean
+
+    /** Shows or hides a product in the Products report tab. */
+    suspend fun setShowInReport(id: String, show: Boolean): Boolean
 }
 
 /**
@@ -59,6 +62,9 @@ class RoomCatalogRepository(
         return dao.delete(id) > 0
     }
 
+    override suspend fun setShowInReport(id: String, show: Boolean): Boolean =
+        dao.setShowInReport(id, show) > 0
+
     private suspend fun ensureSeeded() {
         if (!seedDefaults) return
         dao.seedIfUnseeded(
@@ -77,6 +83,7 @@ private fun CatalogProductEntity.toDomain(): CatalogProduct = CatalogProduct(
     badgeColor1 = Color(badgeColor1),
     badgeColor2 = Color(badgeColor2),
     badgeLabel = badgeLabel,
+    showInReport = showInReport,
 )
 
 private fun CatalogProduct.toEntity(position: Int): CatalogProductEntity = CatalogProductEntity(
@@ -89,4 +96,5 @@ private fun CatalogProduct.toEntity(position: Int): CatalogProductEntity = Catal
     badgeColor1 = badgeColor1.toArgb(),
     badgeColor2 = badgeColor2.toArgb(),
     position = position,
+    showInReport = showInReport,
 )

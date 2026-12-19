@@ -23,8 +23,16 @@ class ReportRepository(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
-    /** Orders as engine records; item snapshots are kept as stored. */
-    fun toInputs(orders: List<OrderWithItems>): List<ReportOrderInput> = orders.map { saved ->
+    /**
+     * Orders as engine records; item snapshots are kept as stored.
+     *
+     * [hiddenProductIds] are catalog products the cashier hid from the
+     * Products tab; a line whose id is not in the catalog stays visible.
+     */
+    fun toInputs(
+        orders: List<OrderWithItems>,
+        hiddenProductIds: Set<String> = emptySet(),
+    ): List<ReportOrderInput> = orders.map { saved ->
         ReportOrderInput(
             id = saved.order.id,
             createdAt = saved.order.createdAt,
@@ -38,6 +46,7 @@ class ReportRepository(
                     badgeLabel = item.badgeLabel,
                     unitPrice = item.price,
                     qty = item.qty,
+                    visible = item.productId !in hiddenProductIds,
                 )
             },
         )
@@ -53,7 +62,8 @@ class ReportRepository(
     suspend fun products(
         orders: List<OrderWithItems>,
         period: ReportPeriod,
+        hiddenProductIds: Set<String> = emptySet(),
     ): ProductReport? = withContext(dispatcher) {
-        engine?.summarizeProducts(period, toInputs(orders))
+        engine?.summarizeProducts(period, toInputs(orders, hiddenProductIds))
     }
 }

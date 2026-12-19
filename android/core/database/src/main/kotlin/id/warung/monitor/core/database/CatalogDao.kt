@@ -38,6 +38,9 @@ interface CatalogDao {
     @Query("DELETE FROM catalog_products WHERE id = :id")
     suspend fun delete(id: String): Int
 
+    @Query("UPDATE catalog_products SET show_in_report = :show WHERE id = :id")
+    suspend fun setShowInReport(id: String, show: Boolean): Int
+
     @Query("SELECT seeded FROM catalog_meta WHERE id = ${CatalogMetaEntity.SINGLETON_ID}")
     suspend fun seeded(): Boolean?
 

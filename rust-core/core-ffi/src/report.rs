@@ -102,6 +102,8 @@ pub struct ReportItemInput {
     pub unit_price: i64,
     /// Quantity sold on this line.
     pub qty: u32,
+    /// Whether the product is shown in the Products tab.
+    pub visible: bool,
 }
 
 /// One saved order, already read from Room by Kotlin.
@@ -289,6 +291,7 @@ impl From<ReportItemInput> for engine::ReportItemInput {
             badge_label: item.badge_label,
             unit_price: item.unit_price,
             qty: item.qty,
+            visible: item.visible,
         }
     }
 }
@@ -408,6 +411,7 @@ mod tests {
                 badge_label: "PB".to_string(),
                 unit_price: 80_000,
                 qty: 2,
+                visible: true,
             }],
         };
         let transactions = summarize_transactions(today(), vec![order.clone()]).unwrap();

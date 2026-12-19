@@ -38,6 +38,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Version 15 turns the discount into a rupiah nominal: the column keeps its
  * historical `discount_percent` name, but its values are converted from
  * percent to rupiah using the saved item subtotal (see [MIGRATION_14_15]).
+ * Version 16 adds `show_in_report` to `catalog_products` so a product can be
+ * hidden from the Products report tab; existing rows stay visible.
  */
 @Database(
     entities = [
@@ -78,7 +80,7 @@ abstract class MonitorDatabase : RoomDatabase() {
     abstract fun paymentMethods(): PaymentMethodDao
 
     companion object {
-        const val VERSION: Int = 15
+        const val VERSION: Int = 16
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -402,6 +404,21 @@ abstract class MonitorDatabase : RoomDatabase() {
         }
 
         /**
+         * Adds the report visibility flag. Additive and defaulted to 1, so
+         * every product a cashier already had keeps showing in the report.
+         */
+        val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(SHOW_IN_REPORT_SQL)
+            }
+        }
+
+        /** SQL of [MIGRATION_15_16], exposed so a test can run it directly. */
+        internal val SHOW_IN_REPORT_SQL: String =
+            "ALTER TABLE `catalog_products` ADD COLUMN " +
+                "`show_in_report` INTEGER NOT NULL DEFAULT 1"
+
+        /**
          * SQL of [MIGRATION_14_15], exposed so a test can run it directly.
          *
          * `discount_percent` holds the text the cashier typed, so a comma
@@ -447,6 +464,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
+                    MIGRATION_15_16,
                 )
                 .build()
     }

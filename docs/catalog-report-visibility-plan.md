@@ -1,6 +1,8 @@
 # Perencanaan UI/UX: Toggle "Tampilkan di Laporan" di Form Katalog
 
-Status: perencanaan (belum diimplementasikan). Tanggal: 2026-12-19.
+Status: digantikan oleh `docs/report-product-visibility-decision.md` untuk bagian
+UI (keputusan: laci checkbox di tab Per Produk). Bagian teknis di bawah tetap
+berlaku. Tanggal: 2026-12-19.
 
 ## 1. Latar belakang
 

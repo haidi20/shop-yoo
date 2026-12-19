@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
  * deleting a product never rewrites a saved receipt. Badge colors are stored
  * as ARGB ints; the order feature rebuilds its Compose colors from them.
  * `position` keeps the cashier's order stable across edits and restarts.
+ * `showInReport` only hides the product from the Products report tab; it can
+ * still be ordered and printed on the receipt.
  */
 @Entity(tableName = "catalog_products")
 data class CatalogProductEntity(
@@ -31,6 +33,8 @@ data class CatalogProductEntity(
     val badgeColor2: Int,
     @ColumnInfo(name = "position")
     val position: Int,
+    @ColumnInfo(name = "show_in_report", defaultValue = "1")
+    val showInReport: Boolean = true,
 )
 
 /**

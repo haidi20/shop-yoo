@@ -100,6 +100,9 @@ fun OrderRoute(
     var transactionReport by remember { mutableStateOf<TransactionReport?>(null) }
     var productReport by remember { mutableStateOf<ProductReport?>(null) }
     var reportError by remember { mutableStateOf<String?>(null) }
+    val hiddenProductIds = remember(catalog) {
+        catalog.orEmpty().filterNot { it.showInReport }.map { it.id }.toSet()
+    }
     LaunchedEffect(reportRepository, orders, transactionsPeriod, store.timeZone, destination) {
         if (destination == OrderDestination.Report.name && reportRepository != null) {
             runCatching {
@@ -113,12 +116,20 @@ fun OrderRoute(
             }.onFailure { reportError = "Laporan transaksi gagal dihitung" }
         }
     }
-    LaunchedEffect(reportRepository, orders, productsPeriod, store.timeZone, destination) {
+    LaunchedEffect(
+        reportRepository,
+        orders,
+        productsPeriod,
+        store.timeZone,
+        destination,
+        hiddenProductIds,
+    ) {
         if (destination == OrderDestination.Report.name && reportRepository != null) {
             runCatching {
                 reportRepository.products(
                     orders,
                     productsPeriod.toPeriod(store.timeZone.zoneId),
+                    hiddenProductIds,
                 )
             }.onSuccess {
                 productReport = it
@@ -270,6 +281,7 @@ fun OrderRoute(
                     products = productReport,
                     transactionsPeriod = transactionsPeriod,
                     productsPeriod = productsPeriod,
+                    catalog = catalog.orEmpty(),
                     zoneId = effectiveStore.timeZone.zoneId,
                     hasAnyOrders = orders.isNotEmpty(),
                     darkTheme = darkTheme,
@@ -277,6 +289,9 @@ fun OrderRoute(
                     onBack = { destination = OrderDestination.Home.name },
                     onTransactionsPeriodChange = { transactionsPeriod = it },
                     onProductsPeriodChange = { productsPeriod = it },
+                    onCatalogVisibilityChange = { id, show ->
+                        scope.launch { catalogRepository?.setShowInReport(id, show) }
+                    },
                 )
             }
         }

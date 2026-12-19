@@ -546,6 +546,7 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_12_13,
                 MonitorDatabase.MIGRATION_13_14,
                 MonitorDatabase.MIGRATION_14_15,
+                MonitorDatabase.MIGRATION_15_16,
             )
             .allowMainThreadQueries()
             .build()
@@ -595,6 +596,36 @@ class MonitorDatabaseMigrationTest {
             assertEquals("16000", values[1])
             assertEquals("2500", values[2])
             assertEquals("", values[3])
+        } finally {
+            raw.close()
+        }
+    }
+
+    @Test
+    fun report_visibility_column_is_added_and_existing_products_stay_visible() {
+        val path = context.getDatabasePath(TEST_DB)
+        path.parentFile?.mkdirs()
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        try {
+            raw.execSQL(
+                "CREATE TABLE `catalog_products` (`id` TEXT NOT NULL PRIMARY KEY, " +
+                    "`name` TEXT NOT NULL, `price` INTEGER NOT NULL)",
+            )
+            raw.execSQL(
+                "INSERT INTO `catalog_products` (`id`, `name`, `price`) " +
+                    "VALUES ('p1', 'Pempek bulat', 80000)",
+            )
+
+            raw.execSQL(MonitorDatabase.SHOW_IN_REPORT_SQL)
+
+            val cursor = raw.rawQuery(
+                "SELECT `show_in_report` FROM `catalog_products` WHERE `id` = 'p1'",
+                null,
+            )
+            cursor.use {
+                assertTrue(it.moveToNext())
+                assertEquals(1, it.getInt(0))
+            }
         } finally {
             raw.close()
         }

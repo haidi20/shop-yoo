@@ -92,4 +92,17 @@ class CatalogDaoTest {
         assertNull(dao.seeded())
         assertFalse(dao.all().isNotEmpty())
     }
+
+    @Test
+    fun report_visibility_defaults_on_and_can_be_toggled() = runTest {
+        dao.upsert(product("a", 1))
+        assertEquals(true, dao.all().first().showInReport)
+
+        assertEquals(1, dao.setShowInReport("a", false))
+        assertEquals(false, dao.all().first().showInReport)
+
+        assertEquals(1, dao.setShowInReport("a", true))
+        assertEquals(true, dao.all().first().showInReport)
+        assertEquals(0, dao.setShowInReport("missing", false))
+    }
 }

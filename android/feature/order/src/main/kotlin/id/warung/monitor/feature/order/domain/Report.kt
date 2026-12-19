@@ -32,6 +32,11 @@ data class ReportItemInput(
     val badgeLabel: String,
     val unitPrice: Long,
     val qty: Int,
+    /**
+     * Whether the product is counted in the Products tab. The Transactions
+     * tab always counts the line.
+     */
+    val visible: Boolean = true,
 )
 
 /** One saved order sent to the engine. */
