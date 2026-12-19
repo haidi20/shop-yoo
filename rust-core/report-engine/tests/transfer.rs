@@ -477,7 +477,16 @@ fn large_files_are_spooled_to_disk_and_still_parse() {
     let lines: Vec<&str> = (0..300_000).map(|_| order).collect();
     let file = backup_file(&lines, "Asia/Makassar", &[]);
     assert!(file.len() > 32 * 1024 * 1024);
-    let spool_dir = std::env::temp_dir();
+    // Own directory: other tests spool in parallel into the shared temp dir.
+    let spool_dir = std::env::temp_dir().join(format!(
+        "report-spool-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or_default()
+    ));
+    std::fs::create_dir_all(&spool_dir).expect("spool dir");
     let spool_files = || {
         std::fs::read_dir(&spool_dir)
             .expect("dir")

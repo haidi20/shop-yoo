@@ -249,6 +249,8 @@ data class TransferPreview(
     val dbSchema: Int,
     val appVersion: String,
     val exportedAt: String,
+    val firstOrderAt: Long? = null,
+    val lastOrderAt: Long? = null,
 )
 
 /** Final tally of one import run. */

@@ -324,6 +324,12 @@ pub struct TransferPreview {
     pub app_version: String,
     /// `exported_at` of the meta line.
     pub exported_at: String,
+    /// Earliest order date in the file as UTC epoch millis, `None` when the
+    /// file carries no dated order. The app uses it to show the period that
+    /// actually contains the imported rows.
+    pub first_order_at: Option<i64>,
+    /// Latest order date in the file as UTC epoch millis.
+    pub last_order_at: Option<i64>,
 }
 
 /// One batch the caller must write, then acknowledge.

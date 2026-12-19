@@ -491,6 +491,10 @@ pub struct TransferPreview {
     pub app_version: String,
     /// Export time of the file.
     pub exported_at: String,
+    /// Earliest order date in the file as UTC epoch millis.
+    pub first_order_at: Option<i64>,
+    /// Latest order date in the file as UTC epoch millis.
+    pub last_order_at: Option<i64>,
 }
 
 /// One batch the caller must write, then acknowledge.
@@ -679,6 +683,8 @@ impl From<engine::TransferPreview> for TransferPreview {
             db_schema: preview.db_schema,
             app_version: preview.app_version,
             exported_at: preview.exported_at,
+            first_order_at: preview.first_order_at,
+            last_order_at: preview.last_order_at,
         }
     }
 }

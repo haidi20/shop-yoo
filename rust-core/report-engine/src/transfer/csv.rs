@@ -766,7 +766,7 @@ fn parse_named_date(text: &str) -> Option<NaiveDate> {
 /// Example file of the hand-written format, written by the app so the owner
 /// can fill it in a spreadsheet and import it back.
 pub fn template_sales_csv() -> String {
-    let mut out = String::from(NAMED_HEADER.join(","));
+    let mut out = NAMED_HEADER.join(",");
     out.push_str("\n# satu baris per produk; baris dengan tanggal dan nama yang sama digabung jadi satu pesanan\n");
     out.push_str(
         "# tanggal: dd/mm/yyyy - diskon dan bayar opsional, isi angka rupiah tanpa titik\n",

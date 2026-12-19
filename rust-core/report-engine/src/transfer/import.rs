@@ -558,6 +558,23 @@ impl ImportSession {
         }
         // Every line is parsed now; release the file (and its spool copy).
         self.source = None;
+        // Date span of the orders in the file, so the app can show the period
+        // that contains the imported rows (a spreadsheet of past months is not
+        // visible under the default "today" filter).
+        let (mut first_order_at, mut last_order_at): (Option<i64>, Option<i64>) = (None, None);
+        for value in &self.values {
+            if let LineValue::Row(row) = value {
+                if let TransferRow::Order(order) = row.as_ref() {
+                    first_order_at = Some(
+                        first_order_at
+                            .map_or(order.created_at, |first| first.min(order.created_at)),
+                    );
+                    last_order_at = Some(
+                        last_order_at.map_or(order.created_at, |last| last.max(order.created_at)),
+                    );
+                }
+            }
+        }
         Ok(TransferPreview {
             counts: self.counts.clone(),
             scope: self.meta.scope.clone(),
@@ -572,6 +589,8 @@ impl ImportSession {
             db_schema: self.meta.db_schema,
             app_version: self.meta.app_version.clone(),
             exported_at: self.meta.exported_at.clone(),
+            first_order_at,
+            last_order_at,
         })
     }
 
@@ -943,9 +962,11 @@ fn csv_rows(
             mode: "CatalogOrder".to_string(),
             payment_method: String::new(),
             instructions: join_notes(customer_note(&sale.customer), &sale.note),
-            discount_idr: (sale.discount > 0)
-                .then(|| sale.discount.to_string())
-                .unwrap_or_default(),
+            discount_idr: if sale.discount > 0 {
+                sale.discount.to_string()
+            } else {
+                String::new()
+            },
             shipping_idr: "0".to_string(),
             tax_percent: "0".to_string(),
             custom_charge_amount: "0".to_string(),

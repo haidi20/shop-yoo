@@ -28,10 +28,12 @@ import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
+import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferFormat
+import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
 import id.warung.monitor.feature.order.domain.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Screens of the order feature; `Form` and `History` are opened from Home,
@@ -531,6 +535,15 @@ fun OrderRoute(
                                                 is id.warung.monitor.feature.order.data.ImportOutcome.Cancelled ->
                                                     ImportUiState.Cancelled(outcome.summary)
                                             }
+                                            // Imported rows often carry older dates (a
+                                            // spreadsheet of past months), which the default
+                                            // "Hari ini" filter would hide. Jump to the range
+                                            // that actually contains them.
+                                            val importedPeriod = current.preview
+                                                .orderDateRange(store.timeZone.zoneId)
+                                                ?: ReportPeriodState(preset = ReportPreset.Month)
+                                            transactionsPeriod = importedPeriod
+                                            productsPeriod = importedPeriod
                                         } catch (cancelled: CancellationException) {
                                             // "Ganti semua" rolled back: nothing was kept.
                                             importState = ImportUiState.Cancelled(
@@ -587,4 +600,20 @@ fun OrderRoute(
             )
         }
     }
+}
+
+/**
+ * Period filter covering every order in the imported file, judged in the
+ * store zone so dates match what the report screen displays. Null when the
+ * file carries no dated order.
+ */
+private fun TransferPreview.orderDateRange(zoneId: String): ReportPeriodState? {
+    val first = firstOrderAt ?: return null
+    val last = lastOrderAt ?: return null
+    val zone = ZoneId.of(zoneId)
+    return ReportPeriodState(
+        preset = ReportPreset.Range,
+        start = Instant.ofEpochMilli(first).atZone(zone).toLocalDate(),
+        end = Instant.ofEpochMilli(last).atZone(zone).toLocalDate(),
+    )
 }

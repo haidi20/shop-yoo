@@ -169,6 +169,8 @@ private fun FfiPreview.toDomain(): TransferPreview = TransferPreview(
     dbSchema = dbSchema,
     appVersion = appVersion,
     exportedAt = exportedAt,
+    firstOrderAt = firstOrderAt,
+    lastOrderAt = lastOrderAt,
 )
 
 private fun FfiCounts.toDomain(): TransferCounts = TransferCounts(
