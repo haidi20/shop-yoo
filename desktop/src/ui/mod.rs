@@ -6,7 +6,7 @@ use chrono::{Datelike, NaiveDate};
 use eframe::egui;
 
 use crate::export::{render, transactions_table, write_file, ExportFormat};
-use crate::model::DeviceInfo;
+use crate::model::{DeviceInfo, ProductSales};
 use crate::net::{client::ReportClient, discovery};
 use crate::report::{self, Period, Preset, Summary};
 use crate::store;
@@ -124,6 +124,51 @@ pub enum ReportTab {
     #[default]
     Transactions,
     Products,
+}
+
+/// Rows per page offered in the product list; `0` means all rows.
+pub const PER_PAGE_OPTIONS: [usize; 4] = [10, 25, 50, 0];
+
+/// Products whose name, key, or badge contains `search`, case-insensitive.
+///
+/// An empty search returns every product, so the list is unchanged until
+/// the user types.
+pub fn filtered_products<'a>(products: &'a [ProductSales], search: &str) -> Vec<&'a ProductSales> {
+    let needle = search.trim().to_lowercase();
+    if needle.is_empty() {
+        return products.iter().collect();
+    }
+    products
+        .iter()
+        .filter(|product| {
+            product.name.to_lowercase().contains(&needle)
+                || product.key.to_lowercase().contains(&needle)
+                || product.badge_label.to_lowercase().contains(&needle)
+        })
+        .collect()
+}
+
+/// Number of pages for `total` rows; always at least one so the toolbar
+/// never shows `Hal 0/0` on an empty result.
+pub fn page_count(total: usize, per_page: usize) -> usize {
+    if per_page == 0 {
+        return 1;
+    }
+    total.div_ceil(per_page).max(1)
+}
+
+/// Keeps `page` inside `0..page_count`, e.g. after a search narrows the list.
+pub fn clamp_page(page: usize, total: usize, per_page: usize) -> usize {
+    page.min(page_count(total, per_page) - 1)
+}
+
+/// Half-open row range `[start, end)` of `page`.
+pub fn page_bounds(page: usize, total: usize, per_page: usize) -> (usize, usize) {
+    if per_page == 0 {
+        return (0, total);
+    }
+    let start = (page * per_page).min(total);
+    (start, (start + per_page).min(total))
 }
 
 /// Short date label used by the range buttons, e.g. `18 Des 2026`.
@@ -378,6 +423,9 @@ pub struct DesktopApp {
     transactions_summary: Summary,
     products_summary: Summary,
     shown_periods: (Period, Period),
+    product_search: String,
+    product_page: usize,
+    product_per_page: usize,
 }
 
 impl Default for DesktopApp {
@@ -401,6 +449,9 @@ impl Default for DesktopApp {
             transactions_summary: Summary::default(),
             products_summary: Summary::default(),
             shown_periods: (Period::default(), Period::default()),
+            product_search: String::new(),
+            product_page: 0,
+            product_per_page: PER_PAGE_OPTIONS[0],
         };
         app.open_copy();
         app.refresh_reports(true);
@@ -814,7 +865,13 @@ impl eframe::App for DesktopApp {
                     ui.separator();
                     summary_cards(ui, &self.products_summary, palette);
                     ui.separator();
-                    product_list(ui, &self.products_summary);
+                    product_list(
+                        ui,
+                        &self.products_summary,
+                        &mut self.product_search,
+                        &mut self.product_page,
+                        &mut self.product_per_page,
+                    );
                 }
             }
             ui.separator();
@@ -917,45 +974,147 @@ fn daily_chart(ui: &mut egui::Ui, summary: &Summary, palette: Palette) {
         });
 }
 
-/// Vertical product list: one row per product, sorted by qty.
-fn product_list(ui: &mut egui::Ui, summary: &Summary) {
+/// Vertical product list with search, page size, and paging.
+fn product_list(
+    ui: &mut egui::Ui,
+    summary: &Summary,
+    search: &mut String,
+    page: &mut usize,
+    per_page: &mut usize,
+) {
     if summary.products.is_empty() {
         ui.label("Belum ada produk terjual pada periode itu.");
         return;
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        egui::Grid::new("products").striped(true).show(ui, |ui| {
-            ui.strong("Produk");
-            ui.strong("Qty");
-            ui.strong("Omset");
-            ui.end_row();
-            let max = summary
-                .products
-                .iter()
-                .map(|p| p.qty)
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            for product in &summary.products {
-                ui.label(&product.name);
-                ui.label(product.qty.to_string());
-                ui.horizontal(|ui| {
-                    let width = 120.0 * product.qty as f32 / max as f32;
-                    ui.add(
-                        egui::ProgressBar::new(product.qty as f32 / max as f32)
-                            .desired_width(width.max(8.0)),
-                    );
-                    ui.label(crate::export::rupiah(product.revenue));
-                });
-                ui.end_row();
-            }
-        });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Cari");
+        ui.add(
+            egui::TextEdit::singleline(search)
+                .hint_text("nama produk")
+                .desired_width(180.0),
+        );
+        if !search.is_empty()
+            && ui
+                .add(egui::Button::new("x").min_size(egui::vec2(20.0, 20.0)))
+                .on_hover_text("Hapus pencarian")
+                .clicked()
+        {
+            search.clear();
+        }
+        ui.separator();
+        ui.label("Per halaman");
+        for option in PER_PAGE_OPTIONS {
+            let label = if option == 0 {
+                "Semua".to_string()
+            } else {
+                option.to_string()
+            };
+            ui.selectable_value(&mut *per_page, option, label);
+        }
     });
+    let filtered = filtered_products(&summary.products, search);
+    let total = filtered.len();
+    *page = clamp_page(*page, total, *per_page);
+    let pages = page_count(total, *per_page);
+    ui.horizontal(|ui| {
+        let previous = ui.add_enabled(*page > 0, egui::Button::new("<"));
+        if previous.clicked() {
+            *page -= 1;
+        }
+        ui.label(format!("Hal {}/{} - {} produk", *page + 1, pages, total));
+        let next = ui.add_enabled(*page + 1 < pages, egui::Button::new(">"));
+        if next.clicked() {
+            *page += 1;
+        }
+    });
+    if filtered.is_empty() {
+        ui.label("Tidak ada produk yang cocok dengan pencarian.");
+        return;
+    }
+    let (start, end) = page_bounds(*page, total, *per_page);
+    let max = filtered.iter().map(|p| p.qty).max().unwrap_or(1).max(1);
+    egui::ScrollArea::vertical()
+        .id_salt("products")
+        .show(ui, |ui| {
+            egui::Grid::new("products-grid")
+                .striped(true)
+                .show(ui, |ui| {
+                    ui.strong("Produk");
+                    ui.strong("Qty");
+                    ui.strong("Omset");
+                    ui.end_row();
+                    for product in &filtered[start..end] {
+                        ui.label(&product.name);
+                        ui.label(product.qty.to_string());
+                        ui.horizontal(|ui| {
+                            let width = 120.0 * product.qty as f32 / max as f32;
+                            ui.add(
+                                egui::ProgressBar::new(product.qty as f32 / max as f32)
+                                    .desired_width(width.max(8.0)),
+                            );
+                            ui.label(crate::export::rupiah(product.revenue));
+                        });
+                        ui.end_row();
+                    }
+                });
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn products(names: &[&str]) -> Vec<ProductSales> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| ProductSales {
+                key: format!("k{index}"),
+                name: name.to_string(),
+                badge_label: if name.contains("Pempek") {
+                    "Makanan".to_string()
+                } else {
+                    "Minuman".to_string()
+                },
+                qty: index as i64 + 1,
+                revenue: (index as i64 + 1) * 1000,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn search_matches_name_case_insensitively() {
+        let list = products(&["Pempek bulat", "Es teh", "Pempek lenjer"]);
+        assert_eq!(filtered_products(&list, "").len(), 3);
+        assert_eq!(filtered_products(&list, "  ").len(), 3);
+        let found = filtered_products(&list, "PEMPEK");
+        assert_eq!(
+            found.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["Pempek bulat", "Pempek lenjer"]
+        );
+        assert_eq!(filtered_products(&list, "makanan").len(), 2);
+        assert!(filtered_products(&list, "kopi").is_empty());
+    }
+
+    #[test]
+    fn pages_split_rows_and_never_go_below_one() {
+        assert_eq!(page_count(0, 10), 1);
+        assert_eq!(page_count(10, 10), 1);
+        assert_eq!(page_count(11, 10), 2);
+        assert_eq!(page_count(7, 0), 1);
+        assert_eq!(page_bounds(0, 25, 10), (0, 10));
+        assert_eq!(page_bounds(2, 25, 10), (20, 25));
+        assert_eq!(page_bounds(9, 25, 10), (25, 25));
+        assert_eq!(page_bounds(1, 25, 0), (0, 25));
+    }
+
+    #[test]
+    fn the_page_is_clamped_after_the_search_narrows_the_list() {
+        assert_eq!(clamp_page(5, 25, 10), 2);
+        assert_eq!(clamp_page(5, 5, 10), 0);
+        assert_eq!(clamp_page(0, 0, 10), 0);
+        assert_eq!(clamp_page(3, 25, 0), 0);
+    }
 
     #[test]
     fn the_connection_state_follows_the_attempt() {
