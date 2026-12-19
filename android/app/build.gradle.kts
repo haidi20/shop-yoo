@@ -33,7 +33,7 @@ android {
         // Nothing has been uploaded to Play Store yet. The test device
         // already holds versionCode 3, and Android refuses to install a lower
         // one, so every sideload or upload must keep increasing it.
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 15
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 16
         // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.

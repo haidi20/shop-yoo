@@ -104,7 +104,8 @@ fun ReportScreen(
     zoneId: String = "Asia/Makassar",
     hasAnyOrders: Boolean = false,
     darkTheme: Boolean = true,
-    errorMessage: String? = null,
+    loadState: ReportLoadState? = null,
+    onRetry: () -> Unit = {},
     onBack: () -> Unit,
     onTransactionsPeriodChange: (ReportPeriodState) -> Unit = {},
     onProductsPeriodChange: (ReportPeriodState) -> Unit = {},
@@ -198,13 +199,8 @@ fun ReportScreen(
             onChange = onPeriodChange,
             tagPrefix = if (tab == ReportTab.Transactions) "transactions" else "products",
         )
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                color = colors.textSecondary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+        if (loadState != null) {
+            ReportLoadBanner(state = loadState, colors = colors, onRetry = onRetry)
         }
         when (tab) {
             ReportTab.Transactions -> TransactionReportContent(
@@ -213,6 +209,7 @@ fun ReportScreen(
                 zoneId = zoneId,
                 hasAnyOrders = hasAnyOrders,
                 colors = colors,
+                onSwitchPeriod = { onPeriodChange(ReportPeriodState(preset = ReportPreset.Month)) },
             )
             ReportTab.Products -> ProductReportContent(
                 report = products,
@@ -220,6 +217,7 @@ fun ReportScreen(
                 colors = colors,
                 hiddenCount = catalog.count { !it.showInReport },
                 onManage = { managingProducts = true },
+                onSwitchPeriod = { onPeriodChange(ReportPeriodState(preset = ReportPreset.Month)) },
             )
         }
     }
@@ -264,6 +262,55 @@ fun ReportScreen(
                     onDismiss = transfer.onDismissImport,
                     colors = colors,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Banner above the tabs for a report that is still loading or could not run.
+ *
+ * A failure gets its message and a "Coba lagi" button here, not a small gray
+ * line that can be mistaken for an empty report.
+ */
+@Composable
+private fun ReportLoadBanner(
+    state: ReportLoadState,
+    colors: OrderColors,
+    onRetry: () -> Unit,
+) {
+    val (title, detail, canRetry) = when (state) {
+        ReportLoadState.Loading -> Triple("Menghitung laporan...", null, false)
+        is ReportLoadState.Failed -> Triple(state.message, null, true)
+        is ReportLoadState.Unavailable ->
+            Triple(REPORT_UNAVAILABLE_TITLE, state.reason, false)
+        is ReportLoadState.Ready -> return
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .padding(12.dp)
+            .testTag("report-load-banner"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            color = colors.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (detail != null) {
+            Text(text = detail, color = colors.textSecondary, fontSize = 12.sp)
+        }
+        if (canRetry) {
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("report-retry"),
+            ) {
+                Text("Coba lagi", color = colors.accent, fontSize = 13.sp)
             }
         }
     }
@@ -410,9 +457,10 @@ private fun TransactionReportContent(
     zoneId: String,
     hasAnyOrders: Boolean,
     colors: OrderColors,
+    onSwitchPeriod: () -> Unit,
 ) {
     if (report == null) {
-        EmptyReport(text = "Laporan transaksi tidak tersedia", colors = colors)
+        EmptyReport(text = "Laporan transaksi belum dihitung", colors = colors)
         return
     }
     LazyColumn(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -457,6 +505,16 @@ private fun TransactionReportContent(
                     },
                     colors = colors,
                 )
+                if (hasAnyOrders && period.preset != ReportPreset.Month) {
+                    TextButton(
+                        onClick = onSwitchPeriod,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("report-empty-switch-period"),
+                    ) {
+                        Text("Lihat bulan ini", color = colors.accent, fontSize = 13.sp)
+                    }
+                }
             }
         } else {
             val grouped = report.rows.groupBy { it.date }
@@ -548,9 +606,10 @@ private fun ProductReportContent(
     colors: OrderColors,
     hiddenCount: Int = 0,
     onManage: () -> Unit = {},
+    onSwitchPeriod: () -> Unit = {},
 ) {
     if (report == null) {
-        EmptyReport(text = "Laporan produk tidak tersedia", colors = colors)
+        EmptyReport(text = "Laporan produk belum dihitung", colors = colors)
         return
     }
     val topRevenue = report.rows.maxOfOrNull { it.revenue } ?: 0L
@@ -614,7 +673,27 @@ private fun ProductReportContent(
             }
         }
         if (report.rows.isEmpty()) {
-            item { EmptyReport(text = "Belum ada produk terjual ${period.emptySuffix()}", colors = colors) }
+            item {
+                EmptyReport(
+                    text = if (hiddenCount > 0) {
+                        "Daftar produk kosong: $hiddenCount produk disembunyikan. " +
+                            "Omset di atas tetap dihitung dari semua transaksi."
+                    } else {
+                        "Belum ada produk terjual ${period.emptySuffix()}"
+                    },
+                    colors = colors,
+                )
+                if (period.preset != ReportPreset.Month) {
+                    TextButton(
+                        onClick = onSwitchPeriod,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("report-products-empty-switch-period"),
+                    ) {
+                        Text("Lihat bulan ini", color = colors.accent, fontSize = 13.sp)
+                    }
+                }
+            }
         } else {
             report.rows.forEach { row ->
                 item(key = row.key) {

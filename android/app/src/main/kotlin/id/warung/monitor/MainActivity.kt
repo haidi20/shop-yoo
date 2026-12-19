@@ -61,6 +61,8 @@ import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.ui.OrderRoute
 import id.warung.monitor.data.RustReportEngine
 import id.warung.monitor.data.RustTransferEngine
+import id.warung.monitor.data.ErrorMappingReportEngine
+import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
 import id.warung.monitor.service.NotificationPermission
@@ -141,10 +143,12 @@ class MainActivity : ComponentActivity() {
                     repository = orderRepository,
                     catalogRepository = catalogRepository,
                     paymentMethodRepository = paymentMethodRepository,
-                    reportRepository = ReportRepository(engine = RustReportEngine()),
+                    reportRepository = ReportRepository(
+                        engine = ErrorMappingReportEngine(RustReportEngine()),
+                    ),
                     reportDbPath = reportDbPath,
                     transferRepository = ReportTransferRepository(
-                        engine = RustTransferEngine(),
+                        engine = ErrorMappingTransferEngine(RustTransferEngine()),
                         writer = TransferWriter(database),
                     ),
                     appVersion = BuildConfig.VERSION_NAME,

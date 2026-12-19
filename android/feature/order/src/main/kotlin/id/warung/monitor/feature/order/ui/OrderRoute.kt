@@ -28,24 +28,18 @@ import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
-import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferSummary
+import id.warung.monitor.feature.order.domain.toUserMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-
-/** `2026-12-19-0815`, the default export file stamp. */
-private val EXPORT_NAME_STAMP: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
 
 /**
  * Screens of the order feature; `Form` and `History` are opened from Home,
@@ -116,8 +110,9 @@ fun OrderRoute(
     var productsPeriod by rememberSaveable(
         stateSaver = ReportPeriodStateSaver,
     ) { mutableStateOf(ReportPeriodState()) }
-    var reportResult by remember { mutableStateOf<ReportResult?>(null) }
-    var reportError by remember { mutableStateOf<String?>(null) }
+    var reportState by remember { mutableStateOf<ReportLoadState>(ReportLoadState.Loading) }
+    // Bumped by "Coba lagi" to rerun the read even when nothing else changed.
+    var reportRetry by remember { mutableStateOf(0) }
     val context = LocalContext.current
     var exportOpen by remember { mutableStateOf(false) }
     var exportState by remember { mutableStateOf<ExportSheetState>(ExportSheetState.Idle) }
@@ -148,28 +143,19 @@ fun OrderRoute(
         store.timeZone,
         destination,
         hiddenProductIds,
+        reportRetry,
     ) {
         if (destination != OrderDestination.Report.name) return@LaunchedEffect
-        val repository = reportRepository ?: return@LaunchedEffect
-        val dbPath = reportDbPath ?: return@LaunchedEffect
-        val transactionsPeriod = transactionsPeriod.toPeriod(store.timeZone.zoneId)
-        val productsPeriod = productsPeriod.toPeriod(store.timeZone.zoneId)
-        runCatching {
-            // Both tabs share one database pass per tab; the Transactions
-            // filter is applied first because it is the default tab.
-            val result = repository.summarizeFromDb(dbPath, transactionsPeriod, hiddenProductIds)
-            val products = if (productsPeriod == transactionsPeriod) {
-                result?.products
-            } else {
-                repository.summarizeFromDb(dbPath, productsPeriod, hiddenProductIds)?.products
-            }
-            result?.copy(products = products ?: result.products)
-        }.onSuccess {
-            reportResult = it
-            reportError = null
-        }.onFailure { error ->
-            reportError = error.message ?: "Laporan gagal dihitung"
-        }
+        reportState = ReportLoadState.Loading
+        // Both tabs share one database pass per tab; the Transactions filter
+        // is applied first because it is the default tab.
+        reportState = loadReport(
+            repository = reportRepository,
+            dbPath = reportDbPath,
+            transactionsPeriod = transactionsPeriod.toPeriod(store.timeZone.zoneId),
+            productsPeriod = productsPeriod.toPeriod(store.timeZone.zoneId),
+            hiddenProductIds = hiddenProductIds,
+        )
     }
 
     // Settings edits are debounced: every keystroke, switch or zone change
@@ -228,7 +214,7 @@ fun OrderRoute(
         exportState = runCatching { transferRepository?.previewExport(request) }
             .fold(
                 onSuccess = { ExportSheetState.Ready(it) },
-                onFailure = { ExportSheetState.Failed(it.message ?: "Gagal membaca data") },
+                onFailure = { ExportSheetState.Failed(it.toUserMessage("Gagal membaca data")) },
             )
     }
 
@@ -239,17 +225,9 @@ fun OrderRoute(
         importFile = null
     }
 
-    fun defaultExportName(format: TransferFormat): String {
-        val stamp = LocalDateTime.now().format(EXPORT_NAME_STAMP)
-        val extension = if (format == TransferFormat.Csv) "csv" else "jsonl"
-        return "data-warung-$stamp.$extension"
-    }
-
     // SAF: the cashier picks where the export goes, then Rust streams into it.
     val createExportFile = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(
-            if (exportFormat == TransferFormat.Csv) "text/csv" else "application/x-ndjson",
-        ),
+        ActivityResultContracts.CreateDocument(exportFormat.mimeType()),
     ) { uri: Uri? ->
         val request = exportRequest()
         if (uri == null || request == null) return@rememberLauncherForActivityResult
@@ -272,7 +250,7 @@ fun OrderRoute(
                     )
                 },
                 onFailure = { error ->
-                    ExportSheetState.Failed(error.message ?: "Gagal menyimpan")
+                    ExportSheetState.Failed(error.toUserMessage("Gagal menyimpan"))
                 },
             )
         }
@@ -310,7 +288,7 @@ fun OrderRoute(
             }
             importState = result.getOrElse { error ->
                 cacheFile.delete()
-                ImportUiState.Failed(error.message ?: "File tidak bisa dibaca")
+                ImportUiState.Failed(error.toUserMessage("File tidak bisa dibaca"))
             }
         }
     }
@@ -421,15 +399,16 @@ fun OrderRoute(
                     onBack = { destination = OrderDestination.Settings.name },
                 )
                 OrderDestination.Report -> ReportScreen(
-                    transactions = reportResult?.transactions,
-                    products = reportResult?.products,
+                    transactions = (reportState as? ReportLoadState.Ready)?.result?.transactions,
+                    products = (reportState as? ReportLoadState.Ready)?.result?.products,
                     transactionsPeriod = transactionsPeriod,
                     productsPeriod = productsPeriod,
                     catalog = catalog.orEmpty(),
                     zoneId = effectiveStore.timeZone.zoneId,
                     hasAnyOrders = orders.isNotEmpty(),
                     darkTheme = darkTheme,
-                    errorMessage = reportError,
+                    loadState = reportState,
+                    onRetry = { reportRetry += 1 },
                     onBack = { destination = OrderDestination.Home.name },
                     onTransactionsPeriodChange = { transactionsPeriod = it },
                     onProductsPeriodChange = { productsPeriod = it },
@@ -501,7 +480,7 @@ fun OrderRoute(
                                             },
                                             onFailure = { error ->
                                                 ImportUiState.Failed(
-                                                    error.message ?: "File tidak bisa dibaca",
+                                                    error.toUserMessage("File tidak bisa dibaca"),
                                                 )
                                             },
                                         ) ?: current.copy(policy = policy)
@@ -554,7 +533,7 @@ fun OrderRoute(
                                             )
                                         } catch (error: Exception) {
                                             importState = ImportUiState.Failed(
-                                                error.message ?: "Import gagal",
+                                                error.toUserMessage("Import gagal"),
                                             )
                                         }
                                         releaseImport()

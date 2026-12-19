@@ -58,11 +58,7 @@ import id.warung.monitor.feature.order.domain.TransferTableRevision
 class RustTransferEngine : TransferEngine {
 
     override fun previewExport(request: TransferExportRequest): TransferExportPreview {
-        val preview = try {
-            previewExport(request.toFfi())
-        } catch (error: FfiTransferError) {
-            throw TransferFailure(error.userMessage())
-        }
+        val preview = transferCall { previewExport(request.toFfi()) }
         return TransferExportPreview(
             orders = preview.orders.toInt(),
             items = preview.items.toInt(),
@@ -72,11 +68,7 @@ class RustTransferEngine : TransferEngine {
     }
 
     override fun export(request: TransferExportRequest, outFd: Long): TransferExportResult {
-        val summary = try {
-            exportData(options = request.toFfi(), outFd = outFd)
-        } catch (error: FfiTransferError) {
-            throw TransferFailure(error.userMessage())
-        }
+        val summary = transferCall { exportData(options = request.toFfi(), outFd = outFd) }
         return TransferExportResult(
             bytes = summary.bytes.toLong(),
             lines = summary.lines.toInt(),
@@ -85,10 +77,8 @@ class RustTransferEngine : TransferEngine {
         )
     }
 
-    override fun openImport(path: String): ImportSession = try {
+    override fun openImport(path: String): ImportSession = transferCall {
         FfiImportSession.open(path).let(::FfiImportSessionWrapper)
-    } catch (error: FfiTransferError) {
-        throw TransferFailure(error.userMessage())
     }
 }
 
@@ -130,7 +120,7 @@ private class FfiImportSessionWrapper(
         transferCall { session.acknowledge(rows.toUInt()) }
     }
 
-    override fun summary(): TransferSummary = session.summary().toDomain()
+    override fun summary(): TransferSummary = transferCall { session.summary().toDomain() }
 
     override fun close() {
         session.close()
@@ -140,7 +130,9 @@ private class FfiImportSessionWrapper(
 private inline fun <T> transferCall(block: () -> T): T = try {
     block()
 } catch (error: FfiTransferError) {
-    throw TransferFailure(error.userMessage())
+    throw TransferFailure(error.userMessage(), error)
+} catch (error: Throwable) {
+    transferGuard { throw error }
 }
 
 private fun TransferExportRequest.toFfi(): FfiExportOptions = FfiExportOptions(

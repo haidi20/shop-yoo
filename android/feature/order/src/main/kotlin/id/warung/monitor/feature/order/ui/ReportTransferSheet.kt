@@ -40,6 +40,8 @@ import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferLineError
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Scope of an export, i.e. which optional sections are checked. */
@@ -87,6 +89,33 @@ sealed interface ImportUiState {
 
 /** Confirmation word required by the "Ganti semua" policy. */
 const val REPLACE_ALL_CONFIRMATION: String = "GANTI"
+
+/** Chip label of the canonical backup format, spelled out as JSON Lines. */
+const val JSONL_CHIP_LABEL: String = "JSON Lines (cadangan)"
+
+/** Explains why the backup is `.jsonl` instead of one `.json` document. */
+const val JSONL_HINT: String = "Satu objek JSON per baris, aman untuk impor ulang"
+
+/** `2026-12-19-0815`, the default export file stamp. */
+val EXPORT_NAME_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
+
+/** MIME type sent to SAF for each export format. */
+fun TransferFormat.mimeType(): String = when (this) {
+    TransferFormat.Csv -> "text/csv"
+    TransferFormat.Jsonl -> "application/x-ndjson"
+}
+
+/** Default export file name; JSON Lines never uses the plain `.json` suffix. */
+fun defaultExportName(
+    format: TransferFormat,
+    stamp: LocalDateTime = LocalDateTime.now(),
+): String {
+    val extension = when (format) {
+        TransferFormat.Csv -> "csv"
+        TransferFormat.Jsonl -> "jsonl"
+    }
+    return "data-warung-${stamp.format(EXPORT_NAME_STAMP)}.$extension"
+}
 
 /** Whether the import button may run with the current preview choice. */
 fun ImportUiState.Preview.canImport(): Boolean =
@@ -137,7 +166,7 @@ fun ExportDataSheet(
                 onClick = { onFormatChange(TransferFormat.Csv) },
             )
             FormatChip(
-                label = "JSONL (cadangan)",
+                label = JSONL_CHIP_LABEL,
                 selected = format == TransferFormat.Jsonl,
                 tag = "export-format-jsonl",
                 colors = colors,
@@ -149,6 +178,8 @@ fun ExportDataSheet(
                 text = "CSV hanya untuk dibaca di Excel dan tidak bisa diimpor ulang.",
                 colors = colors,
             )
+        } else {
+            Hint(text = JSONL_HINT, colors = colors)
         }
 
         SectionLabel(text = "Isi", colors = colors)

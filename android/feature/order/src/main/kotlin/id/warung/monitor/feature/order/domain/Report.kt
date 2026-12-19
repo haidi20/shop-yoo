@@ -110,7 +110,10 @@ data class ReportResult(
  * The FFI wrapper translates native errors into this type so screens never
  * depend on the generated binding.
  */
-class ReportFailure(message: String) : Exception(message)
+class ReportFailure(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /**
  * Report maths, implemented by the Rust engine in the app module.

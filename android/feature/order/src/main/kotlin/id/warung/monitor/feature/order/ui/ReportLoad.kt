@@ -1,0 +1,61 @@
+package id.warung.monitor.feature.order.ui
+
+import id.warung.monitor.feature.order.data.ReportRepository
+import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.ReportResult
+import id.warung.monitor.feature.order.domain.toUserMessage
+import kotlinx.coroutines.CancellationException
+
+/**
+ * What the Report screen knows right now.
+ *
+ * [Ready] with an empty result is different from [Unavailable] or [Failed]:
+ * the first means "no data in this period", the others mean "no answer".
+ */
+sealed interface ReportLoadState {
+    data object Loading : ReportLoadState
+    data class Ready(val result: ReportResult) : ReportLoadState
+    data class Failed(val message: String) : ReportLoadState
+    data class Unavailable(val reason: String) : ReportLoadState
+}
+
+/** Title shown when the report cannot run at all. */
+const val REPORT_UNAVAILABLE_TITLE: String = "Laporan tidak tersedia"
+
+/** Why the report cannot run: the native engine is missing. */
+const val REPORT_NO_ENGINE_REASON: String = "Mesin laporan tidak tersedia"
+
+/** Why the report cannot run: the Room database path was not provided. */
+const val REPORT_NO_DB_REASON: String = "Lokasi data pesanan tidak diketahui"
+
+/**
+ * Reads both tabs for their own periods, or explains why that is impossible.
+ *
+ * A missing repository or database path is reported, not silently returned:
+ * leaving the result `null` made a broken engine look like an empty report.
+ */
+internal suspend fun loadReport(
+    repository: ReportRepository?,
+    dbPath: String?,
+    transactionsPeriod: ReportPeriod,
+    productsPeriod: ReportPeriod,
+    hiddenProductIds: Set<String>,
+): ReportLoadState {
+    if (repository == null) return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
+    if (dbPath == null) return ReportLoadState.Unavailable(REPORT_NO_DB_REASON)
+    return try {
+        val result = repository.summarizeFromDb(dbPath, transactionsPeriod, hiddenProductIds)
+            ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
+        val products = if (productsPeriod == transactionsPeriod) {
+            result.products
+        } else {
+            repository.summarizeFromDb(dbPath, productsPeriod, hiddenProductIds)?.products
+                ?: result.products
+        }
+        ReportLoadState.Ready(result.copy(products = products))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        ReportLoadState.Failed(error.toUserMessage("Laporan gagal dihitung"))
+    }
+}

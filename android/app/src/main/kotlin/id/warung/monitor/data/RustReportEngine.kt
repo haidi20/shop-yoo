@@ -37,33 +37,45 @@ import id.warung.monitor.feature.order.domain.TransactionRow
 class RustReportEngine : ReportEngine {
 
     override fun periodBounds(period: ReportPeriod): PeriodBounds {
-        val bounds = reportPeriodBounds(period.toFfi())
+        val bounds = reportCall { reportPeriodBounds(period.toFfi()) }
         return PeriodBounds(startMillis = bounds.startMillis, endMillis = bounds.endMillis)
     }
 
     override fun summarizeTransactions(
         period: ReportPeriod,
         orders: List<ReportOrderInput>,
-    ): TransactionReport = summarizeTransactions(period.toFfi(), orders.map { it.toFfi() }).toDomain()
+    ): TransactionReport =
+        reportCall { summarizeTransactions(period.toFfi(), orders.map { it.toFfi() }) }.toDomain()
 
     override fun summarizeProducts(
         period: ReportPeriod,
         orders: List<ReportOrderInput>,
-    ): ProductReport = summarizeProducts(period.toFfi(), orders.map { it.toFfi() }).toDomain()
+    ): ProductReport =
+        reportCall { summarizeProducts(period.toFfi(), orders.map { it.toFfi() }) }.toDomain()
 
     override fun summarizeFromDb(
         dbPath: String,
         period: ReportPeriod,
         hiddenProductIds: Set<String>,
-    ): ReportResult = try {
+    ): ReportResult = reportCall {
         summarizeFromDb(
             dbPath = dbPath,
             period = period.toFfi(),
             hiddenProductIds = hiddenProductIds.toList(),
         ).toDomain()
-    } catch (error: FfiReportError) {
-        throw ReportFailure(error.userMessage())
     }
+}
+
+/**
+ * Runs one FFI call: the binding's own error is translated first, every
+ * other failure goes through the shared [reportGuard].
+ */
+private inline fun <T> reportCall(block: () -> T): T = try {
+    block()
+} catch (error: FfiReportError) {
+    throw ReportFailure(error.userMessage(), error)
+} catch (error: Throwable) {
+    reportGuard { throw error }
 }
 
 /** Message of a report failure that is safe to show in the UI. */

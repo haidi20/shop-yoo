@@ -275,7 +275,10 @@ interface ImportSession : AutoCloseable {
 }
 
 /** Transfer failure whose [message] is already safe to show in the UI. */
-class TransferFailure(message: String) : Exception(message)
+class TransferFailure(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /**
  * Import/export work, implemented by the Rust engine in the app module.

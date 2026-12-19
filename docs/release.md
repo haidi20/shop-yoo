@@ -57,6 +57,13 @@ library native untuk ABI-nya sendiri. Build debug tetap satu APK universal
 (`app-universal-debug.apk`) untuk instalasi cepat saat pengembangan. APK rilis harus
 di-sign sebelum dipasang.
 
+Setiap split ABI harus dibangun dari commit yang sama dengan binding Kotlin
+(`core_ffi.kt`) di APK itu. Bila APK diperbarui saat aplikasi masih berjalan, proses
+lama bisa tetap memegang `libcore_ffi.so` versi sebelumnya dan laporan menolak dibuka
+dengan pesan "Restart aplikasi". Tutup paksa aplikasi setelah update; bila pesan tetap
+muncul, instal ulang paket yang konsisten (uninstall menghapus data lokal, jadi ekspor
+cadangan dulu).
+
 Perangkat minimum mengikuti [`device-compatibility.md`](device-compatibility.md):
 Android 10, RAM 3 GB, storage 1 GB, dan warm-up model lulus. Untuk operasional,
 disarankan tablet 4 GB+ dengan charger permanen dan ventilasi.
