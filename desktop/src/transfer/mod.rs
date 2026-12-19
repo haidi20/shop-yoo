@@ -71,6 +71,13 @@ struct HoldsRow {
     row: serde_json::Value,
 }
 
+/// One `{"type":"order","row":{...}}` line, read straight into [`OrderRow`]
+/// so the row is not built twice through `serde_json::Value`.
+#[derive(Debug, Deserialize)]
+struct OrderLine {
+    row: OrderRow,
+}
+
 #[derive(Debug, Deserialize)]
 struct HoldsFooter {
     sha256: String,
@@ -97,12 +104,31 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
     let mut parsed = ParsedExport::default();
     let mut footer: Option<String> = None;
     let mut seen_meta = false;
+    let mut bom = true;
 
     for (index, raw) in text.split_inclusive('\n').enumerate() {
         let line_number = index + 1;
-        let line = raw.trim_end_matches(['\r', '\n']);
+        let mut line = raw.trim_end_matches(['\r', '\n']);
+        let mut hashed = raw;
+        if bom {
+            bom = false;
+            if let Some(rest) = line.strip_prefix('\u{feff}') {
+                // The BOM is an encoding marker, not content.
+                line = rest;
+                hashed = &raw[3..];
+            }
+        }
+        if footer.is_some() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            return Err(TransferError::MalformedRow {
+                line: line_number,
+                reason: "baris setelah footer".to_string(),
+            });
+        }
         if line.trim().is_empty() {
-            hasher.update(raw.as_bytes());
+            hasher.update(hashed.as_bytes());
             continue;
         }
         let kind: LineType =
@@ -119,9 +145,9 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
                     })?
                     .sha256,
             );
-            break;
+            continue;
         }
-        hasher.update(raw.as_bytes());
+        hasher.update(hashed.as_bytes());
         match kind.kind.as_str() {
             "meta" => {
                 let meta = serde_json::from_str::<MetaLine>(line).map_err(|error| {
@@ -143,18 +169,12 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
                 seen_meta = true;
             }
             "order" => {
-                let row = serde_json::from_str::<HoldsRow>(line)
+                let order = serde_json::from_str::<OrderLine>(line)
                     .map_err(|error| TransferError::MalformedRow {
                         line: line_number,
                         reason: error.to_string(),
                     })?
                     .row;
-                let order = serde_json::from_value::<OrderRow>(row).map_err(|error| {
-                    TransferError::MalformedRow {
-                        line: line_number,
-                        reason: error.to_string(),
-                    }
-                })?;
                 if order.grand_total < 0 {
                     return Err(TransferError::MalformedRow {
                         line: line_number,
@@ -287,5 +307,50 @@ mod tests {
         let extra = r#"{"type":"future_row","row":{}}"#;
         let parsed = parse_export(&export(&format!("{extra}\n"))).unwrap();
         assert_eq!(parsed.ignored, 1);
+    }
+
+    #[test]
+    fn a_bom_and_crlf_line_endings_are_accepted() {
+        let meta = r#"{"type":"meta","format":"shop-yoo-data","version":1,"db_schema":17,"exported_at":"x"}"#;
+        let content = format!("{meta}\r\n");
+        let text = format!(
+            "\u{feff}{content}{{\"type\":\"footer\",\"sha256\":\"{}\"}}\r\n",
+            checksum(&content)
+        );
+        let result = parse_export(&text);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn a_truncated_file_is_refused() {
+        let full = export("");
+        let cut = &full[..full.len() / 2];
+        assert!(parse_export(cut).is_err());
+    }
+
+    #[test]
+    fn a_line_after_the_footer_is_refused() {
+        let text = format!("{}{}", export(""), r#"{"type":"order","row":{}}"#);
+        let result = parse_export(&text);
+        let is_after_footer = match &result {
+            Err(TransferError::MalformedRow { reason, .. }) => reason.contains("setelah footer"),
+            _ => false,
+        };
+        assert!(is_after_footer, "{result:?}");
+    }
+
+    #[test]
+    fn a_negative_total_is_refused() {
+        let order = r#"{"type":"order","row":{"id":1,"created_at":100,"updated_at":100,"grand_total":-1,"customer_name":"Ani","payment_method":"Tunai"}}"#;
+        assert!(matches!(
+            parse_export(&export(&format!("{order}\n"))),
+            Err(TransferError::MalformedRow { reason, .. }) if reason.contains("negatif")
+        ));
+    }
+
+    #[test]
+    fn a_trailing_blank_line_is_ignored() {
+        let text = format!("{}\n\n", export(""));
+        assert!(parse_export(&text).is_ok());
     }
 }

@@ -38,10 +38,45 @@ pub fn validate_connection(form: &ConnectionForm) -> Result<(&str, u16), String>
     Ok((host, port))
 }
 
+/// Where the connection to the phone stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ConnectionState {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected {
+        store_name: String,
+    },
+    Failed {
+        reason: String,
+    },
+}
+
+impl ConnectionState {
+    /// Short text shown under the connect button.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Disconnected => "Belum terhubung.".to_string(),
+            Self::Connecting => "Menghubungkan...".to_string(),
+            Self::Connected { store_name } => format!("Terhubung: {store_name}"),
+            Self::Failed { reason } => format!("Gagal: {reason}"),
+        }
+    }
+
+    /// Moves to the next state after a connect attempt.
+    pub fn after_attempt(result: Result<String, String>) -> Self {
+        match result {
+            Ok(store_name) => Self::Connected { store_name },
+            Err(reason) => Self::Failed { reason },
+        }
+    }
+}
+
 /// Application state handed to eframe.
 pub struct DesktopApp {
     connection: ConnectionForm,
     tab: ReportTab,
+    connection_state: ConnectionState,
     status: String,
     database: Option<Arc<Mutex<rusqlite::Connection>>>,
     saved_orders: usize,
@@ -53,7 +88,8 @@ impl Default for DesktopApp {
         let mut app = Self {
             connection: ConnectionForm::default(),
             tab: ReportTab::default(),
-            status: "Belum terhubung.".to_string(),
+            connection_state: ConnectionState::default(),
+            status: String::new(),
             database: None,
             saved_orders: 0,
             last_sync: None,
@@ -119,19 +155,31 @@ impl DesktopApp {
     }
 
     fn connect(&mut self) {
+        self.connection_state = ConnectionState::Connecting;
         match validate_connection(&self.connection) {
             Ok((host, port)) => {
                 let client = crate::net::client::ReportClient::new(host, port, String::new());
                 match client.hello() {
                     Ok(hello) => {
+                        self.connection_state = ConnectionState::after_attempt(Ok(format!(
+                            "{} ({})",
+                            hello.store_name, hello.time_zone
+                        )));
                         self.status =
                             format!("Terhubung: {} ({})", hello.store_name, hello.time_zone);
                         self.sync_now(&client);
                     }
-                    Err(error) => self.status = format!("Gagal: {error}"),
+                    Err(error) => {
+                        self.connection_state =
+                            ConnectionState::after_attempt(Err(error.to_string()));
+                        self.status = format!("Gagal: {error}");
+                    }
                 }
             }
-            Err(reason) => self.status = reason,
+            Err(reason) => {
+                self.connection_state = ConnectionState::after_attempt(Err(reason.clone()));
+                self.status = reason;
+            }
         }
     }
 
@@ -177,6 +225,7 @@ impl eframe::App for DesktopApp {
             if ui.button("Hubungkan").clicked() {
                 self.connect();
             }
+            ui.label(self.connection_state.label());
             ui.separator();
             ui.label(format!("Pesanan tersimpan: {}", self.saved_orders));
             if let Some(last) = &self.last_sync {
@@ -231,5 +280,33 @@ mod tests {
         assert!(validate_connection(&form("", "8765")).is_err());
         assert!(validate_connection(&form("192.168.1.10", "0")).is_err());
         assert!(validate_connection(&form("192.168.1.10", "x")).is_err());
+    }
+
+    #[test]
+    fn the_connection_state_follows_the_attempt() {
+        let mut state = ConnectionState::default();
+        assert_eq!(state, ConnectionState::Disconnected);
+        assert_eq!(state.label(), "Belum terhubung.");
+
+        state = ConnectionState::Connecting;
+        assert_eq!(state.label(), "Menghubungkan...");
+
+        state = ConnectionState::after_attempt(Ok("Toko A".to_string()));
+        assert_eq!(
+            state,
+            ConnectionState::Connected {
+                store_name: "Toko A".to_string()
+            }
+        );
+        assert_eq!(state.label(), "Terhubung: Toko A");
+
+        state = ConnectionState::after_attempt(Err("port salah".to_string()));
+        assert_eq!(
+            state,
+            ConnectionState::Failed {
+                reason: "port salah".to_string()
+            }
+        );
+        assert_eq!(state.label(), "Gagal: port salah");
     }
 }

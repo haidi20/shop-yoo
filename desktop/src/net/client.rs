@@ -65,6 +65,17 @@ pub struct ReportClient {
     token: String,
 }
 
+impl std::fmt::Debug for ReportClient {
+    /// The token is a secret: never print it, even in a panic message.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ReportClient")
+            .field("base_url", &self.base_url)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
 impl ReportClient {
     /// Creates a client for `host:port` after the user allowed the session.
     pub fn new(host: &str, port: u16, token: String) -> Self {
@@ -135,5 +146,61 @@ mod tests {
             parse_hello(r#"{"store_name":"X"}"#),
             Err(ClientError::Malformed(_))
         ));
+    }
+
+    /// One-shot HTTP server answering with `status` and `body`.
+    fn serve(status: u16, body: &'static str) -> u16 {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let reason = if status == 200 { "OK" } else { "Error" };
+            let response = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        port
+    }
+
+    #[test]
+    fn a_rejected_request_is_a_status_error() {
+        let port = serve(403, "{\"error\":\"token\"}");
+        let client = ReportClient::new("127.0.0.1", port, "bad".to_string());
+        assert!(matches!(
+            client.hello(),
+            Err(ClientError::Status { code: 403, .. })
+        ));
+    }
+
+    #[test]
+    fn a_server_error_is_a_status_error() {
+        let port = serve(500, "boom");
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        assert!(matches!(
+            client.hello(),
+            Err(ClientError::Status { code: 500, .. })
+        ));
+    }
+
+    #[test]
+    fn a_closed_port_is_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        assert!(matches!(client.hello(), Err(ClientError::Unreachable(_))));
+    }
+
+    #[test]
+    fn the_debug_output_hides_the_token() {
+        let client = ReportClient::new("127.0.0.1", 8765, "rahasia-sekali".to_string());
+        let text = format!("{client:?}");
+        assert!(text.contains("<redacted>"), "{text}");
+        assert!(!text.contains("rahasia-sekali"), "{text}");
     }
 }

@@ -60,17 +60,7 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
 /// Returns `true` when the row was written (new or newer), `false` when the
 /// stored copy is already up to date.
 pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Result<bool> {
-    let stored: Option<i64> = connection
-        .query_row(
-            "SELECT updated_at FROM copy_orders WHERE id = ?1",
-            params![order.id],
-            |row| row.get(0),
-        )
-        .ok();
-    if stored.is_some_and(|updated_at| updated_at >= order.updated_at) {
-        return Ok(false);
-    }
-    connection.execute(
+    let written = connection.execute(
         "INSERT INTO copy_orders (id, created_at, updated_at, grand_total, customer_name, payment_method)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(id) DO UPDATE SET
@@ -78,7 +68,8 @@ pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Re
              updated_at = excluded.updated_at,
              grand_total = excluded.grand_total,
              customer_name = excluded.customer_name,
-             payment_method = excluded.payment_method",
+             payment_method = excluded.payment_method
+         WHERE excluded.updated_at > copy_orders.updated_at",
         params![
             order.id,
             order.created_at,
@@ -88,7 +79,7 @@ pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Re
             order.payment_method
         ],
     )?;
-    Ok(true)
+    Ok(written == 1)
 }
 
 /// Saves the sync cursor and time after a successful pull.
@@ -203,5 +194,66 @@ mod tests {
             sync_state(&connection).unwrap(),
             Some(("SM-A176B".to_string(), 1_797_681_600_000, Some(42)))
         );
+    }
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("shopyoo-copy-{}-{name}.sqlite", std::process::id()))
+    }
+
+    #[test]
+    fn a_corrupt_file_is_reported_not_panicking() {
+        let path = temp_path("corrupt");
+        std::fs::write(&path, b"this is not a database, just text").unwrap();
+        let result = open(&path);
+        assert!(result.is_err(), "{result:?}");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_write_failure_is_returned() {
+        let connection = memory();
+        connection.execute_batch("PRAGMA query_only = ON;").unwrap();
+        assert!(upsert_order(&connection, &order(1, 10)).is_err());
+    }
+
+    #[test]
+    fn two_connections_share_one_file_without_losing_rows() {
+        let path = temp_path("concurrent");
+        let first = open(&path).unwrap();
+        let second = open(&path).unwrap();
+
+        let writers: Vec<_> = [(first, 1i64), (second, 101i64)]
+            .into_iter()
+            .map(|(connection, start)| {
+                std::thread::spawn(move || {
+                    for id in start..start + 100 {
+                        upsert_order(&connection, &order(id, 10)).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+
+        let check = open(&path).unwrap();
+        assert_eq!(orders(&check).unwrap().len(), 200);
+        drop(check);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_slower_writer_never_overwrites_the_newer_row() {
+        let path = temp_path("race");
+        let older = open(&path).unwrap();
+        let newer = open(&path).unwrap();
+
+        upsert_order(&newer, &order(1, 20)).unwrap();
+        assert!(!upsert_order(&older, &order(1, 10)).unwrap());
+        assert_eq!(orders(&older).unwrap()[0].updated_at, 20);
+
+        drop(older);
+        drop(newer);
+        std::fs::remove_file(&path).unwrap();
     }
 }

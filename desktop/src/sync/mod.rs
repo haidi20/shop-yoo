@@ -156,4 +156,66 @@ mod tests {
         assert!(store::orders(&connection).unwrap().is_empty());
         assert_eq!(store::sync_state(&connection).unwrap(), None);
     }
+
+    fn order_line(id: i64) -> String {
+        format!(
+            r#"{{"type":"order","row":{{"id":{id},"created_at":{id}00,"updated_at":{id}00,"grand_total":{id}000,"customer_name":"Pelanggan {id}","payment_method":"Tunai"}}}}"#
+        )
+    }
+
+    #[test]
+    fn a_write_failure_keeps_the_prefix_and_a_rerun_finishes() {
+        let body = export_with(&format!(
+            "{}\n{}\n{}\n",
+            order_line(1),
+            order_line(2),
+            order_line(3)
+        ));
+        let connection = memory();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER fail_order_2 BEFORE INSERT ON copy_orders
+                 WHEN NEW.id = 2
+                 BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            )
+            .unwrap();
+
+        let (port, server) = serve(body.clone());
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        assert!(pull_once(&connection, &client, "HP", 1_000).is_err());
+        server.join().unwrap();
+
+        let ids: Vec<i64> = store::orders(&connection)
+            .unwrap()
+            .into_iter()
+            .map(|order| order.id)
+            .collect();
+        assert_eq!(ids, vec![1]);
+        assert_eq!(store::sync_state(&connection).unwrap(), None);
+
+        connection
+            .execute_batch("DROP TRIGGER fail_order_2;")
+            .unwrap();
+        let (port, server) = serve(body);
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        assert_eq!(
+            pull_once(&connection, &client, "HP", 2_000).unwrap(),
+            SyncOutcome {
+                written: 2,
+                skipped: 1
+            }
+        );
+        server.join().unwrap();
+
+        let ids: Vec<i64> = store::orders(&connection)
+            .unwrap()
+            .into_iter()
+            .map(|order| order.id)
+            .collect();
+        assert_eq!(ids, vec![3, 2, 1]);
+        assert_eq!(
+            store::sync_state(&connection).unwrap(),
+            Some(("HP".to_string(), 2_000, None))
+        );
+    }
 }
