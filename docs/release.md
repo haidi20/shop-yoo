@@ -110,3 +110,46 @@ FP16/INT8 hanya boleh dikirim setelah prosedur di [`performance.md`](performance
 - [ ] Backup key dan prosedur rollback diuji.
 - [ ] Tidak ada kredensial, token, atau URL RTSP di artefak/log.
 - [ ] Diagnostik perangkat dan warning/unsupported tampil benar.
+
+## 9. Workflow release APK (GitHub Actions)
+
+File: `.github/workflows/release-apk.yml`. Dijalankan **manual** dari
+Actions -> `Release APK` -> `Run workflow` (tidak otomatis saat push).
+
+Input:
+
+- `version_name` - opsional, menimpa `versionName` (lewat `-PversionName`).
+- `publish_release` - default `true`, membuat GitHub Release dengan APK sebagai
+  asset sehingga bisa diunduh langsung dari halaman Releases.
+
+Langkah workflow:
+
+1. Checkout, JDK 17, Gradle cache, Rust 1.96 + target tiga ABI, cache Rust.
+2. `cargo install cargo-ndk 4.1.2`, SDK Android + NDK `28.2.13676358` + CMake.
+3. `tools/android-build/build-rust.ps1` (PowerShell di runner) - mengisi
+   `jniLibs/` dan binding UniFFI.
+4. Menulis `android/release.jks` dan `android/keystore.properties` dari secret,
+   lalu `:app:assembleRelease` (split ABI).
+5. Mengunggah APK sebagai artifact dan (bila dipilih) GitHub Release.
+6. Menghapus material signing dari runner.
+
+Secret yang harus dibuat di repo (Settings -> Secrets and variables ->
+Actions):
+
+| Secret | Isi |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | file `.jks` di-encode base64 |
+| `RELEASE_KEYSTORE_PASSWORD` | password keystore |
+| `RELEASE_KEY_ALIAS` | alias key |
+| `RELEASE_KEY_PASSWORD` | password key |
+
+Cara membuat base64 di PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("android\release.jks"))
+```
+
+Bila `RELEASE_KEYSTORE_BASE64` kosong, workflow tetap jalan tapi APK ditandatangani
+debug key (muncul warning) dan **tidak boleh dibagikan**. `versionCode` tetap
+dinaikkan manual di `android/app/build.gradle.kts` sesuai aturan §3; bila perlu
+workflow menerima `-PversionCode`.

@@ -108,6 +108,9 @@ APK Android (setelah `assembleDebug` / `assembleRelease`):
 
 Untuk memasang: `adb install -r android/app/build/outputs/apk/debug/app-universal-debug.apk`.
 
+APK release juga bisa diunduh dari GitHub: jalankan workflow `Release APK`
+(Actions, manual), lalu unduh dari halaman Releases atau artifact Actions.
+
 Desktop (pembaca laporan, masih perencanaan - lihat
 `docs/desktop-report-reader-plan.md`): binary Rust hasil
 `cargo build --release` ada di
@@ -230,6 +233,10 @@ Android APKs (after `assembleDebug` / `assembleRelease`):
 | Android test | `android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` |
 
 Install with: `adb install -r android/app/build/outputs/apk/debug/app-universal-debug.apk`.
+
+Release APKs can also be downloaded from GitHub: run the `Release APK`
+workflow (Actions, manual), then download from the Releases page or the
+Actions artifact.
 
 Desktop (report reader, still planned - see
 `docs/desktop-report-reader-plan.md`): the Rust binary from
