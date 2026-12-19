@@ -2,9 +2,11 @@
 
 use std::sync::{Arc, Mutex};
 
+use chrono::NaiveDate;
 use eframe::egui;
 
 use crate::export::{render, transactions_table, write_file, ExportFormat};
+use crate::report::{self, Period, Preset, Summary};
 use crate::store;
 
 /// Which tab is shown.
@@ -37,6 +39,27 @@ pub fn validate_connection(form: &ConnectionForm) -> Result<(&str, u16), String>
         return Err("Port harus angka 1-65535.".to_string());
     }
     Ok((host, port))
+}
+
+/// Reads `dd/mm/yyyy` (also `d-m-yyyy`) as a date.
+pub fn parse_day(text: &str) -> Option<NaiveDate> {
+    let text = text.trim();
+    let separator = if text.contains('/') { '/' } else { '-' };
+    let mut parts = text.split(separator);
+    let day: u32 = parts.next()?.trim().parse().ok()?;
+    let month: u32 = parts.next()?.trim().parse().ok()?;
+    let year: i32 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
+/// Store zone, falling back to WITA for an unknown name.
+pub fn store_zone() -> chrono_tz::Tz {
+    report::DEFAULT_ZONE
+        .parse()
+        .unwrap_or(chrono_tz::Asia::Makassar)
 }
 
 /// Where the connection to the phone stands.
@@ -83,6 +106,13 @@ pub struct DesktopApp {
     database: Option<Arc<Mutex<rusqlite::Connection>>>,
     saved_orders: usize,
     last_sync: Option<String>,
+    transactions_period: Period,
+    products_period: Period,
+    range_start: String,
+    range_end: String,
+    transactions_summary: Summary,
+    products_summary: Summary,
+    shown_periods: (Period, Period),
 }
 
 impl Default for DesktopApp {
@@ -96,13 +126,95 @@ impl Default for DesktopApp {
             database: None,
             saved_orders: 0,
             last_sync: None,
+            transactions_period: Period::default(),
+            products_period: Period::default(),
+            range_start: String::new(),
+            range_end: String::new(),
+            transactions_summary: Summary::default(),
+            products_summary: Summary::default(),
+            shown_periods: (Period::default(), Period::default()),
         };
         app.open_copy();
+        app.refresh_reports(true);
         app
     }
 }
 
 impl DesktopApp {
+    /// Recomputes both tabs when their period changed (or when forced).
+    fn refresh_reports(&mut self, force: bool) {
+        let periods = (
+            self.transactions_period.clone(),
+            self.products_period.clone(),
+        );
+        if !force && periods == self.shown_periods {
+            return;
+        }
+        let Some(database) = &self.database else {
+            return;
+        };
+        let connection = database.lock().expect("database lock");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis() as i64)
+            .unwrap_or(0);
+        let zone = store_zone();
+        let read = |period: &Period| -> Summary {
+            let (from, to) = period.bounds(now, zone);
+            let orders = store::orders_between(&connection, from, to).unwrap_or_default();
+            let items = store::items_between(&connection, from, to).unwrap_or_default();
+            report::summarize(&orders, &items)
+        };
+        self.transactions_summary = read(&periods.0);
+        self.products_summary = read(&periods.1);
+        self.shown_periods = periods;
+    }
+
+    /// Filter chips of one tab; returns `true` when the period changed.
+    fn period_chips(ui: &mut egui::Ui, period: &mut Period) -> bool {
+        let before = period.clone();
+        ui.horizontal(|ui| {
+            for preset in Preset::ALL {
+                let label = if preset == Preset::Range && period.preset == Preset::Range {
+                    period.chip_label()
+                } else {
+                    preset.label().to_string()
+                };
+                ui.selectable_value(&mut period.preset, preset, label);
+            }
+        });
+        before != *period
+    }
+
+    /// Two date fields shown only for `Rentang`.
+    fn range_fields(
+        ui: &mut egui::Ui,
+        period: &mut Period,
+        start_text: &mut String,
+        end_text: &mut String,
+    ) -> bool {
+        let mut changed = false;
+        if period.preset != Preset::Range {
+            return changed;
+        }
+        ui.horizontal(|ui| {
+            ui.label("Mulai");
+            changed |= ui.text_edit_singleline(start_text).changed();
+            ui.label("Selesai");
+            changed |= ui.text_edit_singleline(end_text).changed();
+            if let Some(day) = parse_day(start_text) {
+                changed |= period.start != Some(day);
+                period.start = Some(day);
+            }
+            if let Some(day) = parse_day(end_text) {
+                changed |= period.end != Some(day);
+                period.end = Some(day);
+            }
+            ui.label("dd/mm/yyyy");
+        });
+        changed
+    }
+
     /// Opens the local copy in the user data directory.
     fn open_copy(&mut self) {
         let directory = std::env::current_dir().unwrap_or_default().join("data");
@@ -202,6 +314,8 @@ impl DesktopApp {
                     "Tersinkron: {} baru, {} dilewati",
                     outcome.written, outcome.skipped
                 );
+                drop(connection);
+                self.refresh_reports(true);
             }
             Err(error) => self.status = format!("Sync gagal: {error}"),
         }
@@ -226,17 +340,9 @@ impl eframe::App for DesktopApp {
             if let Some(last) = &self.last_sync {
                 ui.label(format!("Sync terakhir: {last}"));
             }
-            ui.label("Format ekspor");
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.export_format, ExportFormat::Csv, "CSV");
-                ui.selectable_value(&mut self.export_format, ExportFormat::Excel, "Excel");
-                ui.selectable_value(&mut self.export_format, ExportFormat::Pdf, "PDF");
-            });
-            if ui.button("Ekspor laporan").clicked() {
-                self.export_report();
-            }
         });
 
+        let mut changed = false;
         egui::CentralPanel::default().show(context, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, ReportTab::Transactions, "Transaksi");
@@ -245,16 +351,94 @@ impl eframe::App for DesktopApp {
             ui.separator();
             match self.tab {
                 ReportTab::Transactions => {
+                    changed |= Self::period_chips(ui, &mut self.transactions_period);
+                    changed |= Self::range_fields(
+                        ui,
+                        &mut self.transactions_period,
+                        &mut self.range_start,
+                        &mut self.range_end,
+                    );
+                    ui.separator();
+                    summary_cards(ui, &self.transactions_summary);
+                    ui.separator();
                     ui.label("Transaksi dari salinan lokal; sinkron otomatis setiap 60 detik saat terhubung.");
                 }
                 ReportTab::Products => {
-                    ui.label("Ringkasan produk dari salinan lokal menyusul.");
+                    changed |= Self::period_chips(ui, &mut self.products_period);
+                    changed |= Self::range_fields(
+                        ui,
+                        &mut self.products_period,
+                        &mut self.range_start,
+                        &mut self.range_end,
+                    );
+                    ui.separator();
+                    summary_cards(ui, &self.products_summary);
+                    ui.separator();
+                    product_list(ui, &self.products_summary);
                 }
             }
             ui.separator();
             ui.label(&self.status);
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Format ekspor");
+                ui.selectable_value(&mut self.export_format, ExportFormat::Csv, "CSV");
+                ui.selectable_value(&mut self.export_format, ExportFormat::Excel, "Excel");
+                ui.selectable_value(&mut self.export_format, ExportFormat::Pdf, "PDF");
+                if ui.button("Ekspor laporan").clicked() {
+                    self.export_report();
+                }
+            });
         });
+        if changed {
+            self.refresh_reports(false);
+        }
     }
+}
+
+/// `Item terjual` and `Produk unik` on row 1, `Omset` on row 2.
+fn summary_cards(ui: &mut egui::Ui, summary: &Summary) {
+    ui.horizontal(|ui| {
+        ui.group(|ui| ui.label(format!("Item terjual: {}", summary.item_qty)));
+        ui.group(|ui| ui.label(format!("Produk unik: {}", summary.unique_products)));
+    });
+    ui.group(|ui| ui.label(format!("Omset: {}", crate::export::rupiah(summary.revenue))));
+}
+
+/// Vertical product list: one row per product, sorted by qty.
+fn product_list(ui: &mut egui::Ui, summary: &Summary) {
+    if summary.products.is_empty() {
+        ui.label("Belum ada produk terjual pada periode itu.");
+        return;
+    }
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::Grid::new("products").striped(true).show(ui, |ui| {
+            ui.strong("Produk");
+            ui.strong("Qty");
+            ui.strong("Omset");
+            ui.end_row();
+            let max = summary
+                .products
+                .iter()
+                .map(|p| p.qty)
+                .max()
+                .unwrap_or(1)
+                .max(1);
+            for product in &summary.products {
+                ui.label(&product.name);
+                ui.label(product.qty.to_string());
+                ui.horizontal(|ui| {
+                    let width = 120.0 * product.qty as f32 / max as f32;
+                    ui.add(
+                        egui::ProgressBar::new(product.qty as f32 / max as f32)
+                            .desired_width(width.max(8.0)),
+                    );
+                    ui.label(crate::export::rupiah(product.revenue));
+                });
+                ui.end_row();
+            }
+        });
+    });
 }
 
 #[cfg(test)]
@@ -309,5 +493,18 @@ mod tests {
             }
         );
         assert_eq!(state.label(), "Gagal: port salah");
+    }
+
+    #[test]
+    fn a_day_is_read_from_the_range_fields() {
+        assert_eq!(
+            parse_day("12/12/2026"),
+            NaiveDate::from_ymd_opt(2026, 12, 12)
+        );
+        assert_eq!(parse_day(" 1-2-2026 "), NaiveDate::from_ymd_opt(2026, 2, 1));
+        assert_eq!(parse_day("31/02/2026"), None);
+        assert_eq!(parse_day("12/2026"), None);
+        assert_eq!(parse_day("12/12/2026/1"), None);
+        assert_eq!(parse_day(""), None);
     }
 }

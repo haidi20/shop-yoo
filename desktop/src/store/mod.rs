@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{params, Connection};
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// One order saved from the phone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,17 @@ pub struct SavedOrder {
     pub grand_total: i64,
     pub customer_name: String,
     pub payment_method: String,
+}
+
+/// One product line saved with its order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedItem {
+    pub order_id: i64,
+    pub id: i64,
+    pub product_id: String,
+    pub name: String,
+    pub price: i64,
+    pub qty: i64,
 }
 
 /// Opens (and creates if needed) the local copy database.
@@ -51,6 +62,21 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
              cursor INTEGER
          );",
     )?;
+    if version < 2 {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS copy_order_items (
+                 order_id INTEGER NOT NULL REFERENCES copy_orders(id) ON DELETE CASCADE,
+                 id INTEGER NOT NULL,
+                 product_id TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 price INTEGER NOT NULL,
+                 qty INTEGER NOT NULL,
+                 PRIMARY KEY (order_id, id)
+             );
+             CREATE INDEX IF NOT EXISTS copy_order_items_product
+                 ON copy_order_items(product_id);",
+        )?;
+    }
     connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -80,6 +106,83 @@ pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Re
         ],
     )?;
     Ok(written == 1)
+}
+
+/// Replaces the items of `order_id`. Old lines are dropped first so a
+/// corrected order never keeps stale products.
+pub fn replace_items(
+    connection: &Connection,
+    order_id: i64,
+    items: &[SavedItem],
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "DELETE FROM copy_order_items WHERE order_id = ?1",
+        params![order_id],
+    )?;
+    let mut statement = connection.prepare(
+        "INSERT INTO copy_order_items (order_id, id, product_id, name, price, qty)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for item in items {
+        statement.execute(params![
+            order_id,
+            item.id,
+            item.product_id,
+            item.name,
+            item.price,
+            item.qty
+        ])?;
+    }
+    Ok(())
+}
+
+/// Orders created inside `[from, to)` epoch millis, with their items.
+pub fn orders_between(
+    connection: &Connection,
+    from: i64,
+    to: i64,
+) -> rusqlite::Result<Vec<SavedOrder>> {
+    let mut statement = connection.prepare(
+        "SELECT id, created_at, updated_at, grand_total, customer_name, payment_method
+         FROM copy_orders WHERE created_at >= ?1 AND created_at < ?2
+         ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = statement.query_map(params![from, to], |row| {
+        Ok(SavedOrder {
+            id: row.get(0)?,
+            created_at: row.get(1)?,
+            updated_at: row.get(2)?,
+            grand_total: row.get(3)?,
+            customer_name: row.get(4)?,
+            payment_method: row.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Items of the orders created inside `[from, to)`.
+pub fn items_between(
+    connection: &Connection,
+    from: i64,
+    to: i64,
+) -> rusqlite::Result<Vec<SavedItem>> {
+    let mut statement = connection.prepare(
+        "SELECT i.order_id, i.id, i.product_id, i.name, i.price, i.qty
+         FROM copy_order_items i
+         JOIN copy_orders o ON o.id = i.order_id
+         WHERE o.created_at >= ?1 AND o.created_at < ?2",
+    )?;
+    let rows = statement.query_map(params![from, to], |row| {
+        Ok(SavedItem {
+            order_id: row.get(0)?,
+            id: row.get(1)?,
+            product_id: row.get(2)?,
+            name: row.get(3)?,
+            price: row.get(4)?,
+            qty: row.get(5)?,
+        })
+    })?;
+    rows.collect()
 }
 
 /// Saves the sync cursor and time after a successful pull.

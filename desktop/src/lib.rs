@@ -6,6 +6,7 @@
 pub mod export;
 pub mod model;
 pub mod net;
+pub mod report;
 pub mod store;
 pub mod sync;
 pub mod transfer;

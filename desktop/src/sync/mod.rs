@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use crate::net::client::ReportClient;
-use crate::store::{self, SavedOrder};
+use crate::store::{self, SavedItem, SavedOrder};
 use crate::transfer::parse_export;
 
 /// How often the desktop asks the phone for changes.
@@ -31,18 +31,39 @@ pub fn pull_once(
 ) -> Result<SyncOutcome, String> {
     let text = client.export().map_err(|error| error.to_string())?;
     let parsed = parse_export(&text).map_err(|error| error.to_string())?;
+    let mut items_by_order: std::collections::HashMap<i64, Vec<SavedItem>> =
+        std::collections::HashMap::new();
+    for parsed_item in &parsed.items {
+        items_by_order
+            .entry(parsed_item.order_id)
+            .or_default()
+            .push(SavedItem {
+                order_id: parsed_item.order_id,
+                id: parsed_item.item.id,
+                product_id: parsed_item.item.product_id.clone(),
+                name: parsed_item.item.name.clone(),
+                price: parsed_item.item.price,
+                qty: parsed_item.item.qty,
+            });
+    }
     let mut outcome = SyncOutcome::default();
-    for row in parsed.orders {
+    for row in &parsed.orders {
         let saved = SavedOrder {
             id: row.id,
             created_at: row.created_at,
             updated_at: row.updated_at,
             grand_total: row.grand_total,
-            customer_name: row.customer_name,
-            payment_method: row.payment_method,
+            customer_name: row.customer_name.clone(),
+            payment_method: row.payment_method.clone(),
         };
         match store::upsert_order(connection, &saved) {
-            Ok(true) => outcome.written += 1,
+            Ok(true) => {
+                if let Some(items) = items_by_order.get(&row.id) {
+                    store::replace_items(connection, row.id, items)
+                        .map_err(|error| error.to_string())?;
+                }
+                outcome.written += 1;
+            }
             Ok(false) => outcome.skipped += 1,
             Err(error) => return Err(error.to_string()),
         }
@@ -217,5 +238,58 @@ mod tests {
             store::sync_state(&connection).unwrap(),
             Some(("HP".to_string(), 2_000, None))
         );
+    }
+
+    fn order_with_items(id: i64, created_at: i64, total: i64) -> String {
+        format!(
+            r#"{{"type":"order","row":{{"id":{id},"created_at":{created_at},"updated_at":{created_at},"grand_total":{total},"customer_name":"Pelanggan {id}","payment_method":"Tunai"}},"items":[{{"id":{id}1,"product_id":"1","name":"Pempek bulat","price":80000,"qty":2}},{{"id":{id}2,"product_id":"2","name":"Pemsoy","price":50000,"qty":1}}]}}"#
+        )
+    }
+
+    #[test]
+    fn items_follow_their_orders_into_the_copy() {
+        let day = 1_776_000_000_000i64;
+        let body = export_with(&format!(
+            "{}\n{}\n",
+            order_with_items(1, day, 210_000),
+            order_with_items(2, day + 86_400_000, 210_000)
+        ));
+        let (port, server) = serve(body);
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        let connection = memory();
+        connection
+            .execute_batch(
+                "CREATE TABLE copy_order_items (
+                     order_id INTEGER NOT NULL,
+                     id INTEGER NOT NULL,
+                     product_id TEXT NOT NULL,
+                     name TEXT NOT NULL,
+                     price INTEGER NOT NULL,
+                     qty INTEGER NOT NULL,
+                     PRIMARY KEY (order_id, id)
+                 );",
+            )
+            .unwrap();
+
+        assert_eq!(
+            pull_once(&connection, &client, "HP", 1_000).unwrap(),
+            SyncOutcome {
+                written: 2,
+                skipped: 0
+            }
+        );
+        server.join().unwrap();
+
+        let day2 = day + 86_400_000;
+        let first = store::orders_between(&connection, day, day2).unwrap();
+        let first_items = store::items_between(&connection, day, day2).unwrap();
+        let summary = crate::report::summarize(&first, &first_items);
+        assert_eq!(summary.order_count, 1);
+        assert_eq!(summary.products.len(), 2);
+        assert_eq!(summary.products[0].name, "Pempek bulat");
+        assert_eq!(summary.products[0].qty, 2);
+
+        let second = store::orders_between(&connection, day2, day2 + 1).unwrap();
+        assert_eq!(second.len(), 1);
     }
 }

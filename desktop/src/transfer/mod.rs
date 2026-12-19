@@ -60,6 +60,24 @@ pub struct OrderRow {
     pub payment_method: String,
 }
 
+/// One product line of an order, as snapshotted when the order was saved.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OrderItemRow {
+    pub id: i64,
+    pub product_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub price: i64,
+    pub qty: i64,
+}
+
+/// An item together with the order line it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedItem {
+    pub order_id: i64,
+    pub item: OrderItemRow,
+}
+
 #[derive(Debug, Deserialize)]
 struct LineType {
     #[serde(rename = "type")]
@@ -76,6 +94,8 @@ struct HoldsRow {
 #[derive(Debug, Deserialize)]
 struct OrderLine {
     row: OrderRow,
+    #[serde(default)]
+    items: Vec<OrderItemRow>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,6 +108,8 @@ struct HoldsFooter {
 pub struct ParsedExport {
     pub meta: Option<MetaLine>,
     pub orders: Vec<OrderRow>,
+    /// Items of every order, in file order.
+    pub items: Vec<ParsedItem>,
     pub store: Option<serde_json::Value>,
     pub catalog: Vec<serde_json::Value>,
     pub payment_methods: Vec<serde_json::Value>,
@@ -169,19 +191,37 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
                 seen_meta = true;
             }
             "order" => {
-                let order = serde_json::from_str::<OrderLine>(line)
-                    .map_err(|error| TransferError::MalformedRow {
+                let parsed_line = serde_json::from_str::<OrderLine>(line).map_err(|error| {
+                    TransferError::MalformedRow {
                         line: line_number,
                         reason: error.to_string(),
-                    })?
-                    .row;
+                    }
+                })?;
+                let order = parsed_line.row;
                 if order.grand_total < 0 {
                     return Err(TransferError::MalformedRow {
                         line: line_number,
                         reason: "total tidak boleh negatif".to_string(),
                     });
                 }
+                if let Some(item) = parsed_line.items.iter().find(|item| item.qty < 0) {
+                    return Err(TransferError::MalformedRow {
+                        line: line_number,
+                        reason: format!("qty item {} tidak boleh negatif", item.id),
+                    });
+                }
                 parsed.orders.push(order);
+                let order_id = parsed
+                    .orders
+                    .last()
+                    .map(|order| order.id)
+                    .unwrap_or_default();
+                parsed.items.extend(
+                    parsed_line
+                        .items
+                        .into_iter()
+                        .map(|item| ParsedItem { order_id, item }),
+                );
             }
             "store" => {
                 parsed.store = Some(
@@ -353,4 +393,33 @@ mod tests {
         let text = format!("{}\n\n", export(""));
         assert!(parse_export(&text).is_ok());
     }
+
+    #[test]
+    fn order_items_are_read_with_the_order() {
+        let order = r#"{"type":"order","row":{"id":1,"created_at":100,"updated_at":100,"grand_total":90000,"customer_name":"Ani","payment_method":"Tunai"},"items":[{"id":11,"product_id":"1","name":"Pempek bulat","price":80000,"qty":1},{"id":12,"product_id":"2","name":"Pemsoy","price":50000,"qty":2}]}"#;
+        let parsed = parse_export(&export(&format!("{order}\n"))).unwrap();
+        assert_eq!(parsed.orders.len(), 1);
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[1].order_id, 1);
+        assert_eq!(parsed.items[1].item.name, "Pemsoy");
+        assert_eq!(parsed.items[1].item.qty, 2);
+        assert_eq!(parsed.items[1].item.price, 50_000);
+    }
+
+    #[test]
+    fn an_order_without_items_is_still_valid() {
+        let parsed = parse_export(&export(&format!("{ORDER_WITHOUT_ITEMS}\n"))).unwrap();
+        assert!(parsed.items.is_empty());
+    }
+
+    #[test]
+    fn a_negative_item_qty_is_refused() {
+        let order = r#"{"type":"order","row":{"id":1,"created_at":100,"updated_at":100,"grand_total":1,"customer_name":"Ani","payment_method":"Tunai"},"items":[{"id":11,"product_id":"1","name":"Pempek bulat","price":1,"qty":-2}]}"#;
+        assert!(matches!(
+            parse_export(&export(&format!("{order}\n"))),
+            Err(TransferError::MalformedRow { reason, .. }) if reason.contains("qty item")
+        ));
+    }
+
+    const ORDER_WITHOUT_ITEMS: &str = r#"{"type":"order","row":{"id":1,"created_at":100,"updated_at":100,"grand_total":90000,"customer_name":"Ani","payment_method":"Tunai"}}"#;
 }
