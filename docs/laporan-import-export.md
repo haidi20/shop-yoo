@@ -1,0 +1,330 @@
+# Perencanaan: Import (Upsert) dan Export di Menu Laporan
+
+Status: perencanaan (belum diimplementasikan). Tanggal: 2026-12-19.
+Menemani `docs/laporan-ux.md` dan `docs/report-rust-db-plan.md`.
+
+## 1. Keputusan
+
+- **Seluruh logika import/export dijalankan di Rust** (`report-engine`):
+  membaca DB untuk export, memformat file, mem-parse file import, validasi,
+  checksum, menentukan aksi konflik (skip/insert/update), dan menyusun batch
+  yang siap ditulis.
+- **Kotlin hanya UI + platform + eksekutor tulis**: memilih file lewat SAF,
+  menampilkan pratinjau/progress, dan menjalankan upsert yang sudah diputuskan
+  Rust di transaksi Room. Kotlin tidak memuat logika bisnis import/export.
+- Satu-satunya pengecualian pada aturan "100% Rust" adalah **SQL tulis**:
+  `AGENTS.md` §4 butir 6 menetapkan Room (Kotlin) sebagai satu-satunya
+  penulis dan migrator DB. Rust tidak menulis ke DB, hanya ke file export.
+- Alur data:
+  - Export: **DB -> Rust -> file** (Room tidak disentuh untuk tulis).
+  - Import: **file -> Rust (parse/validasi/rencana) -> batch -> Room (Kotlin) -> DB**.
+- Ringkasnya: **data keluar: DB -> Rust -> Kotlin**. **Data masuk:
+  Rust -> Kotlin -> DB** (Kotlin hanya mengeksekusi, keputusan tetap dari Rust).
+
+## 2. Batas tanggung jawab
+
+| Hal | Pemilik |
+| --- | --- |
+| Membaca DB untuk export | Rust (read-only, koneksi sama dengan laporan) |
+| Format CSV/JSONL, urutan kolom, escaping | Rust |
+| Parse file, validasi tipe/rentang/versi, checksum SHA-256 | Rust |
+| Menentukan aksi per baris (skip/insert/update) terhadap DB | Rust (baca read-only) |
+| Penyusunan batch dan ringkasan hasil | Rust |
+| SAF (pilih file/lokasi), lifecycle UI, progress/cancel | Kotlin |
+| Eksekusi `@Upsert`/`@Insert` di transaksi Room | Kotlin |
+| Menampilkan error terstruktur | Kotlin |
+
+Aturan tegas:
+
+- **Semua logika berat dan logika bisnis di Rust**: parse, validasi, checksum,
+  keputusan konflik, urutan baris, penggabungan, dan ringkasan.
+- **Kotlin tinggal menerima** daftar `action` + baris dari Rust dan menulisnya
+  ke Room. Satu-satunya keputusan Kotlin adalah "sudah ditulis" atau "gagal,
+  rollback".
+- Kotlin tidak pernah mem-parse isi file, menentukan konflik, atau menghitung
+  ringkasan import. Rust tidak pernah membuat, mengubah, atau memigrasikan tabel.
+
+## 3. Cakupan data
+
+Room v17 punya 12 entity. Paket default dan opsional:
+
+### Paket "Data warung" (default, selalu ikut)
+
+- `orders` + `order_items` - pesanan, item, diskon, ongkir, pajak, total.
+- `catalog_products` + `catalog_meta` - katalog termasuk `show_in_report`.
+- `payment_methods` + `payment_method_meta` - metode bayar.
+- `store_settings` - nama toko, telepon, TikTok, zona waktu, `show_logo`.
+
+### Opsional (centang, default mati)
+
+- `store_settings.logo` (PNG, base64) - centang "Sertakan logo toko".
+- `device_settings` - hasil tuning perangkat. Mengimpor dari perangkat lain
+  bisa memperburuk performa; default **tidak** ikut.
+- `camera_profiles`, `table_config_revisions` - konfigurasi kamera/meja untuk
+  pindah perangkat.
+
+### Tidak pernah ikut
+
+- `outbox` - event yang belum di-ACK server; digabung antar perangkat bisa
+  menggandakan atau menghilangkan event.
+- `table_logs` - riwayat yang bisa di-prune dan bukan data warung.
+- `catalog_meta`/`payment_method_meta` dikirim sebagai bagian paketnya
+  (penanda `seeded`), bukan pilihan terpisah.
+
+## 4. UI/UX
+
+### 4.1 Lokasi menu
+
+Di **overflow (⋮) top bar layar Laporan**, bukan tab baru:
+
+- `Ekspor data...`
+- `Impor data...`
+
+Alasannya: dipakai sesekali, dan tab serta filter periode tetap fokus ke
+laporan.
+
+### 4.2 Export
+
+Bottom sheet setelah tap:
+
+1. **Format**: `CSV (untuk Excel)` (default) atau `JSONL (cadangan/impor ulang)`.
+2. **Isi**: `Data warung` (default) atau `Cadangan lengkap` (membuka centang
+   opsional di §3).
+3. **Pratinjau** dari Rust: "Des 2026 · 1.234 pesanan · 56 produk · ±240 KB".
+4. `Pilih lokasi & simpan` -> SAF `CreateDocument`, nama default
+   `data-warung-2026-12-19-0815.jsonl`.
+
+Setelah selesai: snackbar "Tersimpan: <nama file>" + aksi `Buka` / `Bagikan`
+(share sheet, tidak ada auto-upload).
+
+Aturan:
+
+- CSV hanya untuk dibaca manusia (Excel); **tidak bisa diimpor ulang**.
+- JSONL adalah format kanonik cadangan/import.
+- File besar ditulis streaming ke SAF via `ParcelFileDescriptor`; Kotlin
+  tidak pernah memuat seluruh file ke memory.
+
+### 4.3 Import
+
+1. Sheet penjelasan: "Menambahkan atau memperbarui data warung dari file
+   cadangan aplikasi ini."
+2. Banner opsional: `Ekspor dulu sebagai cadangan` (tercentang default).
+3. `Pilih file` -> SAF `OpenDocument` (jsonl).
+4. **Pratinjau validasi** (belum ada yang ditulis):
+   - `12.345 baru · 230 diperbarui · 12 dilewati (lebih lama) · 3 error`
+   - Per grup: pesanan, item, katalog, metode bayar, setelan toko.
+   - Error per baris: `baris 1.200: qty bukan angka` + `Salin laporan error`.
+5. **Kebijakan konflik** (satu pilihan untuk semua):
+   - `Lewati yang sudah ada` (default)
+   - `Perbarui bila file lebih baru` (bandingkan `updated_at`)
+   - `Ganti semua` - wajib ketik `GANTI`, hanya untuk restore ke DB kosong.
+6. Konfirmasi -> progress (baris diproses / total, tombol `Batalkan`).
+7. Hasil: `Berhasil`, `Dibatalkan (sebagian sudah tersimpan)`, atau
+   `Gagal - tidak ada perubahan pada file rusak/checksum salah`.
+
+## 5. Format file
+
+### 5.1 CSV export (hanya tampilan)
+
+UTF-8 dengan BOM, separator `;` (Excel Indonesia), uang sebagai integer
+rupiah tanpa pemisah ribuan, tanggal `yyyy-MM-dd HH:mm` waktu toko.
+
+```text
+Transaksi
+id;tanggal;pelanggan;metode_bayar;jumlah_item;total
+123;2026-12-19 08:00;Ani;Tunai;3;90000
+
+Produk
+product_id;nama;badge;qty;omzet
+1;Pempek bulat;PB;12;960000
+```
+
+### 5.2 JSONL (kanonik)
+
+UTF-8 tanpa BOM, satu objek JSON per baris, urutan baris:
+`meta` -> `store` -> `catalog`/`catalog_meta` -> `payment_method`/
+`payment_method_meta` -> (opsional `device_settings`, `camera_profile`,
+`table_config_revision`) -> `order` (item inline) -> `footer`.
+
+```json
+{"type":"meta","format":"shop-yoo-data","version":1,"db_schema":17,
+ "app_version":"1.4.2 (12)","exported_at":"2026-12-19T08:00:00Z",
+ "scope":["orders","catalog","payment_methods","store_settings"]}
+{"type":"store","row":{"id":1,"name":"Cemilin Pempek","phone":"...",
+ "tiktok":"...","show_phone":true,"show_tiktok":false,
+ "time_zone":"Asia/Makassar","show_logo":true}}
+{"type":"catalog","row":{"id":"1","name":"Pempek bulat","price":8000,
+ "badge_label":"PB","badge_color1":-1,"badge_color2":-1,
+ "position":0,"show_in_report":true}}
+{"type":"payment_method","row":{"id":"p1","name":"Tunai","position":0}}
+{"type":"order","row":{"id":123,"customer_name":"Ani",
+ "customer_phone":"","date_text":"19/12/2026","mode":"Dine-in",
+ "payment_method":"Tunai","instructions":"","discount_idr":"0",
+ "shipping_idr":"0","tax_percent":"0","custom_charge_amount":"0",
+ "custom_charge_desc":"","grand_total":90000,
+ "created_at":1797681600000,"updated_at":1797681600000},
+ "items":[{"id":1,"product_id":"1","name":"Pempek bulat",
+  "subtitle":null,"price":80000,"qty":1,"badge_label":"PB","position":0}]}
+{"type":"footer","lines":5,"sha256":"<hash baris meta..order>"}
+```
+
+Aturan format:
+
+- `version` adalah versi format dan yang menentukan cara parse; `db_schema`
+  hanya informasi diagnostik (dipakai untuk peringatan).
+- Uang selalu integer rupiah; timestamp epoch millis + teks lokal.
+- `logo` disimpan base64 di baris `store` hanya bila dicentang.
+- Checksum SHA-256 dihitung Rust atas semua baris sebelum `footer`.
+- Kolom historis (`discount_percent` berisi nominal rupiah) dipetakan Rust
+  ke nama logis `discount_idr`, tidak dibocorkan ke pengguna.
+
+## 6. Kontrak FFI (UniFFI)
+
+```rust
+pub enum ExportFormat { Csv, Jsonl }
+
+pub struct ExportOptions {
+    pub db_path: String,
+    pub period: ReportPeriod,
+    pub hidden_product_ids: Vec<String>,
+    pub format: ExportFormat,
+    pub include_logo: bool,
+    pub include_device_settings: bool,
+    pub include_camera_config: bool,
+}
+
+pub fn export_data(
+    options: ExportOptions,
+    out_fd: i64,           // ParcelFileDescriptor dari SAF
+) -> Result<ExportSummary, TransferError>;
+
+pub enum ConflictPolicy { SkipExisting, UpdateIfNewer, ReplaceAll }
+
+pub struct ImportSession;
+
+impl ImportSession {
+    pub fn open(in_fd: i64) -> Result<ImportSession, TransferError>;
+    /// Membaca metadata + checksum + membandingkan dengan DB (read-only),
+    /// tanpa menulis apa pun.
+    pub fn preview(&mut self, db_path: String, policy: ConflictPolicy)
+        -> Result<ImportPreview, TransferError>;
+    /// Satu batch siap tulis (maks N baris) atau `None` bila selesai.
+    pub fn next_batch(&mut self, max_rows: u32)
+        -> Result<Option<ImportBatch>, TransferError>;
+    /// Dipanggil setelah batch berhasil di-commit Kotlin.
+    pub fn acknowledge(&mut self, rows: u32) -> Result<(), TransferError>;
+    pub fn summary(&self) -> ImportSummary;
+}
+```
+
+- `out_fd`/`in_fd` dipakai agar Rust menulis/membaca langsung stream dari SAF
+  tanpa menyalin seluruh file. Alternatif fallback: path file cache sementara.
+- `ImportBatch` berisi baris bertipe per tabel (`Vec<OrderRow>`,
+  `Vec<OrderItemRow>`, `Vec<CatalogRow>`, ...) plus `action` per baris yang
+  sudah diputuskan Rust.
+- `preview` membuka DB read-only (aturan yang sama dengan laporan:
+  `SQLITE_OPEN_READ_ONLY`, `busy_timeout`, cek `user_version`).
+
+## 7. Alur import end-to-end
+
+1. Kotlin membuka file SAF dan memanggil `ImportSession.open`.
+2. Rust membaca baris `meta`, memeriksa `format`, `version`, checksum; gagal
+   -> error sebelum DB disentuh.
+3. `preview` membaca DB read-only, membandingkan kunci per baris, dan
+   mengembalikan rencana: `insert`, `update`, `skip`, `error { line, reason }`.
+4. Kotlin menampilkan pratinjau; user memilih kebijakan dan konfirmasi.
+5. Kotlin memanggil `next_batch` -> Rust mem-parse dan memvalidasi maks N baris
+   -> Kotlin menulis batch di `withTransaction` Room -> `acknowledge`.
+6. Batch berulang hingga habis; kotak rangkuman ditampilkan.
+
+Pilihan transaksi:
+
+- Batch per 10.000 baris, masing-masing transaksi Room sendiri. Karena
+  upsert bersifat idempotent, pembatalan meninggalkan prefix yang konsisten
+  dan import ulang file yang sama melanjutkan tanpa dobel.
+- Mode `Ganti semua` dijalankan dalam **satu** transaksi (berlaku hanya untuk
+  database kosong/restore yang disahkan), sehingga batal = rollback penuh.
+
+## 8. Identitas dan aturan upsert
+
+- Kunci MVP: `orders.id` + `updated_at`; katalog/metode bayar/setelan toko
+  memakai primary key-nya.
+- `id` autoincrement tidak stabil antar perangkat. Tahap 2: kolom
+  `external_id` (UUID) di `orders` (Room v18) dan upsert berbasis UUID.
+- Idempotent: mengimpor file yang sama dua kali tidak mengubah apa pun.
+- Order yang sudah ada dan file lebih lama -> `skip` (default).
+- `REPLACE_ALL` hanya untuk DB kosong atau setelah konfirmasi `GANTI`.
+- Item mengikuti order induknya (CASCADE Room menangani penghapusan).
+
+## 9. Error terstruktur
+
+| Error | Pesan UI |
+| --- | --- |
+| `FileUnreadable` | "File tidak bisa dibaca." |
+| `FormatUnsupported` | "Bukan file cadangan aplikasi ini." |
+| `VersionNewer { found, max }` | "File dari versi aplikasi lebih baru. Perbarui aplikasi." |
+| `ChecksumMismatch` | "File rusak atau tidak lengkap." |
+| `MalformedRow { line, reason }` | "Baris N: <alasan>" (maks 100 ditampilkan) |
+| `DatabaseBusy` | "Data sedang dipakai. Coba lagi." |
+| `ImportFailedRolledBack` | "Import gagal, tidak ada perubahan." |
+
+Validasi baris di Rust: tipe, rentang (`qty` 0..999, harga >= 0), panjang
+string (nama maks 200, telepon 32), enum (`mode`, `payment_method` boleh
+teks bebas), referensi (`order_id` item harus ada), dan duplikat dalam file.
+
+## 10. Keamanan dan privasi
+
+- File berisi nama/telepon pelanggan: tampilkan peringatan "Berisi data
+  pelanggan" dan jangan auto-bagikan.
+- Selalu lewat SAF; tidak ada path yang dibangun dari input user (tanpa
+  path traversal).
+- Tidak ada SQL dinamis: semua query Rust memakai parameter.
+- File sementara di cache dihapus di `finally`.
+- Tidak ada jaringan; tidak ada upload otomatis.
+
+## 11. Batas dan performa
+
+- Maks 1 file, 2 GB, 10 juta baris.
+- Export membaca DB dengan keyset yang sama dengan laporan; memory
+  sebanding satu halaman + buffer tulis (bounded).
+- Import membaca baris per baris; batch dibatasi `N` baris sehingga memory
+  aplikasi tidak tumbuh dengan ukuran file.
+- WAL SQLite yang tumbuh selama import besar dicatat; checkpoint setelah
+  selesai.
+- Budget memory diuji dengan harness di
+  `docs/report-rust-db-test-plan.md` §11 (counting allocator).
+
+## 12. Testing
+
+Rust (`report-engine`, tanpa Gradle):
+
+- Round-trip: ekspor JSONL -> impor ke DB kosong -> DB identik (per tabel).
+- CSV: urutan kolom, quoting, BOM, uang tanpa pemisah ribuan.
+- Malformed: file kosong, baris terpotong, BOM salah, CRLF, JSON rusak,
+  `qty` negatif, versi lebih baru, checksum salah, referensi item yatim.
+- Kebijakan konflik: skip/update-if-newer/replace pada fixture yang sama.
+- Idempotent: impor dua kali -> tidak ada perubahan pada kali kedua.
+- Memory: 1 juta baris JSONL, puncak allocator di bawah budget.
+- Export dari DB besar: jumlah halaman terbatas dan tidak ada `SELECT *`.
+
+Kotlin (Room, host test):
+
+- `@Upsert` per batch dan rollback saat DAO melempar error di tengah.
+- Resume setelah batal: prefix tersimpan, import ulang melanjutkan.
+- `REPLACE_ALL` dalam satu transaksi -> batal = rollback penuh.
+
+UI:
+
+- State machine `Idle -> Picking -> Validating -> Preview -> Importing ->
+  Done/Error`, termasuk tombol `Batalkan`.
+
+## 13. Tahapan dan estimasi
+
+1. **(1 jam)** Kontrak FFI + export CSV/JSONL streaming dari DB.
+2. **(45 menit)** Writer JSONL + checksum + footer.
+3. **(1,5 jam)** Import: parse, validasi, preview konflik, batch.
+4. **(45 menit)** Room upsert per batch + state machine UI + SAF.
+5. **(45 menit)** Test Rust/Kotlin + pencatatan angka.
+6. **(1 jam, tahap 2)** `external_id` UUID, mode replace, share sheet.
+
+Total MVP: ± 4,5 jam.
