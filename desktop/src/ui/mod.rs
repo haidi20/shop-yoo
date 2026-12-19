@@ -9,7 +9,7 @@ use crate::export::{render, transactions_table, write_file, ExportFormat};
 use crate::model::{DeviceInfo, ProductSales};
 use crate::net::{client::ReportClient, discovery};
 use crate::report::{self, Period, Preset, Summary};
-use crate::store;
+use crate::store::{self, SavedOrder};
 
 /// Which color scheme the window uses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -169,6 +169,29 @@ pub fn page_bounds(page: usize, total: usize, per_page: usize) -> (usize, usize)
     }
     let start = (page * per_page).min(total);
     (start, (start + per_page).min(total))
+}
+
+/// Orders whose id, customer, or payment method contains `search`.
+///
+/// An empty search keeps every order; the total is formatted too, so
+/// typing `25000` finds an order without opening it.
+pub fn filtered_orders<'a>(orders: &'a [SavedOrder], search: &str) -> Vec<&'a SavedOrder> {
+    let needle = search.trim().to_lowercase();
+    if needle.is_empty() {
+        return orders.iter().collect();
+    }
+    orders
+        .iter()
+        .filter(|order| {
+            order.id.to_string().contains(&needle)
+                || order.customer_name.to_lowercase().contains(&needle)
+                || order.payment_method.to_lowercase().contains(&needle)
+                || crate::export::rupiah(order.grand_total)
+                    .to_lowercase()
+                    .contains(&needle)
+                || order.grand_total.to_string().contains(&needle)
+        })
+        .collect()
 }
 
 /// Short date label used by the range buttons, e.g. `18 Des 2026`.
@@ -423,6 +446,10 @@ pub struct DesktopApp {
     transactions_summary: Summary,
     products_summary: Summary,
     shown_periods: (Period, Period),
+    transactions: Vec<SavedOrder>,
+    transaction_search: String,
+    transaction_page: usize,
+    transaction_per_page: usize,
     product_search: String,
     product_page: usize,
     product_per_page: usize,
@@ -449,6 +476,10 @@ impl Default for DesktopApp {
             transactions_summary: Summary::default(),
             products_summary: Summary::default(),
             shown_periods: (Period::default(), Period::default()),
+            transactions: Vec::new(),
+            transaction_search: String::new(),
+            transaction_page: 0,
+            transaction_per_page: PER_PAGE_OPTIONS[0],
             product_search: String::new(),
             product_page: 0,
             product_per_page: PER_PAGE_OPTIONS[0],
@@ -483,16 +514,19 @@ impl DesktopApp {
             .map(|elapsed| elapsed.as_millis() as i64)
             .unwrap_or(0);
         let zone = store_zone();
-        let read = |period: &Period| -> Summary {
+        let read = |period: &Period| -> (Summary, Vec<SavedOrder>) {
             let (from, to) = period.bounds(now, zone);
             let orders = store::orders_between(&connection, from, to).unwrap_or_default();
             let items = store::items_between(&connection, from, to).unwrap_or_default();
             let mut summary = report::summarize(&orders, &items);
             report::fill_daily(&mut summary, &orders, from, to, zone);
-            summary
+            (summary, orders)
         };
-        self.transactions_summary = read(&periods.0);
-        self.products_summary = read(&periods.1);
+        let (transactions_summary, transactions) = read(&periods.0);
+        let (products_summary, _) = read(&periods.1);
+        self.transactions_summary = transactions_summary;
+        self.transactions = transactions;
+        self.products_summary = products_summary;
         self.shown_periods = periods;
     }
 
@@ -851,6 +885,13 @@ impl eframe::App for DesktopApp {
                     ui.separator();
                     summary_cards(ui, &self.transactions_summary, palette);
                     ui.separator();
+                    transaction_list(
+                        ui,
+                        &self.transactions,
+                        &mut self.transaction_search,
+                        &mut self.transaction_page,
+                        &mut self.transaction_per_page,
+                    );
                     ui.label("Transaksi dari salinan lokal; sinkron otomatis setiap 60 detik saat terhubung.");
                 }
                 ReportTab::Products => {
@@ -1060,6 +1101,109 @@ fn product_list(
         });
 }
 
+/// One order row: date, customer, payment, items, total.
+fn transaction_list(
+    ui: &mut egui::Ui,
+    orders: &[SavedOrder],
+    search: &mut String,
+    page: &mut usize,
+    per_page: &mut usize,
+) {
+    if orders.is_empty() {
+        ui.label("Belum ada transaksi pada periode itu.");
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Cari");
+        ui.add(
+            egui::TextEdit::singleline(search)
+                .hint_text("pelanggan, bayar, total")
+                .desired_width(180.0),
+        );
+        if !search.is_empty()
+            && ui
+                .add(egui::Button::new("x").min_size(egui::vec2(20.0, 20.0)))
+                .on_hover_text("Hapus pencarian")
+                .clicked()
+        {
+            search.clear();
+        }
+        ui.separator();
+        ui.label("Per halaman");
+        for option in PER_PAGE_OPTIONS {
+            let label = if option == 0 {
+                "Semua".to_string()
+            } else {
+                option.to_string()
+            };
+            ui.selectable_value(&mut *per_page, option, label);
+        }
+    });
+    let filtered = filtered_orders(orders, search);
+    let total = filtered.len();
+    *page = clamp_page(*page, total, *per_page);
+    let pages = page_count(total, *per_page);
+    ui.horizontal(|ui| {
+        if ui.add_enabled(*page > 0, egui::Button::new("<")).clicked() {
+            *page -= 1;
+        }
+        ui.label(format!("Hal {}/{} - {} transaksi", *page + 1, pages, total));
+        if ui
+            .add_enabled(*page + 1 < pages, egui::Button::new(">"))
+            .clicked()
+        {
+            *page += 1;
+        }
+    });
+    if filtered.is_empty() {
+        ui.label("Tidak ada transaksi yang cocok dengan pencarian.");
+        return;
+    }
+    let (start, end) = page_bounds(*page, total, *per_page);
+    egui::ScrollArea::vertical()
+        .id_salt("transactions")
+        .show(ui, |ui| {
+            egui::Grid::new("transactions-grid")
+                .striped(true)
+                .show(ui, |ui| {
+                    ui.strong("Tanggal");
+                    ui.strong("Pelanggan");
+                    ui.strong("Bayar");
+                    ui.strong("Total");
+                    ui.end_row();
+                    for order in &filtered[start..end] {
+                        ui.label(transaction_date(order.created_at));
+                        let customer = if order.customer_name.is_empty() {
+                            "-"
+                        } else {
+                            &order.customer_name
+                        };
+                        ui.label(customer);
+                        let payment = if order.payment_method.is_empty() {
+                            "-"
+                        } else {
+                            &order.payment_method
+                        };
+                        ui.label(payment);
+                        ui.label(crate::export::rupiah(order.grand_total));
+                        ui.end_row();
+                    }
+                });
+        });
+}
+
+/// `dd/mm hh:mm` of an order timestamp in the store zone.
+fn transaction_date(created_at: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(created_at)
+        .map(|instant| {
+            instant
+                .with_timezone(&store_zone())
+                .format("%d/%m %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| "-".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1114,6 +1258,47 @@ mod tests {
         assert_eq!(clamp_page(5, 5, 10), 0);
         assert_eq!(clamp_page(0, 0, 10), 0);
         assert_eq!(clamp_page(3, 25, 0), 0);
+    }
+
+    fn orders() -> Vec<SavedOrder> {
+        [
+            (1, 25_000, "Sari", "Tunai"),
+            (2, 40_000, "Budi", "QRIS"),
+            (3, 12_500, "", ""),
+        ]
+        .into_iter()
+        .map(|(id, total, customer, payment)| SavedOrder {
+            id,
+            created_at: 1_760_000_000_000,
+            updated_at: 1_760_000_000_000,
+            grand_total: total,
+            customer_name: customer.to_string(),
+            payment_method: payment.to_string(),
+        })
+        .collect()
+    }
+
+    #[test]
+    fn orders_are_searched_by_customer_payment_and_total() {
+        let list = orders();
+        assert_eq!(filtered_orders(&list, "").len(), 3);
+        let ids = |search: &str| {
+            filtered_orders(&list, search)
+                .iter()
+                .map(|order| order.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids("sari"), vec![1]);
+        assert_eq!(ids("qris"), vec![2]);
+        assert_eq!(ids("40000"), vec![2]);
+        assert_eq!(ids("40.000"), vec![2]);
+        assert!(ids("kopi").is_empty());
+    }
+
+    #[test]
+    fn an_order_timestamp_is_shown_in_the_store_zone() {
+        assert_eq!(transaction_date(0), "01/01 08:00");
+        assert_eq!(transaction_date(i64::MIN), "-");
     }
 
     #[test]
