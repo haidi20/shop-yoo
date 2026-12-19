@@ -151,7 +151,11 @@ fun OrderRoute(
         reportRetry,
     ) {
         if (destination != OrderDestination.Report.name) return@LaunchedEffect
-        reportState = ReportLoadState.Loading
+        // Keep the last report on screen while the new period is computed:
+        // swapping it for Loading made the content blink on every filter tap.
+        reportState = reportState.resultOrNull
+            ?.let { ReportLoadState.Refreshing(it) }
+            ?: ReportLoadState.Loading
         // Both tabs share one database pass per tab; the Transactions filter
         // is applied first because it is the default tab.
         reportState = loadReport(
@@ -406,8 +410,8 @@ fun OrderRoute(
                     onBack = { destination = OrderDestination.Settings.name },
                 )
                 OrderDestination.Report -> ReportScreen(
-                    transactions = (reportState as? ReportLoadState.Ready)?.result?.transactions,
-                    products = (reportState as? ReportLoadState.Ready)?.result?.products,
+                    transactions = reportState.resultOrNull?.transactions,
+                    products = reportState.resultOrNull?.products,
                     transactionsPeriod = transactionsPeriod,
                     productsPeriod = productsPeriod,
                     catalog = catalog.orEmpty(),

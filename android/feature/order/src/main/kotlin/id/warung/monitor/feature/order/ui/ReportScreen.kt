@@ -33,6 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -279,8 +280,22 @@ private fun ReportLoadBanner(
     colors: OrderColors,
     onRetry: () -> Unit,
 ) {
+    // A refresh keeps the last report visible; a thin line marks the work
+    // instead of a text banner that flashes for a few frames.
+    if (state is ReportLoadState.Refreshing) {
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .testTag("report-refreshing"),
+            color = colors.accent,
+            trackColor = colors.divider,
+        )
+        return
+    }
     val (title, detail, canRetry) = when (state) {
         ReportLoadState.Loading -> Triple("Menghitung laporan...", null, false)
+        is ReportLoadState.Refreshing -> return
         is ReportLoadState.Failed -> Triple(state.message, null, true)
         is ReportLoadState.Unavailable ->
             Triple(REPORT_UNAVAILABLE_TITLE, state.reason, false)

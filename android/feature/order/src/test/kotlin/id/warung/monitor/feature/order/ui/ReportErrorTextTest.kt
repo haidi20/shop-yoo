@@ -11,6 +11,7 @@ import id.warung.monitor.feature.order.domain.REPORT_LOAD_FAILED_MESSAGE
 import id.warung.monitor.feature.order.domain.REPORT_RESTART_MESSAGE
 import id.warung.monitor.feature.order.domain.ReportFailure
 import id.warung.monitor.feature.order.domain.TransactionReport
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,5 +135,41 @@ class ReportErrorTextTest {
 
         composeRule.onAllNodesWithText("tidak tersedia", substring = true).assertCountEquals(0)
         composeRule.onNodeWithTag("report-load-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_refresh_keeps_the_last_report_and_shows_a_thin_progress_line() {
+        val last = id.warung.monitor.feature.order.domain.ReportResult(
+            transactions = emptyTransactions.copy(orderCount = 3),
+            products = emptyProducts,
+            scannedOrders = 3,
+        )
+        composeRule.setContent {
+            ReportScreen(
+                transactions = last.transactions,
+                products = last.products,
+                transactionsPeriod = ReportPeriodState(),
+                productsPeriod = ReportPeriodState(),
+                loadState = ReportLoadState.Refreshing(last),
+                onBack = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("report-refreshing").assertExists()
+        composeRule.onNodeWithText("Menghitung laporan...").assertDoesNotExist()
+        composeRule.onNodeWithTag("report-load-banner").assertDoesNotExist()
+        composeRule.onNodeWithText("3").assertExists()
+    }
+
+    @Test
+    fun a_refresh_state_still_exposes_the_last_result() {
+        val last = id.warung.monitor.feature.order.domain.ReportResult(
+            transactions = emptyTransactions,
+            products = emptyProducts,
+            scannedOrders = 0,
+        )
+
+        assertEquals(last, ReportLoadState.Refreshing(last).resultOrNull)
+        assertEquals(null, (ReportLoadState.Loading as ReportLoadState).resultOrNull)
     }
 }

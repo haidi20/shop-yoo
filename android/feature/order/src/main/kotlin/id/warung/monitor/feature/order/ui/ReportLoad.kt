@@ -15,9 +15,25 @@ import kotlinx.coroutines.CancellationException
 sealed interface ReportLoadState {
     data object Loading : ReportLoadState
     data class Ready(val result: ReportResult) : ReportLoadState
+    /**
+     * A newer period is being computed while [result] stays on screen.
+     *
+     * Replacing the content with [Loading] made the report blink on every
+     * filter tap; keeping the last answer lets the UI show a thin progress
+     * line instead.
+     */
+    data class Refreshing(val result: ReportResult) : ReportLoadState
     data class Failed(val message: String) : ReportLoadState
     data class Unavailable(val reason: String) : ReportLoadState
 }
+
+/** The last computed report, if one is on screen, whichever state holds it. */
+val ReportLoadState.resultOrNull: ReportResult?
+    get() = when (this) {
+        is ReportLoadState.Ready -> result
+        is ReportLoadState.Refreshing -> result
+        else -> null
+    }
 
 /** Title shown when the report cannot run at all. */
 const val REPORT_UNAVAILABLE_TITLE: String = "Laporan tidak tersedia"
