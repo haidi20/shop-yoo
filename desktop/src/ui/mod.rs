@@ -11,40 +11,110 @@ use crate::net::{client::ReportClient, discovery};
 use crate::report::{self, Period, Preset, Summary};
 use crate::store;
 
-/// Dark background of the window.
-const BACKGROUND: egui::Color32 = egui::Color32::from_rgb(0x02, 0x06, 0x17);
-/// Panels and cards.
-const SURFACE: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x12, 0x23);
-/// Secondary surface behind rows.
-const MUTED_SURFACE: egui::Color32 = egui::Color32::from_rgb(0x1A, 0x1E, 0x2F);
-/// Borders and separators.
-const BORDER: egui::Color32 = egui::Color32::from_rgb(0x33, 0x41, 0x55);
-/// Primary text.
-const FOREGROUND: egui::Color32 = egui::Color32::from_rgb(0xF8, 0xFA, 0xFC);
-/// Helper text.
-const MUTED: egui::Color32 = egui::Color32::from_rgb(0x94, 0xA3, 0xB8);
-/// Success, connect, and chart accent.
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x22, 0xC5, 0x5E);
+/// Which color scheme the window uses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThemeMode {
+    /// Default; the MVP palette from the design system.
+    #[default]
+    Dark,
+    /// Light scheme for bright rooms; same accent and semantics.
+    Light,
+}
 
-/// Dark palette applied once per frame; cheap and keeps eframe defaults out.
-pub fn apply_theme(context: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = BACKGROUND;
-    visuals.window_fill = SURFACE;
-    visuals.extreme_bg_color = SURFACE;
-    visuals.faint_bg_color = MUTED_SURFACE;
-    visuals.override_text_color = Some(FOREGROUND);
-    visuals.widgets.noninteractive.bg_fill = SURFACE;
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.bg_fill = MUTED_SURFACE;
-    visuals.widgets.inactive.weak_bg_fill = MUTED_SURFACE;
-    visuals.widgets.hovered.bg_fill = BORDER;
-    visuals.widgets.hovered.weak_bg_fill = BORDER;
-    visuals.widgets.active.bg_fill = ACCENT;
-    visuals.widgets.active.weak_bg_fill = ACCENT;
-    visuals.selection.bg_fill = ACCENT.linear_multiply(0.45);
-    visuals.selection.stroke = egui::Stroke::new(1.0, FOREGROUND);
-    visuals.window_stroke = egui::Stroke::new(1.0, BORDER);
+impl ThemeMode {
+    /// Short label of the toggle.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Gelap",
+            Self::Light => "Terang",
+        }
+    }
+
+    /// The other scheme, used by the toggle button.
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+}
+
+/// Colors of one scheme.
+#[derive(Debug, Clone, Copy)]
+pub struct Palette {
+    /// Window background.
+    pub background: egui::Color32,
+    /// Panels and cards.
+    pub surface: egui::Color32,
+    /// Secondary surface behind rows.
+    pub muted_surface: egui::Color32,
+    /// Borders and separators.
+    pub border: egui::Color32,
+    /// Primary text.
+    pub foreground: egui::Color32,
+    /// Helper text.
+    pub muted: egui::Color32,
+    /// Success, connect, and chart accent.
+    pub accent: egui::Color32,
+    /// Text drawn on top of [`Palette::accent`].
+    pub on_accent: egui::Color32,
+}
+
+/// Dark scheme.
+pub const DARK: Palette = Palette {
+    background: egui::Color32::from_rgb(0x02, 0x06, 0x17),
+    surface: egui::Color32::from_rgb(0x0E, 0x12, 0x23),
+    muted_surface: egui::Color32::from_rgb(0x1A, 0x1E, 0x2F),
+    border: egui::Color32::from_rgb(0x33, 0x41, 0x55),
+    foreground: egui::Color32::from_rgb(0xF8, 0xFA, 0xFC),
+    muted: egui::Color32::from_rgb(0x94, 0xA3, 0xB8),
+    accent: egui::Color32::from_rgb(0x22, 0xC5, 0x5E),
+    on_accent: egui::Color32::from_rgb(0x02, 0x06, 0x17),
+};
+
+/// Light scheme: the dark hues inverted, accent kept for charts and success.
+pub const LIGHT: Palette = Palette {
+    background: egui::Color32::from_rgb(0xF8, 0xFA, 0xFC),
+    surface: egui::Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    muted_surface: egui::Color32::from_rgb(0xEE, 0xF2, 0xF7),
+    border: egui::Color32::from_rgb(0xCB, 0xD5, 0xE1),
+    foreground: egui::Color32::from_rgb(0x0F, 0x17, 0x2A),
+    muted: egui::Color32::from_rgb(0x47, 0x55, 0x69),
+    accent: egui::Color32::from_rgb(0x15, 0x80, 0x3D),
+    on_accent: egui::Color32::from_rgb(0xFF, 0xFF, 0xFF),
+};
+
+/// Palette of `mode`.
+pub fn palette(mode: ThemeMode) -> &'static Palette {
+    match mode {
+        ThemeMode::Dark => &DARK,
+        ThemeMode::Light => &LIGHT,
+    }
+}
+
+/// Applies the scheme to egui; cheap enough to run every frame.
+pub fn apply_theme(context: &egui::Context, mode: ThemeMode) {
+    let palette = palette(mode);
+    let mut visuals = match mode {
+        ThemeMode::Dark => egui::Visuals::dark(),
+        ThemeMode::Light => egui::Visuals::light(),
+    };
+    visuals.panel_fill = palette.background;
+    visuals.window_fill = palette.surface;
+    visuals.extreme_bg_color = palette.surface;
+    visuals.faint_bg_color = palette.muted_surface;
+    visuals.override_text_color = Some(palette.foreground);
+    visuals.widgets.noninteractive.bg_fill = palette.surface;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, palette.border);
+    visuals.widgets.inactive.bg_fill = palette.muted_surface;
+    visuals.widgets.inactive.weak_bg_fill = palette.muted_surface;
+    visuals.widgets.hovered.bg_fill = palette.border;
+    visuals.widgets.hovered.weak_bg_fill = palette.border;
+    visuals.widgets.active.bg_fill = palette.accent;
+    visuals.widgets.active.weak_bg_fill = palette.accent;
+    visuals.selection.bg_fill = palette.accent.linear_multiply(0.45);
+    visuals.selection.stroke = egui::Stroke::new(1.0, palette.foreground);
+    visuals.window_stroke = egui::Stroke::new(1.0, palette.border);
     context.set_visuals(visuals);
 }
 
@@ -143,6 +213,7 @@ pub struct DesktopApp {
     scanning: bool,
     scan_receiver: Option<std::sync::mpsc::Receiver<Result<Vec<DeviceInfo>, String>>>,
     connected_device: Option<DeviceInfo>,
+    theme: ThemeMode,
     status: String,
     database: Option<Arc<Mutex<rusqlite::Connection>>>,
     saved_orders: usize,
@@ -167,6 +238,7 @@ impl Default for DesktopApp {
             scanning: false,
             scan_receiver: None,
             connected_device: None,
+            theme: ThemeMode::default(),
             status: String::new(),
             database: None,
             saved_orders: 0,
@@ -186,6 +258,11 @@ impl Default for DesktopApp {
 }
 
 impl DesktopApp {
+    /// Palette of the current scheme.
+    fn palette(&self) -> &'static Palette {
+        palette(self.theme)
+    }
+
     /// Recomputes both tabs when their period changed (or when forced).
     fn refresh_reports(&mut self, force: bool) {
         let periods = (
@@ -416,7 +493,8 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        apply_theme(context);
+        apply_theme(context, self.theme);
+        let palette = *self.palette();
         self.poll_scan();
         if self.scanning {
             context.request_repaint_after(std::time::Duration::from_millis(120));
@@ -426,7 +504,8 @@ impl eframe::App for DesktopApp {
             ui.add_space(8.0);
             ui.heading("Hubungkan HP");
             ui.label(
-                egui::RichText::new("Pastikan HP dan desktop di Wi-Fi yang sama.").color(MUTED),
+                egui::RichText::new("Pastikan HP dan desktop di Wi-Fi yang sama.")
+                    .color(palette.muted),
             );
             ui.add_space(8.0);
             let scan_label = if app.scanning {
@@ -461,7 +540,7 @@ impl eframe::App for DesktopApp {
                 ui.add_space(4.0);
                 let connect = ui.add(
                     egui::Button::new(egui::RichText::new("Hubungkan").strong())
-                        .fill(ACCENT)
+                        .fill(palette.accent)
                         .min_size(egui::vec2(ui.available_width().min(200.0), 32.0)),
                 );
                 if connect.clicked() {
@@ -470,6 +549,13 @@ impl eframe::App for DesktopApp {
             }
             ui.add_space(4.0);
             ui.label(app.connection_state.label());
+            let theme_button = ui.add(
+                egui::Button::new(format!("Tema: {}", app.theme.label()))
+                    .min_size(egui::vec2(ui.available_width().min(200.0), 28.0)),
+            );
+            if theme_button.clicked() {
+                app.theme = app.theme.toggled();
+            }
             ui.separator();
             ui.label(format!("Pesanan tersimpan: {}", app.saved_orders));
             if let Some(last) = &app.last_sync {
@@ -499,10 +585,13 @@ impl eframe::App for DesktopApp {
                     };
                     match connected {
                         Some(name) => {
-                            ui.label(egui::RichText::new(format!("Terhubung: {name}")).color(ACCENT));
+                            ui.label(
+                                egui::RichText::new(format!("Terhubung: {name}"))
+                                    .color(palette.accent),
+                            );
                         }
                         None => {
-                            ui.label(egui::RichText::new("Belum terhubung").color(MUTED));
+                            ui.label(egui::RichText::new("Belum terhubung").color(palette.muted));
                         }
                     }
                 });
@@ -523,7 +612,7 @@ impl eframe::App for DesktopApp {
                         &mut self.range_end,
                     );
                     ui.separator();
-                    summary_cards(ui, &self.transactions_summary);
+                    summary_cards(ui, &self.transactions_summary, palette);
                     ui.separator();
                     ui.label("Transaksi dari salinan lokal; sinkron otomatis setiap 60 detik saat terhubung.");
                 }
@@ -536,7 +625,7 @@ impl eframe::App for DesktopApp {
                         &mut self.range_end,
                     );
                     ui.separator();
-                    summary_cards(ui, &self.products_summary);
+                    summary_cards(ui, &self.products_summary, palette);
                     ui.separator();
                     product_list(ui, &self.products_summary);
                 }
@@ -561,7 +650,7 @@ impl eframe::App for DesktopApp {
 }
 
 /// `Item terjual` and `Produk unik` on row 1, `Omset` on row 2.
-fn summary_cards(ui: &mut egui::Ui, summary: &Summary) {
+fn summary_cards(ui: &mut egui::Ui, summary: &Summary, palette: Palette) {
     let cards = [
         ("Item terjual", summary.item_qty.to_string()),
         ("Produk unik", summary.unique_products.to_string()),
@@ -595,11 +684,11 @@ fn summary_cards(ui: &mut egui::Ui, summary: &Summary) {
             }
         });
     }
-    daily_chart(ui, summary);
+    daily_chart(ui, summary, palette);
 }
 
 /// Revenue per day as horizontal bars; one bar per day, height fixed.
-fn daily_chart(ui: &mut egui::Ui, summary: &Summary) {
+fn daily_chart(ui: &mut egui::Ui, summary: &Summary, palette: Palette) {
     if summary.daily.is_empty() {
         return;
     }
@@ -625,7 +714,7 @@ fn daily_chart(ui: &mut egui::Ui, summary: &Summary) {
                         egui::pos2(rect.left() + 3.0, base - height.max(1.0)),
                         egui::pos2(rect.right() - 3.0, base),
                     );
-                    painter.rect_filled(bar, 2.0, ACCENT);
+                    painter.rect_filled(bar, 2.0, palette.accent);
                     response.on_hover_text(format!(
                         "{}: {}",
                         day.format("%d/%m"),
@@ -800,5 +889,56 @@ mod tests {
                 reason: "mdns mati".to_string()
             }
         );
+    }
+
+    #[test]
+    fn the_default_theme_is_dark_and_toggles() {
+        assert_eq!(ThemeMode::default(), ThemeMode::Dark);
+        assert_eq!(ThemeMode::Dark.toggled(), ThemeMode::Light);
+        assert_eq!(ThemeMode::Light.toggled(), ThemeMode::Dark);
+        assert_eq!(ThemeMode::Dark.label(), "Gelap");
+        assert_eq!(ThemeMode::Light.label(), "Terang");
+    }
+
+    #[test]
+    fn both_schemes_keep_readable_contrast() {
+        // WCAG relative luminance, used only to keep the two palettes honest.
+        fn luminance(color: egui::Color32) -> f32 {
+            let channel = |value: u8| {
+                let value = value as f32 / 255.0;
+                if value <= 0.039_28 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+        }
+        fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+            let (high, low) = {
+                let (la, lb) = (luminance(a), luminance(b));
+                if la >= lb {
+                    (la, lb)
+                } else {
+                    (lb, la)
+                }
+            };
+            (high + 0.05) / (low + 0.05)
+        }
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let palette = palette(mode);
+            assert!(
+                contrast(palette.foreground, palette.background) >= 4.5,
+                "{mode:?} teks/latar"
+            );
+            assert!(
+                contrast(palette.muted, palette.background) >= 4.5,
+                "{mode:?} teks bantu/latar"
+            );
+            assert!(
+                contrast(palette.on_accent, palette.accent) >= 4.5,
+                "{mode:?} teks di atas aksen"
+            );
+        }
     }
 }
