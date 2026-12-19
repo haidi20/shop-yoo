@@ -55,9 +55,10 @@ import kotlinx.coroutines.launch
  * is collected as state now: the previous `remember { playerOrNull() }` could
  * capture `null` before `open()` completed and stay black forever.
  *
- * The layout requests `surface_type="texture_view"` so in-process captures work
- * even though the activity uses `FLAG_SECURE`. When [framePump] is supplied, a
- * 2 FPS capture feeds the Rust engine so the model sees the same frames.
+ * The layout requests `surface_type="texture_view"` so in-process captures keep
+ * working if the activity blocks screenshots again. When [framePump] is
+ * supplied, a 2 FPS capture feeds the Rust engine so the model sees the same
+ * frames.
  */
 @OptIn(UnstableApi::class)
 @Composable

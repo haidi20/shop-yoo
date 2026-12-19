@@ -9,10 +9,11 @@ import kotlinx.coroutines.withContext
 /**
  * Reads frames from the composited video texture.
  *
- * A [TextureView] is used instead of `PixelCopy` on a `SurfaceView` because the
- * activity sets `FLAG_SECURE`, which can make copying the window surface fail.
- * Reading the app's own texture in-process is not a screen capture and works
- * for the RTSP preview. Media3 owns the decoding; this only samples pixels.
+ * A [TextureView] is used instead of `PixelCopy` on a `SurfaceView` because a
+ * secure window (if `FLAG_SECURE` is ever re-enabled) can make copying the
+ * window surface fail. Reading the app's own texture in-process is not a screen
+ * capture and works for the RTSP preview. Media3 owns the decoding; this only
+ * samples pixels.
  */
 object VideoCaptures {
 

@@ -2,7 +2,6 @@ package id.warung.monitor
 
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -79,8 +78,8 @@ import kotlinx.coroutines.sync.withLock
  * Camera management and table mapping are secondary destinations reached from
  * the Home overflow menu, so the primary flow never needs a navigation bar.
  * The session is memory-only: process death always returns to the lock screen.
- * `FLAG_SECURE` is set before content is drawn, so PIN and stream never appear
- * in the task switcher.
+ * Screenshots are allowed (no `FLAG_SECURE`) so the shop owner can capture
+ * receipts, reports and the live table totals.
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -117,7 +116,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         setContent {
             // Device compatibility check is commented out: no login, no gate,
