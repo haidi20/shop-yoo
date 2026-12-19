@@ -19,7 +19,6 @@ pub enum ReportTab {
 pub struct ConnectionForm {
     pub host: String,
     pub port: String,
-    pub token: String,
 }
 
 /// Validation result of the connect form.
@@ -35,9 +34,6 @@ pub fn validate_connection(form: &ConnectionForm) -> Result<(&str, u16), String>
         .map_err(|_| "Port harus angka 1-65535.".to_string())?;
     if port == 0 {
         return Err("Port harus angka 1-65535.".to_string());
-    }
-    if form.token.trim().is_empty() {
-        return Err("Token wajib diisi.".to_string());
     }
     Ok((host, port))
 }
@@ -140,8 +136,7 @@ impl eframe::App for DesktopApp {
             ui.text_edit_singleline(&mut self.connection.host);
             ui.label("Port");
             ui.text_edit_singleline(&mut self.connection.port);
-            ui.label("Token");
-            ui.text_edit_singleline(&mut self.connection.token);
+            ui.label("Tanpa login: HP akan meminta izin saat dihubungkan.");
             if ui.button("Hubungkan").clicked() {
                 self.connect();
             }
@@ -179,27 +174,25 @@ impl eframe::App for DesktopApp {
 mod tests {
     use super::*;
 
-    fn form(host: &str, port: &str, token: &str) -> ConnectionForm {
+    fn form(host: &str, port: &str) -> ConnectionForm {
         ConnectionForm {
             host: host.to_string(),
             port: port.to_string(),
-            token: token.to_string(),
         }
     }
 
     #[test]
     fn a_complete_form_is_accepted() {
         assert_eq!(
-            validate_connection(&form("192.168.1.10", "8765", "abc")),
+            validate_connection(&form("192.168.1.10", "8765")),
             Ok(("192.168.1.10", 8765))
         );
     }
 
     #[test]
     fn missing_or_invalid_fields_are_explained() {
-        assert!(validate_connection(&form("", "8765", "abc")).is_err());
-        assert!(validate_connection(&form("192.168.1.10", "0", "abc")).is_err());
-        assert!(validate_connection(&form("192.168.1.10", "x", "abc")).is_err());
-        assert!(validate_connection(&form("192.168.1.10", "8765", " ")).is_err());
+        assert!(validate_connection(&form("", "8765")).is_err());
+        assert!(validate_connection(&form("192.168.1.10", "0")).is_err());
+        assert!(validate_connection(&form("192.168.1.10", "x")).is_err());
     }
 }
