@@ -8,6 +8,14 @@
 //! Only parsing happens here: this module turns the file into typed sales,
 //! ignoring month totals, stock notes and empty rows. Nothing touches a
 //! database; the upsert is decided elsewhere.
+//!
+//! Two layouts share the parser, told apart by the first non-empty row:
+//!
+//! - The owner's spreadsheet, read by column position ([`SALES_COLUMNS`]).
+//! - The hand-written format, read by column names ([`NAMED_HEADER`]): one
+//!   row per product sold, grouped into an order by consecutive rows with the
+//!   same date and customer. It is meant to be typed or edited on the phone,
+//!   and its example file is [`template_sales_csv`].
 
 use chrono::{Datelike, NaiveDate};
 use chrono_tz::Tz;
@@ -37,6 +45,67 @@ const COL_DATE: usize = 1;
 const COL_CUSTOMER: usize = 2;
 /// Total column (text such as `"240,000"`).
 const COL_TOTAL: usize = 22;
+
+/// Header of the hand-written format, in the order [`template_sales_csv`]
+/// writes it. Column names decide the meaning here, so the order is a
+/// convention only; every header of this list must be present.
+pub const NAMED_HEADER: [&str; 9] = [
+    "tanggal",
+    "nama",
+    "produk",
+    "jumlah",
+    "harga",
+    "total",
+    "diskon",
+    "bayar",
+    "keterangan",
+];
+
+/// Where each column of the hand-written format lives.
+struct NamedLayout {
+    /// `dd/mm/yyyy`, `dd-mm-yyyy`, or `yyyy-mm-dd`.
+    date: usize,
+    /// Customer name; `R -`/`J -` prefixes mean reseller/ojek.
+    customer: usize,
+    /// Product name; matched to the catalog after normalisation.
+    product: usize,
+    /// Units sold.
+    qty: usize,
+    /// Unit price.
+    price: usize,
+    /// Total of the row group; optional, the sum is used when empty.
+    total: Option<usize>,
+    /// Discount in rupiah; optional.
+    discount: Option<usize>,
+    /// Payment method name; optional.
+    payment: Option<usize>,
+    /// Free-text note; optional.
+    note: Option<usize>,
+}
+
+/// One row of the hand-written format, before grouping.
+struct NamedRow {
+    line: usize,
+    date: NaiveDate,
+    customer: String,
+    item: CsvSaleItem,
+    total: Option<i64>,
+    discount: Option<i64>,
+    payment: String,
+    note: String,
+}
+
+/// Rows of the same order being collected.
+struct SaleGroup {
+    line: usize,
+    date: NaiveDate,
+    customer: String,
+    total: Option<i64>,
+    discount: i64,
+    payment: String,
+    notes: Vec<String>,
+    items: Vec<CsvSaleItem>,
+}
 
 /// A product family the CSV tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +182,20 @@ impl ProductKind {
     }
 }
 
+/// Short names the owner writes that mean one of the columns.
+///
+/// Matched after [`normalize_catalog_name`], like catalog names.
+pub const PRODUCT_ALIASES: [(&str, ProductKind); 8] = [
+    ("bulat", ProductKind::PempekBulat),
+    ("pemsoy", ProductKind::PempekSiomay),
+    ("siomay", ProductKind::PempekSiomay),
+    ("selam", ProductKind::PempekKapalSelam),
+    ("kapal selam", ProductKind::PempekKapalSelam),
+    ("lenjer", ProductKind::PempekLenjer),
+    ("cuko 250", ProductKind::Cuko250),
+    ("cuko 150", ProductKind::Cuko150),
+];
+
 /// One sales column and where its quantity and price live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SalesColumn {
@@ -137,14 +220,21 @@ impl SalesColumn {
 /// One item sold on a sales row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CsvSaleItem {
-    /// Product family.
-    pub kind: ProductKind,
+    /// Product family, `None` for a product the catalog does not know.
+    pub kind: Option<ProductKind>,
     /// Canonical catalog name.
     pub name: String,
     /// Units sold.
     pub qty: u32,
     /// Unit price taken from the row.
     pub price: i64,
+}
+
+impl CsvSaleItem {
+    /// Badge shown on the receipt; unknown products get a generic one.
+    pub fn badge(&self) -> &'static str {
+        self.kind.map_or("PR", ProductKind::badge)
+    }
 }
 
 /// One sale row of the CSV.
@@ -162,6 +252,10 @@ pub struct CsvSale {
     pub customer: String,
     /// Total written in the row, `None` when empty.
     pub total: Option<i64>,
+    /// Discount in rupiah taken from the row, 0 if none.
+    pub discount: i64,
+    /// Free-text note of the row (the `keterangan` column), empty if none.
+    pub note: String,
     /// Items with a quantity above zero.
     pub items: Vec<CsvSaleItem>,
 }
@@ -203,11 +297,50 @@ pub struct CsvRowError {
 /// counted in `ignored_rows`; sale-looking rows that fail are collected in
 /// `errors` so the caller can show them in a preview.
 pub fn parse_sales_csv(text: &str, zone: Tz) -> Result<CsvSalesFile, TransferError> {
+    let delimiter = detect_delimiter(text);
     let mut file = CsvSalesFile::default();
-    for record in records(text) {
+    let mut layout: Option<NamedLayout> = None;
+    let mut header_checked = false;
+    let mut group: Option<SaleGroup> = None;
+    for record in records(text, delimiter) {
         let record = record?;
-        match parse_record(&record, zone) {
-            Ok(Some(sale)) => file.sales.push(sale),
+        let empty = record.fields.iter().all(|field| field.trim().is_empty());
+        let first = record
+            .fields
+            .first()
+            .map_or("", String::as_str)
+            .trim_start();
+        // The layout is decided once, by the first row with content: a named
+        // header selects the hand-written format, anything else is the
+        // position-based spreadsheet.
+        if !empty && !first.starts_with('#') && !header_checked {
+            header_checked = true;
+            layout = named_layout(&record);
+            if layout.is_some() {
+                continue;
+            }
+        }
+        let Some(found) = &layout else {
+            match parse_record(&record, zone) {
+                Ok(Some(sale)) => file.sales.push(sale),
+                Ok(None) => file.ignored_rows += 1,
+                Err(reason) => file.errors.push(CsvRowError {
+                    line: record.line,
+                    reason,
+                }),
+            }
+            continue;
+        };
+        // A blank line ends the current order; comment lines are skipped.
+        if empty {
+            flush_group(&mut group, &mut file, zone);
+            continue;
+        }
+        if first.starts_with('#') {
+            continue;
+        }
+        match parse_named_row(&record, found, zone) {
+            Ok(Some(row)) => push_named_row(&mut group, &mut file, row, zone),
             Ok(None) => file.ignored_rows += 1,
             Err(reason) => file.errors.push(CsvRowError {
                 line: record.line,
@@ -215,6 +348,7 @@ pub fn parse_sales_csv(text: &str, zone: Tz) -> Result<CsvSalesFile, TransferErr
             }),
         }
     }
+    flush_group(&mut group, &mut file, zone);
     Ok(file)
 }
 
@@ -229,6 +363,12 @@ pub fn kind_for_catalog_name(name: &str) -> Option<ProductKind> {
         .iter()
         .map(|column| column.kind)
         .find(|kind| normalize_catalog_name(kind.jsonl_name()) == wanted)
+        .or_else(|| {
+            PRODUCT_ALIASES
+                .iter()
+                .find(|(alias, _)| *alias == wanted)
+                .map(|(_, kind)| *kind)
+        })
 }
 
 /// Lowercase, trim, collapse spaces, unify `±` and the unit case.
@@ -259,8 +399,8 @@ struct Record {
 }
 
 /// Split the text into records following RFC 4180: quoted fields may hold
-/// commas, doubled quotes and newlines.
-fn records(text: &str) -> Vec<Result<Record, TransferError>> {
+/// the delimiter, doubled quotes and newlines.
+fn records(text: &str, delimiter: char) -> Vec<Result<Record, TransferError>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut out = Vec::new();
     let mut fields = Vec::new();
@@ -291,7 +431,7 @@ fn records(text: &str) -> Vec<Result<Record, TransferError>> {
             continue;
         }
         match ch {
-            ',' => fields.push(std::mem::take(&mut field)),
+            _ if ch == delimiter => fields.push(std::mem::take(&mut field)),
             '"' if field.is_empty() => in_quotes = true,
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' => {
@@ -345,7 +485,7 @@ fn parse_record(record: &Record, zone: Tz) -> Result<Option<CsvSale>, String> {
         let price = parse_money(&record.fields[column.price_index])
             .ok_or_else(|| format!("harga kolom {} kosong atau tidak valid", column.qty_index))?;
         items.push(CsvSaleItem {
-            kind: column.kind,
+            kind: Some(column.kind),
             name: column.kind.jsonl_name().to_string(),
             qty,
             price,
@@ -369,6 +509,8 @@ fn parse_record(record: &Record, zone: Tz) -> Result<Option<CsvSale>, String> {
         created_at,
         customer: record.fields[COL_CUSTOMER].trim().to_string(),
         total: parse_money(&record.fields[COL_TOTAL]),
+        discount: 0,
+        note: String::new(),
         items,
     }))
 }
@@ -420,4 +562,218 @@ fn parse_qty(cell: &str) -> Result<u32, String> {
 /// `No.` cell; empty or junk means unknown.
 fn parse_u32(cell: &str) -> Option<u32> {
     cell.trim().parse().ok()
+}
+
+/// Counts the delimiter candidates outside quotes on the first content row.
+fn detect_delimiter(text: &str) -> char {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut best = (',', 0usize);
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        for candidate in [',', ';'] {
+            let count = line.matches(candidate).count();
+            if count > best.1 {
+                best = (candidate, count);
+            }
+        }
+        break;
+    }
+    best.0
+}
+
+/// Header indices of the hand-written format, `None` when the row is not its
+/// header (the position-based spreadsheet starts with `No.`, empty or not).
+fn named_layout(record: &Record) -> Option<NamedLayout> {
+    let index = |name: &str| {
+        record
+            .fields
+            .iter()
+            .position(|field| normalize_catalog_name(field) == name)
+    };
+    let date = index("tanggal")?;
+    let customer = index("nama")?;
+    let product = index("produk")?;
+    let qty = index("jumlah")?;
+    let price = index("harga")?;
+    Some(NamedLayout {
+        date,
+        customer,
+        product,
+        qty,
+        price,
+        total: index("total"),
+        discount: index("diskon"),
+        payment: index("bayar"),
+        note: index("keterangan"),
+    })
+}
+
+/// Reads one data row of the hand-written format.
+fn parse_named_row(
+    record: &Record,
+    layout: &NamedLayout,
+    zone: Tz,
+) -> Result<Option<NamedRow>, String> {
+    let cell = |index: Option<usize>| {
+        index
+            .and_then(|index| record.fields.get(index))
+            .map_or("", String::as_str)
+            .trim()
+    };
+    let product = cell(Some(layout.product));
+    let qty = parse_qty(cell(Some(layout.qty)))?;
+    if product.is_empty() && qty == 0 {
+        return Ok(None);
+    }
+    if product.is_empty() {
+        return Err("nama produk kosong".to_string());
+    }
+    if qty == 0 {
+        return Err(format!("jumlah produk '{product}' kosong"));
+    }
+    let price = parse_money(cell(Some(layout.price)))
+        .ok_or_else(|| format!("harga produk '{product}' kosong atau tidak valid"))?;
+    let date_text = cell(Some(layout.date));
+    let date = parse_named_date(date_text)
+        .ok_or_else(|| format!("tanggal '{date_text}' tidak dikenali (pakai dd/mm/yyyy)"))?;
+    // The epoch is only needed once the group is complete, but a date the zone
+    // cannot place is a row error, so check it here.
+    let _ = store_midnight(date, zone)
+        .ok_or_else(|| format!("tanggal {date} tidak bisa dipetakan ke zona waktu toko"))?;
+    let kind = kind_for_catalog_name(product);
+    let name = kind.map_or_else(|| product.to_string(), |kind| kind.jsonl_name().to_string());
+    let total = parse_money(cell(layout.total));
+    let discount = parse_money(cell(layout.discount));
+    Ok(Some(NamedRow {
+        line: record.line,
+        date,
+        customer: cell(Some(layout.customer)).to_string(),
+        item: CsvSaleItem {
+            kind,
+            name,
+            qty,
+            price,
+        },
+        total,
+        discount,
+        payment: cell(layout.payment).to_string(),
+        note: cell(layout.note).to_string(),
+    }))
+}
+
+/// Adds a row to the open group, or starts a new order when the date or the
+/// customer changes. Consecutive rows of one order are the unit of grouping,
+/// so the file never needs an order id.
+fn push_named_row(group: &mut Option<SaleGroup>, file: &mut CsvSalesFile, row: NamedRow, zone: Tz) {
+    // A row that carries its own total while the open order already has one
+    // starts a new order: two orders of one customer on one day stay apart.
+    let same_order = group.as_ref().is_some_and(|current| {
+        current.date == row.date
+            && current.customer == row.customer
+            && !(current.total.is_some() && row.total.is_some())
+    });
+    if !same_order {
+        flush_group(group, file, zone);
+        *group = Some(SaleGroup {
+            line: row.line,
+            date: row.date,
+            customer: row.customer.clone(),
+            total: row.total,
+            discount: row.discount.unwrap_or(0),
+            payment: row.payment.clone(),
+            notes: Vec::new(),
+            items: Vec::new(),
+        });
+    }
+    let Some(current) = group.as_mut() else {
+        return;
+    };
+    // A second row of the same order may carry the total, the discount or the
+    // payment in its first row only; fill what is still empty.
+    if current.total.is_none() {
+        current.total = row.total;
+    }
+    current.discount = current.discount.saturating_add(row.discount.unwrap_or(0));
+    if current.payment.is_empty() {
+        current.payment = row.payment;
+    }
+    if !row.note.is_empty() {
+        current.notes.push(row.note);
+    }
+    current.items.push(row.item);
+}
+
+/// Turns the open group into one sale.
+fn flush_group(group: &mut Option<SaleGroup>, file: &mut CsvSalesFile, zone: Tz) {
+    let Some(group) = group.take() else {
+        return;
+    };
+    let Some(created_at) = store_midnight(group.date, zone) else {
+        return;
+    };
+    let computed = group
+        .items
+        .iter()
+        .map(|item| item.price.saturating_mul(i64::from(item.qty)))
+        .fold(0i64, i64::saturating_add);
+    file.sales.push(CsvSale {
+        line: group.line,
+        number: None,
+        date: group.date,
+        created_at,
+        customer: group.customer,
+        // The written total wins (it may include a discount or rounding the
+        // rows do not show); the sum of the rows is the fallback.
+        total: Some(group.total.unwrap_or(computed).max(0)),
+        discount: group.discount.max(0),
+        note: group.notes.join("; "),
+        items: group.items,
+    });
+}
+
+/// Midnight of `date` in the store zone, as UTC epoch millis.
+fn store_midnight(date: NaiveDate, zone: Tz) -> Option<i64> {
+    use chrono::TimeZone;
+    date.and_hms_opt(0, 0, 0)
+        .and_then(|naive| zone.from_local_datetime(&naive).earliest())
+        .map(|instant| instant.timestamp_millis())
+}
+
+/// `dd/mm/yyyy`, `dd-mm-yyyy`, or `yyyy-mm-dd`; a year below 100 is 20xx.
+fn parse_named_date(text: &str) -> Option<NaiveDate> {
+    let text = text.trim();
+    let parts: Vec<u32> = text
+        .split(['/', '-', '.'])
+        .map(str::trim)
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let [first, second, third] = parts[..] else {
+        return None;
+    };
+    let (year, month, day) = if first > 31 || second > 12 {
+        // `yyyy-mm-dd`: a first number above 31 can only be a year.
+        (first, second, third)
+    } else {
+        let year = if third < 100 { 2000 + third } else { third };
+        (year, second, first)
+    };
+    NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month, day)
+}
+
+/// Example file of the hand-written format, written by the app so the owner
+/// can fill it in a spreadsheet and import it back.
+pub fn template_sales_csv() -> String {
+    let mut out = String::from(NAMED_HEADER.join(","));
+    out.push_str("\n# satu baris per produk; baris dengan tanggal dan nama yang sama digabung jadi satu pesanan\n");
+    out.push_str(
+        "# tanggal: dd/mm/yyyy - diskon dan bayar opsional, isi angka rupiah tanpa titik\n",
+    );
+    out.push_str("# produk: pakai nama di aplikasi (mis. Pempek bulat) atau singkatan (bulat, pemsoy, selam, lenjer, cuko 250, cuko 150)\n");
+    out.push_str("01/10/2026,Contoh pelanggan,Pempek bulat,2,80000,,,,contoh baris - hapus sebelum dipakai\n");
+    out.push_str("01/10/2026,Contoh pelanggan,Extra cuko \u{b1}250 ml,1,15000,,5000,Cash,\n");
+    out.push_str("02/10/2026,,Pempek siomay,1,50000,50000,,,\n");
+    out
 }

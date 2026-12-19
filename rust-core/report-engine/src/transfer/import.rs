@@ -909,7 +909,7 @@ fn csv_rows(
                             name: item.name.clone(),
                             subtitle: None,
                             price: item.price,
-                            badge_label: item.kind.badge().to_string(),
+                            badge_label: item.badge().to_string(),
                             badge_color1: DEFAULT_BADGE_COLOR1,
                             badge_color2: DEFAULT_BADGE_COLOR2,
                             position: next_position,
@@ -930,7 +930,7 @@ fn csv_rows(
                 subtitle: None,
                 price: item.price,
                 qty: i64::from(item.qty),
-                badge_label: item.kind.badge().to_string(),
+                badge_label: item.badge().to_string(),
                 position: position as i64,
             });
         }
@@ -942,8 +942,10 @@ fn csv_rows(
             date_text: date_text(sale.created_at, lookups.store_zone()),
             mode: "CatalogOrder".to_string(),
             payment_method: String::new(),
-            instructions: customer_note(&sale.customer),
-            discount_idr: String::new(),
+            instructions: join_notes(customer_note(&sale.customer), &sale.note),
+            discount_idr: (sale.discount > 0)
+                .then(|| sale.discount.to_string())
+                .unwrap_or_default(),
             shipping_idr: "0".to_string(),
             tax_percent: "0".to_string(),
             custom_charge_amount: "0".to_string(),
@@ -1006,11 +1008,23 @@ fn customer_note(text: &str) -> String {
     }
 }
 
+/// Combines the note kept from the name prefix with the row's own note.
+fn join_notes(marker: String, note: &str) -> String {
+    let note = note.trim();
+    match (marker.is_empty(), note.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => marker,
+        (true, false) => note.to_string(),
+        (false, false) => format!("{marker} - {note}"),
+    }
+}
+
 fn strip_prefix_marker(text: &str) -> &str {
     let trimmed = text.trim();
+    let upper = trimmed.to_uppercase();
     for marker in ["R -", "J -", "R-", "J-"] {
-        if let Some(rest) = trimmed.strip_prefix(marker) {
-            return rest;
+        if upper.starts_with(marker) {
+            return &trimmed[marker.len()..];
         }
     }
     trimmed

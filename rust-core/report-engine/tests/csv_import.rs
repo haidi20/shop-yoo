@@ -7,7 +7,7 @@
 use chrono::NaiveDate;
 use chrono_tz::Tz;
 use report_engine::transfer::csv::{
-    kind_for_catalog_name, parse_sales_csv, ProductKind, SALES_COLUMNS,
+    kind_for_catalog_name, parse_sales_csv, template_sales_csv, ProductKind, SALES_COLUMNS,
 };
 
 const ZONE: &str = "Asia/Makassar";
@@ -78,7 +78,7 @@ fn repeated_headers_are_resolved_by_position() {
     let row = &file.sales[6];
 
     // THERMAL BAG besar=4, CUKO 250ml=4 on the same row.
-    let by_kind = |kind: ProductKind| row.items.iter().find(|item| item.kind == kind);
+    let by_kind = |kind: ProductKind| row.items.iter().find(|item| item.kind == Some(kind));
     assert_eq!(
         by_kind(ProductKind::ThermalBagBesar).map(|i| i.qty),
         Some(4)
@@ -225,4 +225,89 @@ fn jsonl_names_of_the_columns_are_the_catalog_names() {
 fn empty_file_yields_nothing() {
     let file = parse_sales_csv("", zone()).expect("empty");
     assert_eq!(file, Default::default());
+}
+
+/// Hand-written format: one row per product, grouped by date and customer.
+const NAMED: &str = "\
+tanggal,nama,produk,jumlah,harga,total,diskon,bayar,keterangan
+01/10/2026,Ani,Pempek bulat,2,80000,,,,catatan satu
+01/10/2026,Ani,Extra cuko \u{b1}250 ml,1,15000,175000,5000,Cash,
+02/10/2026,,pemsoy,1,50000,50000,,,
+";
+
+#[test]
+fn named_format_groups_rows_of_one_order() {
+    let file = parse_sales_csv(NAMED, zone()).expect("named parses");
+
+    assert!(file.errors.is_empty(), "errors: {:?}", file.errors);
+    assert_eq!(file.sales.len(), 2, "two orders");
+    let first = &file.sales[0];
+    assert_eq!(first.customer, "Ani");
+    assert_eq!(first.items.len(), 2);
+    assert_eq!(first.items[0].name, "Pempek bulat");
+    assert_eq!(first.items[1].name, "Extra cuko \u{b1}250 ml");
+    assert_eq!(first.total, Some(175_000));
+    assert_eq!(first.discount, 5_000);
+    assert_eq!(first.note, "catatan satu");
+    // 01/10/2026 00:00 WITA.
+    let expected = NaiveDate::from_ymd_opt(2026, 10, 1)
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp_millis()
+        - 8 * 3_600_000;
+    assert_eq!(first.created_at, expected);
+    // No total written: the sum of the rows is used.
+    assert_eq!(file.sales[1].total, Some(50_000));
+}
+
+#[test]
+fn named_format_accepts_dates_years_short_and_semicolons() {
+    let text = NAMED
+        .replace("01/10/2026", "2026-10-01")
+        .replace("02/10/2026", "2-10-26")
+        .replace(',', ";");
+    let file = parse_sales_csv(&text, zone()).expect("named parses");
+
+    assert!(file.errors.is_empty(), "errors: {:?}", file.errors);
+    assert_eq!(file.sales.len(), 2);
+    assert_eq!(
+        file.sales[0].date,
+        NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()
+    );
+    assert_eq!(
+        file.sales[1].date,
+        NaiveDate::from_ymd_opt(2026, 10, 2).unwrap()
+    );
+    assert_eq!(file.sales[0].items.len(), 2);
+}
+
+#[test]
+fn named_format_keeps_unknown_products_and_reports_bad_rows() {
+    let text = NAMED.replace(
+        "02/10/2026,,pemsoy,1,50000,50000,,,",
+        "02/10/2026,,Kentang mustofa 400 gram,1,87000,87000,,,\n\
+         03/10/2026,,Pempek bulat,,80000,,,,\n\
+         04/10/2026,,Pempek bulat,1,abc,,,,",
+    );
+    let file = parse_sales_csv(&text, zone()).expect("named parses");
+
+    let kentang = &file.sales[1].items[0];
+    assert_eq!(kentang.kind, None);
+    assert_eq!(kentang.name, "Kentang mustofa 400 gram");
+    assert_eq!(kentang.badge(), "PR");
+    assert_eq!(file.errors.len(), 2);
+    assert!(file.errors[0].reason.contains("jumlah"));
+    assert!(file.errors[1].reason.contains("harga"));
+}
+
+#[test]
+fn template_is_the_named_header_and_parses_cleanly() {
+    let template = template_sales_csv();
+    let file = parse_sales_csv(&template, zone()).expect("template parses");
+
+    assert!(file.errors.is_empty(), "errors: {:?}", file.errors);
+    assert_eq!(file.sales.len(), 2);
+    assert_eq!(file.sales[0].items.len(), 2);
 }
