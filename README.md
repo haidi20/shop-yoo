@@ -96,6 +96,23 @@ cd ..\android
 
 Butuh JDK 17, Android SDK, NDK, dan Rust MSRV 1.96.
 
+### 6.1 Lokasi hasil build
+
+APK Android (setelah `assembleDebug` / `assembleRelease`):
+
+| Build | Lokasi |
+| --- | --- |
+| Debug (universal) | `android/app/build/outputs/apk/debug/app-universal-debug.apk` |
+| Release per ABI | `android/app/build/outputs/apk/release/app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk` |
+| Android test | `android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` |
+
+Untuk memasang: `adb install -r android/app/build/outputs/apk/debug/app-universal-debug.apk`.
+
+Desktop (pembaca laporan, masih perencanaan - lihat
+`docs/desktop-report-reader-plan.md`): binary Rust hasil
+`cargo build --release` ada di
+`desktop/target/release/` (folder `desktop/` belum ada di repo).
+
 ### 7. Hak akses
 
 - Internet: hanya untuk fitur opsional (server, share). Aplikasi tetap jalan
@@ -201,6 +218,23 @@ Room (Kotlin)               ->  the only DB writer and migrator
 Same commands as section 6 above (Rust: fmt, clippy, test; Android:
 `gradlew.bat` test, lint, assemble). Requires JDK 17, Android SDK, NDK, and
 Rust 1.96.
+
+### 6.1 Build output locations
+
+Android APKs (after `assembleDebug` / `assembleRelease`):
+
+| Build | Location |
+| --- | --- |
+| Debug (universal) | `android/app/build/outputs/apk/debug/app-universal-debug.apk` |
+| Release per ABI | `android/app/build/outputs/apk/release/app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk` |
+| Android test | `android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` |
+
+Install with: `adb install -r android/app/build/outputs/apk/debug/app-universal-debug.apk`.
+
+Desktop (report reader, still planned - see
+`docs/desktop-report-reader-plan.md`): the Rust binary from
+`cargo build --release` lands in `desktop/target/release/`
+(the `desktop/` folder does not exist in the repo yet).
 
 ### 7. Permissions
 
