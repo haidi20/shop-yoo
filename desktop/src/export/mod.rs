@@ -6,6 +6,7 @@
 
 use std::io::Write;
 
+use crate::model::ProductSales;
 use crate::store::SavedOrder;
 
 /// File formats offered in the export menu.
@@ -74,6 +75,26 @@ pub fn rupiah(amount: i64) -> String {
         grouped.push(digit);
     }
     format!("{sign}Rp {grouped}")
+}
+
+/// Builds the products table from a product summary.
+pub fn products_table(products: &[ProductSales]) -> Table {
+    let rows = products
+        .iter()
+        .map(|product| {
+            vec![
+                product.name.clone(),
+                product.badge_label.clone(),
+                product.qty.to_string(),
+                rupiah(product.revenue),
+            ]
+        })
+        .collect();
+    Table {
+        title: "Laporan Per Produk".to_string(),
+        headers: vec!["Produk", "Label", "Qty Terjual", "Omset"],
+        rows,
+    }
 }
 
 /// Renders a table in the chosen format.
@@ -147,12 +168,11 @@ pub fn excel(table: &Table) -> Vec<u8> {
         sheet.push_str(&format!(r#"<row r="{row_number}">"#));
         for (index, value) in cells.iter().enumerate() {
             let style = if bold { r#" s="1""# } else { "" };
+            let column = column_name(index);
+            let row = row_number;
+            let text = xml(value);
             sheet.push_str(&format!(
-                r#"<c r="{}{}{}" t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#,
-                column_name(index),
-                row_number,
-                style,
-                xml(value)
+                r#"<c r="{column}{row}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>"#,
             ));
         }
         sheet.push_str("</row>");
@@ -268,7 +288,8 @@ fn pdf_escape(text: &str) -> Vec<u8> {
 /// Tiny stored (uncompressed) ZIP writer, enough for an `.xlsx` package.
 struct Zip {
     body: Vec<u8>,
-    entries: Vec<(String, u32, u32)>,
+    /// `(name, crc, size, local header offset)`.
+    entries: Vec<(String, u32, u32, u32)>,
     crc_table: [u32; 256],
 }
 
@@ -302,6 +323,7 @@ impl Zip {
     }
 
     fn add(&mut self, name: &str, data: &[u8]) {
+        let offset = self.body.len() as u32;
         let crc = self.crc32(data);
         let size = data.len() as u32;
         self.body.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
@@ -318,14 +340,13 @@ impl Zip {
         self.body.extend_from_slice(&0u16.to_le_bytes());
         self.body.extend_from_slice(name.as_bytes());
         self.body.extend_from_slice(data);
-        self.entries.push((name.to_string(), crc, size));
+        self.entries.push((name.to_string(), crc, size, offset));
     }
 
     fn finish(self) -> Vec<u8> {
         let mut out = self.body;
         let directory_start = out.len() as u32;
-        let mut offset = 0u32;
-        for (name, crc, size) in &self.entries {
+        for (name, crc, size, offset) in &self.entries {
             out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
             out.extend_from_slice(&20u16.to_le_bytes());
             out.extend_from_slice(&20u16.to_le_bytes());
@@ -344,7 +365,6 @@ impl Zip {
             out.extend_from_slice(&0u32.to_le_bytes());
             out.extend_from_slice(&offset.to_le_bytes());
             out.extend_from_slice(name.as_bytes());
-            offset += 30 + 12 + name.len() as u32 + size;
         }
         let directory_size = out.len() as u32 - directory_start;
         out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
@@ -387,6 +407,25 @@ mod tests {
                 grand_total: 1_234_567,
                 customer_name: "Budi".to_string(),
                 payment_method: "QRIS".to_string(),
+            },
+        ])
+    }
+
+    fn sample_products() -> Table {
+        products_table(&[
+            ProductSales {
+                key: "pempek-bulat".to_string(),
+                name: "Pempek bulat".to_string(),
+                badge_label: "Laris".to_string(),
+                qty: 12,
+                revenue: 216_000,
+            },
+            ProductSales {
+                key: "tekwan".to_string(),
+                name: "Tekwan".to_string(),
+                badge_label: String::new(),
+                qty: 4,
+                revenue: 60_000,
             },
         ])
     }
@@ -503,11 +542,26 @@ mod tests {
 
     #[test]
     fn every_format_renders_through_one_entry_point() {
-        let table = sample();
-        for format in [ExportFormat::Csv, ExportFormat::Excel, ExportFormat::Pdf] {
-            assert!(!render(&table, format).is_empty(), "{format:?}");
-            assert!(format.file_name().contains('.'));
+        for table in [sample(), sample_products()] {
+            for format in [ExportFormat::Csv, ExportFormat::Excel, ExportFormat::Pdf] {
+                assert!(!render(&table, format).is_empty(), "{format:?}");
+                assert!(format.file_name().contains('.'));
+            }
         }
+    }
+
+    #[test]
+    fn the_product_table_lists_every_column() {
+        let table = sample_products();
+        assert_eq!(
+            table.headers,
+            vec!["Produk", "Label", "Qty Terjual", "Omset"]
+        );
+        assert_eq!(
+            table.rows[0],
+            vec!["Pempek bulat", "Laris", "12", "Rp 216.000"]
+        );
+        assert_eq!(table.rows[1], vec!["Tekwan", "", "4", "Rp 60.000"]);
     }
 
     #[test]
