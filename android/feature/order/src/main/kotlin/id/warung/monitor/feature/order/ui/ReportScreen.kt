@@ -477,30 +477,34 @@ private fun ProductReportContent(
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReportStatCard(
+                        colors = colors,
+                        label = "Item terjual",
+                        value = formatAmount(report.totalQty),
+                        tag = "report-products-qty",
+                        modifier = Modifier.weight(1f),
+                    )
+                    ReportStatCard(
+                        colors = colors,
+                        label = "Produk unik",
+                        value = report.uniqueProducts.toString(),
+                        tag = "report-products-unique",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 ReportStatCard(
                     colors = colors,
-                    label = "Item terjual",
-                    value = formatAmount(report.totalQty),
-                    tag = "report-products-qty",
-                    modifier = Modifier.weight(1f),
-                )
-                ReportStatCard(
-                    colors = colors,
-                    label = "Omzet produk",
+                    label = "Omzet",
                     value = formatIdr(report.revenue),
                     tag = "report-products-revenue",
-                    modifier = Modifier.weight(1f),
-                )
-                ReportStatCard(
-                    colors = colors,
-                    label = "Produk unik",
-                    value = report.uniqueProducts.toString(),
-                    tag = "report-products-unique",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
