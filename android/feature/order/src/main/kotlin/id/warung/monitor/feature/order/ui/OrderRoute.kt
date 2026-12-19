@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import android.net.Uri
+import android.provider.OpenableColumns
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.ImportWriteFailure
@@ -248,7 +249,7 @@ fun OrderRoute(
             exportState = result.fold(
                 onSuccess = { summary ->
                     ExportSheetState.Saved(
-                        fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "data",
+                        fileName = uri.displayName(context) ?: "data",
                         bytes = summary.bytes,
                         lines = summary.lines,
                     )
@@ -288,7 +289,7 @@ fun OrderRoute(
                     policy = TransferConflictPolicy.SkipExisting,
                 )
                 ImportUiState.Preview(
-                    fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "cadangan",
+                    fileName = uri.displayName(context) ?: "cadangan",
                     preview = preview,
                 )
             }
@@ -470,7 +471,13 @@ fun OrderRoute(
                                 val dbPath = reportDbPath
                                 if (current is ImportUiState.Preview && dbPath != null) {
                                     val session = importSession
-                                    importState = ImportUiState.Validating
+                                    // Keep the preview on screen and only mark
+                                    // the policy busy: swapping the whole
+                                    // content for a spinner made it blink.
+                                    importState = current.copy(
+                                        policy = policy,
+                                        policyBusy = true,
+                                    )
                                     scope.launch {
                                         val preview = session?.let {
                                             runCatching {
@@ -482,6 +489,7 @@ fun OrderRoute(
                                                 current.copy(
                                                     preview = counts,
                                                     policy = policy,
+                                                    policyBusy = false,
                                                 )
                                             },
                                             onFailure = { error ->
@@ -489,7 +497,7 @@ fun OrderRoute(
                                                     error.toUserMessage("File tidak bisa dibaca"),
                                                 )
                                             },
-                                        ) ?: current.copy(policy = policy)
+                                        ) ?: current.copy(policy = policy, policyBusy = false)
                                     }
                                 }
                             },
@@ -616,4 +624,21 @@ private fun TransferPreview.orderDateRange(zoneId: String): ReportPeriodState? {
         start = Instant.ofEpochMilli(first).atZone(zone).toLocalDate(),
         end = Instant.ofEpochMilli(last).atZone(zone).toLocalDate(),
     )
+}
+
+/**
+ * Human file name of a SAF document.
+ *
+ * `lastPathSegment` returns provider ids such as `msf:1000000085` for some
+ * providers, so the openable display name is read instead.
+ */
+private fun Uri.displayName(context: android.content.Context): String? {
+    val name = runCatching {
+        context.contentResolver.query(this, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            }
+    }.getOrNull()
+    return name ?: lastPathSegment?.substringAfterLast('/')
 }

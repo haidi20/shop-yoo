@@ -36,11 +36,13 @@ class ReportTransferStateTest {
         preview: TransferPreview = preview(),
         policy: TransferConflictPolicy = TransferConflictPolicy.SkipExisting,
         confirmText: String = "",
+        policyBusy: Boolean = false,
     ) = ImportUiState.Preview(
         fileName = "data-warung.jsonl",
         preview = preview,
         policy = policy,
         confirmText = confirmText,
+        policyBusy = policyBusy,
     )
 
     @Test
@@ -64,6 +66,13 @@ class ReportTransferStateTest {
         assertFalse(state(policy = replace).canImport())
         assertFalse(state(policy = replace, confirmText = "ganti").canImport())
         assertTrue(state(policy = replace, confirmText = REPLACE_ALL_CONFIRMATION).canImport())
+    }
+
+    @Test
+    fun a_busy_policy_keeps_the_last_counts_on_screen() {
+        val busy = state(policy = TransferConflictPolicy.ReplaceAll, policyBusy = true)
+        assertEquals(2, busy.preview.counts.insert)
+        assertEquals(TransferConflictPolicy.ReplaceAll, busy.policy)
     }
 
     @Test

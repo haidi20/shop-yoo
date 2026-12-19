@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -18,6 +20,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -76,6 +80,12 @@ sealed interface ImportUiState {
         val preview: TransferPreview,
         val policy: TransferConflictPolicy = TransferConflictPolicy.SkipExisting,
         val confirmText: String = "",
+        /**
+         * A preview for another policy is being computed. The sheet keeps
+         * showing the last counts and only marks the policy busy, so the
+         * content never disappears (that read as a blink).
+         */
+        val policyBusy: Boolean = false,
     ) : ImportUiState
 
     data class Importing(
@@ -449,6 +459,13 @@ private fun ImportPreviewContent(
     colors: OrderColors,
 ) {
     val preview = state.preview
+    if (state.policyBusy) {
+        LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().testTag("import-policy-busy"),
+            color = colors.accent,
+            trackColor = colors.divider,
+        )
+    }
     Text(
         text = state.fileName,
         color = colors.textPrimary,
@@ -495,6 +512,7 @@ private fun ImportPreviewContent(
             label = "Lewati yang sudah ada",
             tag = "import-policy-skip",
             selected = state.policy == TransferConflictPolicy.SkipExisting,
+            enabled = !state.policyBusy,
             colors = colors,
             onClick = { onPolicyChange(TransferConflictPolicy.SkipExisting) },
         )
@@ -502,6 +520,7 @@ private fun ImportPreviewContent(
             label = "Perbarui bila file lebih baru",
             tag = "import-policy-newer",
             selected = state.policy == TransferConflictPolicy.UpdateIfNewer,
+            enabled = !state.policyBusy,
             colors = colors,
             onClick = { onPolicyChange(TransferConflictPolicy.UpdateIfNewer) },
         )
@@ -509,6 +528,7 @@ private fun ImportPreviewContent(
             label = "Ganti semua",
             tag = "import-policy-replace",
             selected = state.policy == TransferConflictPolicy.ReplaceAll,
+            enabled = !state.policyBusy,
             colors = colors,
             onClick = { onPolicyChange(TransferConflictPolicy.ReplaceAll) },
         )
@@ -590,33 +610,38 @@ private fun PolicyRow(
     label: String,
     tag: String,
     selected: Boolean,
+    enabled: Boolean,
     colors: OrderColors,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) colors.surfaceElevated else colors.card,
                 RoundedCornerShape(10.dp),
             )
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(
-            checked = selected,
-            onCheckedChange = { onClick() },
-            colors = CheckboxDefaults.colors(
-                checkedColor = colors.accent,
-                uncheckedColor = colors.textSecondary,
-                checkmarkColor = colors.onAccent,
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            enabled = enabled,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = colors.accent,
+                unselectedColor = colors.textSecondary,
+                disabledSelectedColor = colors.disabledContent,
+                disabledUnselectedColor = colors.disabledContent,
             ),
             modifier = Modifier.testTag("$tag-check"),
         )
         Text(
             text = label,
-            color = colors.textPrimary,
+            color = if (enabled) colors.textPrimary else colors.textSecondary,
             fontSize = 14.sp,
             modifier = Modifier.padding(start = 8.dp),
         )
