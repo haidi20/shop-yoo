@@ -62,6 +62,28 @@ pub fn store_zone() -> chrono_tz::Tz {
         .unwrap_or(chrono_tz::Asia::Makassar)
 }
 
+/// How much horizontal room the window has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Phone-sized window: one column, side panel folded at the top.
+    Compact,
+    /// Small laptop: side panel stays, dense rows.
+    Medium,
+    /// Wide monitor: full panel and labels.
+    Wide,
+}
+
+/// Breakpoints in logical points, tested at 320/375/414/768/1024/1440.
+pub fn layout_for(width: f32) -> Layout {
+    if width < 720.0 {
+        Layout::Compact
+    } else if width < 1100.0 {
+        Layout::Medium
+    } else {
+        Layout::Wide
+    }
+}
+
 /// Where the connection to the phone stands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -326,27 +348,44 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::SidePanel::left("connect").show(context, |ui| {
+        let layout = layout_for(context.screen_rect().width());
+        let connect_panel = |app: &mut Self, ui: &mut egui::Ui| {
             ui.heading("Hubungkan HP");
-            ui.label("Alamat");
-            ui.text_edit_singleline(&mut self.connection.host);
-            ui.label("Port");
-            ui.text_edit_singleline(&mut self.connection.port);
+            ui.horizontal(|ui| {
+                ui.label("Alamat");
+                ui.text_edit_singleline(&mut app.connection.host);
+                ui.label("Port");
+                ui.add_sized(
+                    [56.0, 20.0],
+                    egui::TextEdit::singleline(&mut app.connection.port),
+                );
+            });
             ui.label("Tanpa login: HP akan meminta izin saat dihubungkan.");
             if ui.button("Hubungkan").clicked() {
-                self.connect();
+                app.connect();
             }
-            ui.label(self.connection_state.label());
+            ui.label(app.connection_state.label());
             ui.separator();
-            ui.label(format!("Pesanan tersimpan: {}", self.saved_orders));
-            if let Some(last) = &self.last_sync {
+            ui.label(format!("Pesanan tersimpan: {}", app.saved_orders));
+            if let Some(last) = &app.last_sync {
                 ui.label(format!("Sync terakhir: {last}"));
             }
-        });
+        };
+
+        if layout == Layout::Compact {
+            egui::TopBottomPanel::top("connect").show(context, |ui| {
+                connect_panel(self, ui);
+            });
+        } else {
+            egui::SidePanel::left("connect")
+                .resizable(true)
+                .default_width(if layout == Layout::Wide { 280.0 } else { 220.0 })
+                .show(context, |ui| connect_panel(self, ui));
+        }
 
         let mut changed = false;
         egui::CentralPanel::default().show(context, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.tab, ReportTab::Transactions, "Transaksi");
                 ui.selectable_value(&mut self.tab, ReportTab::Products, "Per Produk");
             });
@@ -400,12 +439,39 @@ impl eframe::App for DesktopApp {
 
 /// `Item terjual` and `Produk unik` on row 1, `Omset` on row 2.
 fn summary_cards(ui: &mut egui::Ui, summary: &Summary) {
-    ui.horizontal(|ui| {
-        ui.group(|ui| ui.label(format!("Item terjual: {}", summary.item_qty)));
-        ui.group(|ui| ui.label(format!("Produk unik: {}", summary.unique_products)));
-        ui.group(|ui| ui.label(format!("Transaksi: {}", summary.order_count)));
-        ui.group(|ui| ui.label(format!("Omset: {}", crate::export::rupiah(summary.revenue))));
-    });
+    let cards = [
+        ("Item terjual", summary.item_qty.to_string()),
+        ("Produk unik", summary.unique_products.to_string()),
+        ("Transaksi", summary.order_count.to_string()),
+        ("Omset", crate::export::rupiah(summary.revenue)),
+    ];
+    let available = ui.available_width();
+    // Keep every card readable: drop to two per row, then one.
+    let per_row = if available >= 840.0 {
+        4
+    } else if available >= 420.0 {
+        2
+    } else {
+        1
+    };
+    let card_width = (available - 12.0 * per_row as f32) / per_row as f32;
+    for chunk in cards.chunks(per_row) {
+        ui.horizontal(|ui| {
+            for (label, value) in chunk {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(card_width, 44.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.group(|ui| {
+                            ui.set_min_width(card_width - 12.0);
+                            ui.label(*label);
+                            ui.strong(value);
+                        });
+                    },
+                );
+            }
+        });
+    }
     daily_chart(ui, summary);
 }
 
@@ -553,5 +619,19 @@ mod tests {
         assert_eq!(parse_day("12/2026"), None);
         assert_eq!(parse_day("12/12/2026/1"), None);
         assert_eq!(parse_day(""), None);
+    }
+
+    #[test]
+    fn the_layout_follows_the_window_width() {
+        for (width, expected) in [
+            (320.0, Layout::Compact),
+            (375.0, Layout::Compact),
+            (414.0, Layout::Compact),
+            (768.0, Layout::Medium),
+            (1024.0, Layout::Medium),
+            (1440.0, Layout::Wide),
+        ] {
+            assert_eq!(layout_for(width), expected, "{width}");
+        }
     }
 }
