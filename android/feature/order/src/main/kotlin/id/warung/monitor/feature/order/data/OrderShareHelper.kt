@@ -18,11 +18,17 @@ import id.warung.monitor.feature.order.domain.StoreSettings
  */
 object OrderShareHelper {
 
+    /**
+     * Opens the share sheet for the receipt.
+     *
+     * @return true when the chooser was started, false when the receipt could
+     * not be rendered or no activity could handle the intent.
+     */
     fun shareOrder(
         context: Context,
         state: CreateOrderUiState,
         store: StoreSettings = StoreSettings(),
-    ) {
+    ): Boolean {
         val receiptUri = ReceiptRenderer(context).render(state, store)
         if (receiptUri == null) {
             Toast.makeText(
@@ -30,9 +36,9 @@ object OrderShareHelper {
                 "Gagal membuat gambar struk",
                 Toast.LENGTH_SHORT,
             ).show()
-            return
+            return false
         }
-        try {
+        return try {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, receiptUri)
@@ -48,9 +54,10 @@ object OrderShareHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(chooser)
+            true
         } catch (e: Exception) {
-            Toast.makeText(context, "Gagal membagikan struk: ${e.message}", Toast.LENGTH_SHORT)
-                .show()
+            Toast.makeText(context, "Gagal membagikan struk", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 

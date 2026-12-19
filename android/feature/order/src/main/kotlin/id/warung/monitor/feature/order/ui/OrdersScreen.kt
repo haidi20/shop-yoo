@@ -127,6 +127,13 @@ fun OrdersScreen(
     onBack: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
     onDeleted: (() -> Unit)? = null,
+    /**
+     * Shares the receipt and returns whether the share sheet opened.
+     *
+     * Defaults to [OrderShareHelper.shareOrder]; tests swap it to check that
+     * the form only leaves after a successful share.
+     */
+    onShareReceipt: ((CreateOrderUiState) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
@@ -135,6 +142,9 @@ fun OrdersScreen(
     var uiState by remember { mutableStateOf(initialState) }
     var savedOrderId by remember { mutableStateOf(initialOrderId) }
     var pendingDelete by remember { mutableStateOf(false) }
+    val shareReceipt: (CreateOrderUiState) -> Boolean = onShareReceipt ?: { state ->
+        OrderShareHelper.shareOrder(context, state, storeSettings)
+    }
 
     // The saved catalog replaces the built-in fallback as soon as Room emits.
     // Null means "not loaded yet", so an empty saved catalog is applied as
@@ -281,16 +291,25 @@ fun OrdersScreen(
                     scope.launch {
                         savedOrderId = repo.save(uiState, savedOrderId)
                         Toast.makeText(context, "Pesanan disimpan", Toast.LENGTH_SHORT).show()
+                        onBack?.invoke()
                     }
                 }
             },
             onSendOrder = {
+                val share = {
+                    // Only leave the form once the share sheet really
+                    // opened; a failed render or intent keeps the cashier
+                    // here with the order still saved.
+                    if (shareReceipt(uiState)) {
+                        onBack?.invoke()
+                    }
+                }
                 repository?.let { repo ->
                     scope.launch {
                         savedOrderId = repo.save(uiState, savedOrderId)
-                        OrderShareHelper.shareOrder(context, uiState, storeSettings)
+                        share()
                     }
-                } ?: OrderShareHelper.shareOrder(context, uiState, storeSettings)
+                } ?: share()
             },
         )
     }
