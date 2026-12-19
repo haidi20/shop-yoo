@@ -31,6 +31,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -383,24 +384,35 @@ private fun ReportFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (preset, label) ->
+            val selected = state.preset == preset
+            val rangeChosen =
+                preset == ReportPreset.Range && state.start != null && state.end != null
             FilterChip(
-                selected = state.preset == preset,
+                selected = selected,
                 onClick = {
-                    if (preset == ReportPreset.Range) {
-                        picking = true
-                    } else {
-                        onChange(state.copy(preset = preset))
+                    when {
+                        preset == ReportPreset.Range -> picking = true
+                        // Re-tapping the active preset changes nothing; skip the
+                        // reload so the report does not recompute for nothing.
+                        selected -> Unit
+                        else -> onChange(state.copy(preset = preset))
                     }
                 },
                 label = {
                     Text(
-                        if (preset == ReportPreset.Range && state.start != null && state.end != null) {
+                        if (rangeChosen) {
                             "${state.start.format(DAY)}-${state.end.format(DAY)}"
                         } else {
                             label
                         },
                     )
                 },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.card,
+                    labelColor = colors.textSecondary,
+                    selectedContainerColor = colors.accent,
+                    selectedLabelColor = colors.onAccent,
+                ),
                 modifier = Modifier.testTag("report-$tagPrefix-filter-$preset"),
             )
         }
@@ -418,6 +430,7 @@ private fun ReportFilterRow(
                 TextButton(
                     enabled = picker.selectedStartDateMillis != null &&
                         picker.selectedEndDateMillis != null,
+                    modifier = Modifier.testTag("report-range-confirm"),
                     onClick = {
                         val start = picker.selectedStartDateMillis
                         val end = picker.selectedEndDateMillis
@@ -432,8 +445,19 @@ private fun ReportFilterRow(
                         }
                         picking = false
                     },
-                    modifier = Modifier.testTag("report-range-confirm"),
-                ) { Text("Pilih") }
+                ) {
+                    // Name the exact days in the button: the chip label is
+                    // far away and abbreviates the month.
+                    val start = picker.selectedStartDateMillis
+                    val end = picker.selectedEndDateMillis
+                    Text(
+                        if (start != null && end != null) {
+                            "Pilih ${epochDay(start).format(DAY)}-${epochDay(end).format(DAY)}"
+                        } else {
+                            "Pilih rentang"
+                        },
+                    )
+                }
             },
             dismissButton = {
                 TextButton(
