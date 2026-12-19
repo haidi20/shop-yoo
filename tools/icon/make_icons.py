@@ -13,7 +13,7 @@ backdrop, found by the longest run of near-identical pixels.
 
 import argparse
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 
 def flat_bounds(values, tolerance=10):
@@ -83,12 +83,22 @@ def main():
         resize(logo, size).convert("RGB").save(target, optimize=True)
         print("wrote", target)
 
-    # Adaptive foreground: 108dp canvas, the logo inside the 72dp safe
-    # zone (66dp visible circle), so launchers may crop the edges.
-    canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-    foreground = resize(logo, 264).convert("RGBA")
-    offset = (432 - 264) // 2
-    canvas.paste(foreground, (offset, offset))
+    # Adaptive foreground: 108dp canvas. The logo is 72dp (the visible
+    # circle diameter) so the circle is fully inside the artwork, and the
+    # rest is a blurred continuation of the logo instead of a black ring.
+    canvas = resize(logo, 432).filter(ImageFilter.GaussianBlur(24))
+    crisp = resize(logo, 288)
+    canvas.paste(crisp, ((432 - 288) // 2, (432 - 288) // 2), crisp)
+    px = canvas.load()
+    w, h = canvas.size
+    edge = [px[x, y] for x in range(w) for y in range(h)
+            if px[x, y][3] >= 200 and min(x, y, w - 1 - x, h - 1 - y) < 6]
+    n = max(1, len(edge))
+    fill = tuple(sum(c[i] for c in edge) // n for i in range(3)) + (255,)
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] < 8:
+                px[x, y] = fill
     target = f"{args.android_res}/drawable-nodpi/ic_launcher_foreground.png"
     canvas.save(target, optimize=True)
     print("wrote", target)
