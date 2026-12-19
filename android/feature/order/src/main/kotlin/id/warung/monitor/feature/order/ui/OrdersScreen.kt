@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -94,6 +96,7 @@ import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.commitQty
+import id.warung.monitor.feature.order.domain.decideCustomItemSave
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
 import id.warung.monitor.feature.order.domain.sanitizeQtyInput
@@ -323,22 +326,24 @@ fun OrdersScreen(
             CreateCustomItemSheetContent(
                 colors = colors,
                 onCancel = { uiState = uiState.copy(showCustomItemModal = false) },
-                onSaveCustomItem = { name, price ->
-                    val customProduct = CatalogProduct(
-                        id = "custom_${System.currentTimeMillis()}",
-                        name = name,
-                        price = price,
-                        badgeColor1 = Color(0xFF4CAF50),
-                        badgeColor2 = Color(0xFF1B5E20),
-                        badgeLabel = name.take(2).uppercase(),
-                    )
-                    // Keep the product in the saved catalog too, so it shows up
-                    // in Settings -> Katalog produk and in later orders.
-                    onCatalogProductSaved(customProduct)
-                    uiState = uiState.addCustomItem(customProduct).copy(
-                        showCustomItemModal = false,
-                        showAddItemsModal = false,
-                    )
+                onSaveCustomItem = { name, price, saveToCatalog ->
+                    decideCustomItemSave(name, price, saveToCatalog)?.let { decision ->
+                        val customProduct = CatalogProduct(
+                            id = "custom_${System.currentTimeMillis()}",
+                            name = decision.orderName,
+                            price = decision.price,
+                            badgeColor1 = Color(0xFF4CAF50),
+                            badgeColor2 = Color(0xFF1B5E20),
+                            badgeLabel = decision.orderName.take(2).uppercase(),
+                        )
+                        // Only the checked box copies the product into the
+                        // saved catalog; otherwise it is a one-off line.
+                        if (decision.catalogName != null) onCatalogProductSaved(customProduct)
+                        uiState = uiState.addCustomItem(customProduct).copy(
+                            showCustomItemModal = false,
+                            showAddItemsModal = false,
+                        )
+                    }
                 },
             )
         }
@@ -1340,10 +1345,11 @@ private fun AddItemsSheetContent(
 private fun CreateCustomItemSheetContent(
     colors: OrderColors,
     onCancel: () -> Unit,
-    onSaveCustomItem: (String, Long) -> Unit,
+    onSaveCustomItem: (String, Long, Boolean) -> Unit,
 ) {
     var itemName by rememberSaveable { mutableStateOf("") }
     var itemPrice by rememberSaveable { mutableStateOf("") }
+    var saveToCatalog by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1375,6 +1381,37 @@ private fun CreateCustomItemSheetContent(
             tag = "custom-item-price",
         )
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { saveToCatalog = !saveToCatalog }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Checkbox(
+                checked = saveToCatalog,
+                onCheckedChange = { saveToCatalog = it },
+                modifier = Modifier.testTag("custom-item-save-to-catalog"),
+                colors = CheckboxDefaults.colors(
+                    checkedColor = colors.accent,
+                    uncheckedColor = colors.textSecondary,
+                    checkmarkColor = colors.onAccent,
+                ),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Tambahkan ke master katalog",
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                )
+                Text(
+                    text = "Nanti bisa dipakai lagi di pesanan berikutnya.",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1392,7 +1429,9 @@ private fun CreateCustomItemSheetContent(
             Button(
                 onClick = {
                     val price = itemPrice.toLongOrNull() ?: 0L
-                    if (itemName.isNotBlank() && price > 0L) onSaveCustomItem(itemName, price)
+                    if (decideCustomItemSave(itemName, price, saveToCatalog) != null) {
+                        onSaveCustomItem(itemName, price, saveToCatalog)
+                    }
                 },
                 enabled = itemName.isNotBlank() && (itemPrice.toLongOrNull() ?: 0L) > 0L,
                 modifier = Modifier.weight(1f).height(48.dp).testTag("custom-item-save"),
