@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -35,11 +37,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferFormat
@@ -418,11 +425,24 @@ fun ImportDataSheet(
             }
             is ImportUiState.Done -> {
                 ResultBox(
-                    title = "Import selesai",
+                    title = "Import selesai ✓",
                     detail = summaryText(current.summary),
                     colors = colors,
                     tag = "import-done",
                 )
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("import-done-close"),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                    ),
+                ) { Text("Lihat laporan", fontWeight = FontWeight.SemiBold) }
             }
             is ImportUiState.Cancelled -> {
                 ResultBox(
@@ -442,10 +462,12 @@ fun ImportDataSheet(
                 )
             }
         }
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier.padding(top = 8.dp).testTag("import-close"),
-        ) { Text("Tutup", color = colors.textSecondary) }
+        if (state !is ImportUiState.Done) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.padding(top = 8.dp).testTag("import-close"),
+            ) { Text("Tutup", color = colors.textSecondary) }
+        }
     }
 }
 
@@ -735,15 +757,37 @@ private fun ResultBox(
     colors: OrderColors,
     tag: String,
 ) {
-    Column(
+    val (icon, tint) = when {
+        tag == "import-done" || tag == "export-saved" -> Icons.Filled.CheckCircle to colors.accent
+        tag.contains("failed") -> Icons.Filled.ErrorOutline to Color(0xFFE5484D)
+        tag.contains("cancelled") -> Icons.Filled.Info to Color(0xFFF5A524)
+        else -> Icons.Filled.Info to colors.textSecondary
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.card, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .padding(12.dp)
             .testTag(tag),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(text = title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = detail, color = colors.textSecondary, fontSize = 12.sp)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(text = detail, color = colors.textSecondary, fontSize = 12.sp)
+        }
     }
 }
 

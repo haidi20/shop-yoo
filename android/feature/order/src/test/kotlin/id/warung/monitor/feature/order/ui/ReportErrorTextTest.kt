@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.runtime.mutableStateOf
 import id.warung.monitor.feature.order.domain.ProductReport
@@ -171,5 +172,31 @@ class ReportErrorTextTest {
 
         assertEquals(last, ReportLoadState.Refreshing(last).resultOrNull)
         assertEquals(null, (ReportLoadState.Loading as ReportLoadState).resultOrNull)
+    }
+
+    @Test
+    fun a_finished_import_is_clearly_marked_and_offers_to_open_the_report() {
+        var dismissed = false
+        composeRule.setContent {
+            ImportDataSheet(
+                state = ImportUiState.Done(
+                    id.warung.monitor.feature.order.domain.TransferSummary(insert = 5, update = 2),
+                ),
+                onPickFile = {},
+                onPolicyChange = {},
+                onConfirmTextChange = {},
+                onStart = {},
+                onCancel = {},
+                onDismiss = { dismissed = true },
+                colors = DarkOrderColors,
+            )
+        }
+
+        composeRule.onNodeWithTag("import-done").assertExists()
+        composeRule.onNodeWithText("Import selesai ✓").assertExists()
+        composeRule.onNodeWithText("5 baru · 2 diperbarui · 0 dilewati · 0 error").assertExists()
+        composeRule.onNodeWithTag("import-done-close").performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, dismissed)
     }
 }
