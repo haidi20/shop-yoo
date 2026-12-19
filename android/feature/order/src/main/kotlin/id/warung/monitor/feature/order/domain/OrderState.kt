@@ -86,22 +86,33 @@ data class CreateOrderUiState(
             selectedItems.isNotEmpty()
         }
 
-    fun increase(productId: String): CreateOrderUiState = copy(
-        selectedItems = selectedItems.map {
-            if (it.product.id == productId) it.copy(qty = it.qty + 1) else it
-        },
-    )
+    fun increase(productId: String): CreateOrderUiState {
+        val current = selectedItems.firstOrNull { it.product.id == productId }?.qty ?: 0
+        return setQty(productId, current + 1)
+    }
 
     fun decrease(productId: String): CreateOrderUiState {
-        val target = selectedItems.firstOrNull { it.product.id == productId } ?: return this
-        val updated = if (target.qty <= 1) {
-            selectedItems.filterNot { it.product.id == productId }
+        val current = selectedItems.firstOrNull { it.product.id == productId }?.qty ?: return this
+        return setQty(productId, current - 1)
+    }
+
+    /**
+     * Single path for every qty change (stepper or keyboard). 0 removes the
+     * line, values are clamped to [MAX_QTY], and an unknown product is added
+     * from the catalog when its qty is positive.
+     */
+    fun setQty(productId: String, qty: Int): CreateOrderUiState {
+        val clamped = qty.coerceIn(0, MAX_QTY)
+        val without = selectedItems.filterNot { it.product.id == productId }
+        if (clamped == 0) return copy(selectedItems = without)
+        val existing = selectedItems.firstOrNull { it.product.id == productId }
+        val updated = if (existing != null) {
+            existing.copy(qty = clamped)
         } else {
-            selectedItems.map {
-                if (it.product.id == productId) it.copy(qty = it.qty - 1) else it
-            }
+            val product = catalog.firstOrNull { it.id == productId } ?: return this
+            OrderItem(product, clamped)
         }
-        return copy(selectedItems = updated)
+        return copy(selectedItems = without + updated)
     }
 
     fun addCustomItem(product: CatalogProduct): CreateOrderUiState = copy(

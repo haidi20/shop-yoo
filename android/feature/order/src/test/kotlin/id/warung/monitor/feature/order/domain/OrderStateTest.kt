@@ -66,6 +66,34 @@ class OrderStateTest {
     }
 
     @Test
+    fun set_qty_updates_adds_and_removes_lines() {
+        val state = CreateOrderUiState(
+            catalog = listOf(bulat),
+            selectedItems = listOf(OrderItem(bulat, 1)),
+        )
+        assertEquals(20, state.setQty(bulat.id, 20).selectedItems.single().qty)
+        assertEquals(20 * bulat.price, state.setQty(bulat.id, 20).itemsSubtotal)
+        assertTrue(state.setQty(bulat.id, 0).selectedItems.isEmpty())
+        assertTrue(state.setQty(bulat.id, -5).selectedItems.isEmpty())
+        assertEquals(2, CreateOrderUiState(catalog = listOf(bulat))
+            .setQty(bulat.id, 2).selectedItems.single().qty)
+    }
+
+    @Test
+    fun set_qty_clamps_to_the_maximum() {
+        val state = CreateOrderUiState(selectedItems = listOf(OrderItem(bulat, 1)))
+        assertEquals(MAX_QTY, state.setQty(bulat.id, 5_000).selectedItems.single().qty)
+        val atMax = state.setQty(bulat.id, MAX_QTY)
+        assertEquals(MAX_QTY, atMax.increase(bulat.id).selectedItems.single().qty)
+    }
+
+    @Test
+    fun set_qty_on_an_unknown_product_is_a_no_op() {
+        val state = CreateOrderUiState(selectedItems = listOf(OrderItem(bulat, 1)))
+        assertEquals(state, state.setQty("tidak-ada", 4))
+    }
+
+    @Test
     fun receipt_has_title_totals_and_thank_you_without_parentheses() {
         val state = CreateOrderUiState(
             customer = CustomerInfo(name = "Ahmad", phone = "628111"),

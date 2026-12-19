@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -65,14 +66,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +93,10 @@ import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.commitQty
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
+import id.warung.monitor.feature.order.domain.sanitizeQtyInput
 import kotlinx.coroutines.launch
 
 /** Confirm-button color for deleting a saved order; matches the other delete dialogs. */
@@ -243,6 +250,7 @@ fun OrdersScreen(
                         onAddItem = { uiState = uiState.copy(showAddItemsModal = true) },
                         onIncrease = { id -> uiState = uiState.increase(id) },
                         onDecrease = { id -> uiState = uiState.decrease(id) },
+                        onSetQty = { id, qty -> uiState = uiState.setQty(id, qty) },
                         onOpenCharges = {
                             uiState = uiState.copy(showAdditionalChargesModal = true)
                         },
@@ -608,6 +616,7 @@ private fun ItemsSection(
     onAddItem: () -> Unit,
     onIncrease: (String) -> Unit,
     onDecrease: (String) -> Unit,
+    onSetQty: (String, Int) -> Unit,
     onOpenCharges: () -> Unit,
 ) {
     val hasItems = state.selectedItems.isNotEmpty()
@@ -653,6 +662,7 @@ private fun ItemsSection(
                     item = orderItem,
                     onDecrease = { onDecrease(orderItem.product.id) },
                     onIncrease = { onIncrease(orderItem.product.id) },
+                    onQtyChange = { qty -> onSetQty(orderItem.product.id, qty) },
                 )
             }
             if (hasItems) {
@@ -720,6 +730,7 @@ private fun SelectedOrderItemRow(
     item: OrderItem,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
+    onQtyChange: (Int) -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         ProductThumbnailBox(product = item.product, size = 48.dp)
@@ -747,7 +758,7 @@ private fun SelectedOrderItemRow(
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 StepperBox(
                     colors = colors,
@@ -761,11 +772,11 @@ private fun SelectedOrderItemRow(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Text(
-                    text = item.qty.toString(),
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                QtyInputField(
+                    colors = colors,
+                    qty = item.qty,
+                    onQtyChange = onQtyChange,
+                    tag = "order-qty-${item.product.id}",
                 )
                 StepperBox(
                     colors = colors,
@@ -782,6 +793,82 @@ private fun SelectedOrderItemRow(
             }
         }
     }
+}
+
+/**
+ * Small numeric field for a line qty. Focus selects everything so typing
+ * replaces the old number; leaving the field empty keeps the previous qty and
+ * an explicit 0 removes the line through the caller.
+ */
+@Composable
+private fun QtyInputField(
+    colors: OrderColors,
+    qty: Int,
+    onQtyChange: (Int) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    var fieldValue by remember(tag) { mutableStateOf(TextFieldValue(qty.toString())) }
+    var focused by remember { mutableStateOf(false) }
+    // Keep the text in sync with the stepper only while the field is not
+    // focused; overwriting mid-typing would turn "20" back into "2".
+    LaunchedEffect(qty, focused) {
+        if (!focused) {
+            fieldValue = TextFieldValue(qty.toString(), TextRange(qty.toString().length))
+        }
+    }
+    BasicTextField(
+        value = fieldValue,
+        onValueChange = { input ->
+            val sanitized = sanitizeQtyInput(input.text)
+            fieldValue = TextFieldValue(sanitized, TextRange(sanitized.length))
+            val committed = commitQty(sanitized, qty)
+            if (sanitized.isNotEmpty() && committed != qty) onQtyChange(committed)
+        },
+        modifier = modifier
+            .width(40.dp)
+            .testTag(tag)
+            .onFocusChanged { focus ->
+                focused = focus.isFocused
+                if (focus.isFocused) {
+                    fieldValue = fieldValue.copy(
+                        selection = TextRange(0, fieldValue.text.length),
+                    )
+                } else if (fieldValue.text.isEmpty()) {
+                    fieldValue = TextFieldValue(qty.toString(), TextRange(qty.toString().length))
+                }
+            },
+        textStyle = TextStyle(
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        ),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                if (fieldValue.text.isEmpty()) {
+                    fieldValue = TextFieldValue(qty.toString(), TextRange(qty.toString().length))
+                }
+            },
+        ),
+        cursorBrush = SolidColor(colors.accent),
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceElevated)
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                innerTextField()
+            }
+        },
+    )
 }
 
 @Composable
@@ -1061,11 +1148,12 @@ private fun AddItemsSheetContent(
     onAddToOrder: (List<OrderItem>) -> Unit,
 ) {
     val qtyMap = remember {
-        mutableStateMapOf<String, Int>().apply {
-            initialSelected.forEach { put(it.product.id, it.qty) }
+        mutableStateMapOf<String, String>().apply {
+            initialSelected.forEach { put(it.product.id, it.qty.toString()) }
         }
     }
-    val sheetSubtotal = catalog.sumOf { prod -> (qtyMap[prod.id] ?: 0) * prod.price }
+    fun qtyOf(productId: String): Int = qtyMap[productId]?.toIntOrNull() ?: 0
+    val sheetSubtotal = catalog.sumOf { prod -> qtyOf(prod.id) * prod.price }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1148,14 +1236,15 @@ private fun AddItemsSheetContent(
                             fontSize = 14.sp,
                         )
                     }
-                    val qty = qtyMap[product.id] ?: 0
-                    if (qty == 0) {
+                    val typedQty = qtyMap[product.id]
+                    val qty = typedQty?.toIntOrNull() ?: 0
+                    if (typedQty == null) {
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(colors.surfaceElevated)
-                                .clickable { qtyMap[product.id] = 1 },
+                                .clickable { qtyMap[product.id] = "1" },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -1168,11 +1257,11 @@ private fun AddItemsSheetContent(
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             StepperBox(colors = colors, description = "Kurangi", onClick = {
                                 if (qty <= 1) qtyMap.remove(product.id)
-                                else qtyMap[product.id] = qty - 1
+                                else qtyMap[product.id] = (qty - 1).toString()
                             }) {
                                 Icon(
                                     imageVector = Icons.Default.Remove,
@@ -1181,14 +1270,14 @@ private fun AddItemsSheetContent(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            Text(
-                                text = qty.toString(),
-                                color = colors.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                            QtyInputField(
+                                colors = colors,
+                                qty = qty,
+                                onQtyChange = { value -> qtyMap[product.id] = value.toString() },
+                                tag = "catalog-qty-${product.id}",
                             )
                             StepperBox(colors = colors, description = "Tambah", onClick = {
-                                qtyMap[product.id] = qty + 1
+                                qtyMap[product.id] = (qty + 1).toString()
                             }) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
@@ -1228,7 +1317,7 @@ private fun AddItemsSheetContent(
             Button(
                 onClick = {
                     val selection = catalog.mapNotNull { prod ->
-                        (qtyMap[prod.id] ?: 0).let { qty ->
+                        qtyOf(prod.id).let { qty ->
                             if (qty > 0) OrderItem(prod, qty) else null
                         }
                     }
