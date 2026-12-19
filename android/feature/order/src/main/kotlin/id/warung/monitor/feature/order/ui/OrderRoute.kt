@@ -3,6 +3,8 @@ package id.warung.monitor.feature.order.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -13,9 +15,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
+import android.net.Uri
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.CatalogRepository
+import id.warung.monitor.feature.order.data.ImportWriteFailure
+import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
@@ -24,10 +30,22 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferExportRequest
+import id.warung.monitor.feature.order.domain.TransferFormat
+import id.warung.monitor.feature.order.domain.TransferSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/** `2026-12-19-0815`, the default export file stamp. */
+private val EXPORT_NAME_STAMP: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
 
 /**
  * Screens of the order feature; `Form` and `History` are opened from Home,
@@ -58,6 +76,7 @@ fun OrderRoute(
     paymentMethodRepository: PaymentMethodRepository? = null,
     reportRepository: ReportRepository? = null,
     reportDbPath: String? = null,
+    transferRepository: ReportTransferRepository? = null,
     appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -99,6 +118,20 @@ fun OrderRoute(
     ) { mutableStateOf(ReportPeriodState()) }
     var reportResult by remember { mutableStateOf<ReportResult?>(null) }
     var reportError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var exportOpen by remember { mutableStateOf(false) }
+    var exportState by remember { mutableStateOf<ExportSheetState>(ExportSheetState.Idle) }
+    var exportFormat by remember { mutableStateOf(TransferFormat.Csv) }
+    var exportScope by remember { mutableStateOf(TransferExportScope()) }
+    var importOpen by remember { mutableStateOf(false) }
+    var importState by remember { mutableStateOf<ImportUiState>(ImportUiState.Idle) }
+    // The cache copy Rust reads and the session it was opened into; both are
+    // released together when the sheet closes or the import ends.
+    var importFile by remember { mutableStateOf<File?>(null) }
+    var importSession by remember {
+        mutableStateOf<id.warung.monitor.feature.order.domain.ImportSession?>(null)
+    }
+    var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val hiddenProductIds = remember(catalog) {
         catalog.orEmpty().filterNot { it.showInReport }.map { it.id }.toSet()
     }
@@ -170,6 +203,116 @@ fun OrderRoute(
     fun openLogo(from: OrderDestination) {
         logoReturn = from.name
         destination = OrderDestination.Logo.name
+    }
+
+    fun exportRequest(formatOverride: TransferFormat = exportFormat): TransferExportRequest? {
+        val dbPath = reportDbPath ?: return null
+        return TransferExportRequest(
+            dbPath = dbPath,
+            // The export follows the Transactions tab, the default one.
+            period = transactionsPeriod.toPeriod(store.timeZone.zoneId),
+            hiddenProductIds = hiddenProductIds,
+            format = formatOverride,
+            includeLogo = exportScope.full && exportScope.includeLogo,
+            includeDeviceSettings =
+                exportScope.full && exportScope.includeDeviceSettings,
+            includeCameraConfig =
+                exportScope.full && exportScope.includeCameraConfig,
+            appVersion = appVersion,
+            nowMillis = System.currentTimeMillis(),
+        )
+    }
+
+    fun refreshExportPreview() {
+        val request = exportRequest() ?: return
+        exportState = runCatching { transferRepository?.previewExport(request) }
+            .fold(
+                onSuccess = { ExportSheetState.Ready(it) },
+                onFailure = { ExportSheetState.Failed(it.message ?: "Gagal membaca data") },
+            )
+    }
+
+    fun releaseImport() {
+        importSession?.close()
+        importSession = null
+        importFile?.delete()
+        importFile = null
+    }
+
+    fun defaultExportName(format: TransferFormat): String {
+        val stamp = LocalDateTime.now().format(EXPORT_NAME_STAMP)
+        val extension = if (format == TransferFormat.Csv) "csv" else "jsonl"
+        return "data-warung-$stamp.$extension"
+    }
+
+    // SAF: the cashier picks where the export goes, then Rust streams into it.
+    val createExportFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(
+            if (exportFormat == TransferFormat.Csv) "text/csv" else "application/x-ndjson",
+        ),
+    ) { uri: Uri? ->
+        val request = exportRequest()
+        if (uri == null || request == null) return@rememberLauncherForActivityResult
+        exportState = ExportSheetState.Saving
+        scope.launch {
+            val result = runCatching {
+                val descriptor = context.contentResolver.openFileDescriptor(uri, "wt")
+                    ?: error("Lokasi simpan tidak bisa dibuka")
+                descriptor.use { pfd ->
+                    transferRepository?.export(request, pfd.fd.toLong())
+                        ?: error("Mesin laporan tidak tersedia")
+                }
+            }
+            exportState = result.fold(
+                onSuccess = { summary ->
+                    ExportSheetState.Saved(
+                        fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "data",
+                        bytes = summary.bytes,
+                        lines = summary.lines,
+                    )
+                },
+                onFailure = { error ->
+                    ExportSheetState.Failed(error.message ?: "Gagal menyimpan")
+                },
+            )
+        }
+    }
+
+    // SAF: the import file is copied to the cache as-is (no parsing), then
+    // Rust opens it. The copy is deleted when the sheet closes.
+    val openImportFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null || transferRepository == null) return@rememberLauncherForActivityResult
+        val dbPath = reportDbPath
+        importState = ImportUiState.Validating
+        scope.launch {
+            releaseImport()
+            val cacheFile = File(context.cacheDir, "import-${System.nanoTime()}.jsonl")
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    cacheFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("File tidak bisa dibaca")
+                if (dbPath == null) error("Data warung tidak bisa dibaca")
+                val session = transferRepository.openImport(cacheFile)
+                    ?: error("Mesin laporan tidak tersedia")
+                importFile = cacheFile
+                importSession = session
+                val preview = transferRepository.preview(
+                    session = session,
+                    dbPath = dbPath,
+                    policy = TransferConflictPolicy.SkipExisting,
+                )
+                ImportUiState.Preview(
+                    fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "cadangan",
+                    preview = preview,
+                )
+            }
+            importState = result.getOrElse { error ->
+                cacheFile.delete()
+                ImportUiState.Failed(error.message ?: "File tidak bisa dibaca")
+            }
+        }
     }
 
     // The system back button follows the same path as the in-screen back
@@ -292,6 +435,136 @@ fun OrderRoute(
                     onProductsPeriodChange = { productsPeriod = it },
                     onCatalogVisibilityChange = { id, show ->
                         scope.launch { catalogRepository?.setShowInReport(id, show) }
+                    },
+                    transfer = if (transferRepository == null) {
+                        null
+                    } else {
+                        ReportTransferHost(
+                            exportOpen = exportOpen,
+                            exportState = exportState,
+                            exportFormat = exportFormat,
+                            exportScope = exportScope,
+                            importOpen = importOpen,
+                            importState = importState,
+                            onOpenExport = {
+                                exportOpen = true
+                                exportState = ExportSheetState.Idle
+                                refreshExportPreview()
+                            },
+                            onOpenImport = {
+                                importOpen = true
+                                importState = ImportUiState.Idle
+                            },
+                            onDismissExport = {
+                                if (exportState !is ExportSheetState.Saving) exportOpen = false
+                            },
+                            onDismissImport = {
+                                if (importState !is ImportUiState.Importing) {
+                                    importOpen = false
+                                    importState = ImportUiState.Idle
+                                    releaseImport()
+                                }
+                            },
+                            onExportFormatChange = { format ->
+                                exportFormat = format
+                                refreshExportPreview()
+                            },
+                            onExportScopeChange = { updated ->
+                                exportScope = updated
+                                refreshExportPreview()
+                            },
+                            onPickExportLocation = {
+                                createExportFile.launch(defaultExportName(exportFormat))
+                            },
+                            onPickImportFile = {
+                                importState = ImportUiState.Picking
+                                openImportFile.launch(arrayOf("*/*"))
+                            },
+                            onImportPolicyChange = { policy ->
+                                val current = importState
+                                val dbPath = reportDbPath
+                                if (current is ImportUiState.Preview && dbPath != null) {
+                                    val session = importSession
+                                    importState = ImportUiState.Validating
+                                    scope.launch {
+                                        val preview = session?.let {
+                                            runCatching {
+                                                transferRepository.preview(it, dbPath, policy)
+                                            }
+                                        }
+                                        importState = preview?.fold(
+                                            onSuccess = { counts ->
+                                                current.copy(
+                                                    preview = counts,
+                                                    policy = policy,
+                                                )
+                                            },
+                                            onFailure = { error ->
+                                                ImportUiState.Failed(
+                                                    error.message ?: "File tidak bisa dibaca",
+                                                )
+                                            },
+                                        ) ?: current.copy(policy = policy)
+                                    }
+                                }
+                            },
+                            onImportConfirmTextChange = { text ->
+                                val current = importState
+                                if (current is ImportUiState.Preview) {
+                                    importState = current.copy(confirmText = text)
+                                }
+                            },
+                            onStartImport = {
+                                val current = importState
+                                val session = importSession
+                                if (current is ImportUiState.Preview && session != null) {
+                                    importState = ImportUiState.Importing(0, 0, 0, 0)
+                                    importJob = scope.launch {
+                                        try {
+                                            val outcome = transferRepository.import(
+                                                session = session,
+                                                singleTransaction =
+                                                    current.policy ==
+                                                        TransferConflictPolicy.ReplaceAll,
+                                                onProgress = { progress ->
+                                                    importState = ImportUiState.Importing(
+                                                        written = progress.written,
+                                                        lastLine = progress.lastLine,
+                                                        insert = progress.summary.insert,
+                                                        replace = progress.summary.update,
+                                                    )
+                                                },
+                                            )
+                                            importState = when (outcome) {
+                                                is id.warung.monitor.feature.order.data.ImportOutcome.Finished ->
+                                                    ImportUiState.Done(outcome.summary)
+                                                is id.warung.monitor.feature.order.data.ImportOutcome.Cancelled ->
+                                                    ImportUiState.Cancelled(outcome.summary)
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            // "Ganti semua" rolled back: nothing was kept.
+                                            importState = ImportUiState.Cancelled(
+                                                TransferSummary(),
+                                            )
+                                        } catch (error: ImportWriteFailure) {
+                                            importState = ImportUiState.Failed(
+                                                message = "Gagal menulis data, batch terakhir " +
+                                                    "dibatalkan",
+                                                partial = error.summary,
+                                            )
+                                        } catch (error: Exception) {
+                                            importState = ImportUiState.Failed(
+                                                error.message ?: "Import gagal",
+                                            )
+                                        }
+                                        releaseImport()
+                                    }
+                                }
+                            },
+                            onCancelImport = {
+                                importJob?.cancel()
+                            },
+                        )
                     },
                 )
             }

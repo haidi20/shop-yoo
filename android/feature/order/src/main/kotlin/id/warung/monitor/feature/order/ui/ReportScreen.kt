@@ -20,12 +20,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -57,6 +60,8 @@ import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportPreset
+import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransactionReport
 import id.warung.monitor.feature.order.domain.TransactionRow
 import id.warung.monitor.feature.order.domain.formatAmount
@@ -104,11 +109,13 @@ fun ReportScreen(
     onTransactionsPeriodChange: (ReportPeriodState) -> Unit = {},
     onProductsPeriodChange: (ReportPeriodState) -> Unit = {},
     onCatalogVisibilityChange: (String, Boolean) -> Unit = { _, _ -> },
+    transfer: ReportTransferHost? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
     var tab by rememberSaveable { mutableStateOf(ReportTab.Transactions) }
     var managingProducts by rememberSaveable { mutableStateOf(false) }
+    var transferMenuOpen by remember { mutableStateOf(false) }
     val period = if (tab == ReportTab.Transactions) transactionsPeriod else productsPeriod
     val onPeriodChange =
         if (tab == ReportTab.Transactions) onTransactionsPeriodChange else onProductsPeriodChange
@@ -135,6 +142,41 @@ fun ReportScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
+            if (transfer != null) {
+                Box {
+                    IconButton(
+                        onClick = { transferMenuOpen = true },
+                        modifier = Modifier.testTag("report-more"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Menu lainnya",
+                            tint = colors.textPrimary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = transferMenuOpen,
+                        onDismissRequest = { transferMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Ekspor data...") },
+                            onClick = {
+                                transferMenuOpen = false
+                                transfer.onOpenExport()
+                            },
+                            modifier = Modifier.testTag("report-menu-export"),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Impor data...") },
+                            onClick = {
+                                transferMenuOpen = false
+                                transfer.onOpenImport()
+                            },
+                            modifier = Modifier.testTag("report-menu-import"),
+                        )
+                    }
+                }
+            }
         }
         PrimaryTabRow(selectedTabIndex = tab.ordinal) {
             Tab(
@@ -189,7 +231,70 @@ fun ReportScreen(
             onDismiss = { managingProducts = false },
         )
     }
+    if (transfer != null) {
+        if (transfer.exportOpen) {
+            ModalBottomSheet(
+                onDismissRequest = transfer.onDismissExport,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            ) {
+                ExportDataSheet(
+                    state = transfer.exportState,
+                    format = transfer.exportFormat,
+                    scope = transfer.exportScope,
+                    onFormatChange = transfer.onExportFormatChange,
+                    onScopeChange = transfer.onExportScopeChange,
+                    onPickLocation = transfer.onPickExportLocation,
+                    onDismiss = transfer.onDismissExport,
+                    colors = colors,
+                )
+            }
+        }
+        if (transfer.importOpen) {
+            ModalBottomSheet(
+                onDismissRequest = transfer.onDismissImport,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            ) {
+                ImportDataSheet(
+                    state = transfer.importState,
+                    onPickFile = transfer.onPickImportFile,
+                    onPolicyChange = transfer.onImportPolicyChange,
+                    onConfirmTextChange = transfer.onImportConfirmTextChange,
+                    onStart = transfer.onStartImport,
+                    onCancel = transfer.onCancelImport,
+                    onDismiss = transfer.onDismissImport,
+                    colors = colors,
+                )
+            }
+        }
+    }
 }
+
+/**
+ * Import/export controls handed to [ReportScreen].
+ *
+ * The route owns the state (and the SAF launchers); the screen only renders
+ * the sheets and forwards taps, so it stays previewable without a device.
+ */
+data class ReportTransferHost(
+    val exportOpen: Boolean,
+    val exportState: ExportSheetState,
+    val exportFormat: TransferFormat,
+    val exportScope: TransferExportScope,
+    val importOpen: Boolean,
+    val importState: ImportUiState,
+    val onOpenExport: () -> Unit,
+    val onOpenImport: () -> Unit,
+    val onDismissExport: () -> Unit,
+    val onDismissImport: () -> Unit,
+    val onExportFormatChange: (TransferFormat) -> Unit,
+    val onExportScopeChange: (TransferExportScope) -> Unit,
+    val onPickExportLocation: () -> Unit,
+    val onPickImportFile: () -> Unit,
+    val onImportPolicyChange: (TransferConflictPolicy) -> Unit,
+    val onImportConfirmTextChange: (String) -> Unit,
+    val onStartImport: () -> Unit,
+    val onCancelImport: () -> Unit,
+)
 
 /** Chips shared by both tabs: three presets plus the inclusive range picker. */
 @OptIn(ExperimentalMaterial3Api::class)

@@ -13,6 +13,7 @@ mod db;
 mod error;
 mod model;
 mod period;
+pub mod transfer;
 
 pub use aggregate::{
     summarize_products, summarize_transactions, ProductsAccumulator, TransactionsAccumulator,
@@ -27,3 +28,8 @@ pub use model::{
     ReportPeriod, ReportPreset, TransactionReport, TransactionRow,
 };
 pub use period::{date_to_epoch_day, epoch_day_to_date, parse_zone, period_bounds};
+pub use transfer::{
+    export_data, preview_export, ConflictPolicy, ExportOptions, ExportPreview, ExportSummary,
+    ImportSession, TransferAction, TransferBatch, TransferError, TransferPreview, TransferRow,
+    TransferSummary,
+};

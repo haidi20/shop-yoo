@@ -60,6 +60,17 @@ interface TableConfigRevisionDao {
     @Insert
     suspend fun insert(row: TableConfigRevisionEntity): Long
 
+    /**
+     * Writes imported revisions with fresh ids.
+     *
+     * The unique index on (camera_id, revision) is the real key: a revision
+     * already present was skipped by Rust, so a plain insert is enough and an
+     * accidental duplicate fails instead of overwriting history. The id in the
+     * file is local to the exporting device, so it is dropped.
+     */
+    @Insert
+    suspend fun insertImported(rows: List<TableConfigRevisionEntity>)
+
     @Query(
         """
         DELETE FROM table_config_revisions

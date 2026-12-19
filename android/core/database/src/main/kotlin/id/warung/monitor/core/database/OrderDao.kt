@@ -2,6 +2,7 @@ package id.warung.monitor.core.database
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -46,6 +47,26 @@ interface OrderDao {
 
     @Query("SELECT COUNT(*) FROM orders")
     suspend fun count(): Int
+
+    /**
+     * Writes one imported order with its lines, replacing the same id.
+     *
+     * The row keeps the id of the file (unlike [insert]), so re-importing a
+     * backup lines up with the exported database and the report keeps its
+     * numbers. `REPLACE` is what makes an upsert idempotent; the lines are
+     * rewritten inside the same transaction. Line ids are dropped (`0`) so
+     * Room assigns fresh ones: an item id from another device could collide,
+     * and nothing references an item by id.
+     */
+    @Transaction
+    suspend fun upsertImported(order: OrderEntity, items: List<OrderItemEntity>) {
+        upsertOrder(order)
+        deleteItems(order.id)
+        insertItems(items.map { it.copy(id = 0, orderId = order.id) })
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOrder(order: OrderEntity)
 
     /** Inserts an order and its lines atomically; returns the new order id. */
     @Transaction

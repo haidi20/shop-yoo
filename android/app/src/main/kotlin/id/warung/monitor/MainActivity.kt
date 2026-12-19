@@ -56,8 +56,11 @@ import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
+import id.warung.monitor.feature.order.data.ReportTransferRepository
+import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.ui.OrderRoute
 import id.warung.monitor.data.RustReportEngine
+import id.warung.monitor.data.RustTransferEngine
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
 import id.warung.monitor.service.NotificationPermission
@@ -115,6 +118,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var paymentMethodRepository: PaymentMethodRepository
 
+    @Inject
+    lateinit var database: MonitorDatabase
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -137,6 +143,10 @@ class MainActivity : ComponentActivity() {
                     paymentMethodRepository = paymentMethodRepository,
                     reportRepository = ReportRepository(engine = RustReportEngine()),
                     reportDbPath = reportDbPath,
+                    transferRepository = ReportTransferRepository(
+                        engine = RustTransferEngine(),
+                        writer = TransferWriter(database),
+                    ),
                     appVersion = BuildConfig.VERSION_NAME,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },

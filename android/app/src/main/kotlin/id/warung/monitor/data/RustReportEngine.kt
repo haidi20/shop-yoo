@@ -78,7 +78,7 @@ fun FfiReportError.userMessage(): String = when (this) {
     is FfiReportError.MalformedRow -> "Data pesanan rusak"
 }
 
-private fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
+internal fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
     preset = when (preset) {
         ReportPreset.Today -> FfiPreset.TODAY
         ReportPreset.Week -> FfiPreset.WEEK

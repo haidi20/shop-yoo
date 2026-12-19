@@ -36,6 +36,8 @@ kotlin {
 dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:database"))
+    // `withTransaction` for writing an import batch atomically.
+    implementation(libs.androidx.room.ktx)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exifinterface)

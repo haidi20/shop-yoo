@@ -328,3 +328,34 @@ UI:
 6. **(1 jam, tahap 2)** `external_id` UUID, mode replace, share sheet.
 
 Total MVP: ± 4,5 jam.
+
+## 14. Status implementasi (2026-12-19)
+
+Sudah dikerjakan:
+
+- Rust `report-engine::transfer`: parse JSONL spooled, validasi, checksum,
+  preview konflik, batch `ImportSession`, export CSV/JSONL streaming dari DB
+  read-only. `open_file` tidak menghapus file milik pemanggil (SAF cache).
+- FFI `core-ffi/src/transfer.rs`: `exportData`, `previewExport`,
+  `ImportSession` (open/preview/nextBatch/acknowledge/summary).
+- Kotlin: `Transfer.kt` (domain), `TransferWriter` (upsert Room per batch;
+  order mempertahankan id file, item mendapat id baru), `ReportTransferRepository`
+  (state machine + mode satu transaksi untuk `Ganti semua`),
+  `RustTransferEngine`, sheet export/import di menu overflow Laporan, SAF
+  `CreateDocument`/`OpenDocument`.
+
+Angka test aktual:
+
+| Gate | Hasil |
+| --- | --- |
+| `cargo test -p report-engine` | 53 test hijau (15 di antaranya `tests/transfer.rs`), 5 ignored |
+| `cargo test --workspace` | seluruh binary hijau |
+| `cargo clippy --workspace --all-targets -- -D warnings` | hijau |
+| `cargo fmt --all -- --check` | hijau |
+| `:core:database:testDebugUnitTest` | hijau (termasuk 2 test upsert import) |
+| `:feature:order:testDebugUnitTest` | hijau (termasuk `ReportTransferStateTest`) |
+| `:app:testDebugUnitTest` + `:app:lintDebug` | hijau |
+
+Belum diverifikasi: export/import end-to-end lewat SAF di perangkat nyata
+(tidak ada perangkat di sesi ini), dan harness memory jutaan baris
+(`docs/report-rust-db-test-plan.md` §11).

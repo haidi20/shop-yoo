@@ -1,0 +1,296 @@
+package id.warung.monitor.feature.order.domain
+
+/**
+ * Import/export types and the engine contract.
+ *
+ * Every decision lives in Rust (`report-engine::transfer`): what to export,
+ * what is valid, and what happens to a row that already exists. This module
+ * only describes the data in Kotlin terms so the UI and its tests never
+ * depend on the generated UniFFI binding. The app module provides the FFI
+ * implementation of [TransferEngine].
+ */
+
+/** File format of an export. */
+enum class TransferFormat {
+    /** Human-readable view for Excel; cannot be imported back. */
+    Csv,
+
+    /** Canonical backup that can be imported again. */
+    Jsonl,
+}
+
+/** Policy for a row whose key already exists in the database. */
+enum class TransferConflictPolicy {
+    /** Keep the database row. */
+    SkipExisting,
+
+    /** Replace it only when the file row is newer. */
+    UpdateIfNewer,
+
+    /** Replace everything; the caller must confirm first. */
+    ReplaceAll,
+}
+
+/** What to export, and from which database. */
+data class TransferExportRequest(
+    val dbPath: String,
+    val period: ReportPeriod,
+    val hiddenProductIds: Set<String> = emptySet(),
+    val format: TransferFormat = TransferFormat.Csv,
+    val includeLogo: Boolean = false,
+    val includeDeviceSettings: Boolean = false,
+    val includeCameraConfig: Boolean = false,
+    val appVersion: String = "",
+    val nowMillis: Long = 0,
+)
+
+/** Short description of an export before it is written. */
+data class TransferExportPreview(
+    val orders: Int,
+    val items: Int,
+    val products: Int,
+    val estimatedBytes: Long,
+)
+
+/** Result of a finished export. */
+data class TransferExportResult(
+    val bytes: Long,
+    val lines: Int,
+    val orders: Int,
+    val sha256: String,
+)
+
+/** One row of `order_items`. */
+data class TransferOrderItem(
+    val id: Long,
+    val orderId: Long,
+    val productId: String,
+    val name: String,
+    val subtitle: String?,
+    val price: Long,
+    val qty: Long,
+    val badgeLabel: String,
+    val position: Long,
+)
+
+/** One row of `orders` plus its lines. */
+data class TransferOrder(
+    val id: Long,
+    val customerName: String,
+    val customerPhone: String,
+    val dateText: String,
+    val mode: String,
+    val paymentMethod: String,
+    val instructions: String,
+    val discountIdr: String,
+    val shippingIdr: String,
+    val taxPercent: String,
+    val customChargeAmount: String,
+    val customChargeDesc: String,
+    val grandTotal: Long,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val items: List<TransferOrderItem>,
+)
+
+/** One row of `catalog_products`. */
+data class TransferCatalogProduct(
+    val id: String,
+    val name: String,
+    val subtitle: String?,
+    val price: Long,
+    val badgeLabel: String,
+    val badgeColor1: Long,
+    val badgeColor2: Long,
+    val position: Long,
+    val showInReport: Boolean,
+)
+
+/** The one-row `catalog_meta` marker. */
+data class TransferCatalogMeta(val id: Long, val seeded: Boolean)
+
+/** One row of `payment_methods`. */
+data class TransferPaymentMethod(val id: String, val name: String, val position: Long)
+
+/** The one-row `payment_method_meta` marker. */
+data class TransferPaymentMethodMeta(val id: Long, val seeded: Boolean)
+
+/** The one-row `store_settings`. */
+data class TransferStoreSettings(
+    val id: Long,
+    val name: String,
+    val phone: String,
+    val tiktok: String,
+    val showPhone: Boolean,
+    val showTiktok: Boolean,
+    val timeZone: String,
+    val logo: ByteArray?,
+    val showLogo: Boolean,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TransferStoreSettings) return false
+        return id == other.id &&
+            name == other.name &&
+            phone == other.phone &&
+            tiktok == other.tiktok &&
+            showPhone == other.showPhone &&
+            showTiktok == other.showTiktok &&
+            timeZone == other.timeZone &&
+            logo.contentEquals(other.logo) &&
+            showLogo == other.showLogo
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + name.hashCode()
+        result = 31 * result + phone.hashCode()
+        result = 31 * result + tiktok.hashCode()
+        result = 31 * result + showPhone.hashCode()
+        result = 31 * result + showTiktok.hashCode()
+        result = 31 * result + timeZone.hashCode()
+        result = 31 * result + (logo?.contentHashCode() ?: 0)
+        result = 31 * result + showLogo.hashCode()
+        return result
+    }
+}
+
+/** The one-row `device_settings`. */
+data class TransferDeviceSettings(
+    val id: Long,
+    val inferenceFps: Double,
+    val intraThreads: Long,
+    val p95InferenceMs: Long?,
+    val updatedAt: Long,
+)
+
+/** One row of `camera_profiles`. */
+data class TransferCameraProfile(
+    val id: String,
+    val label: String,
+    val sourceType: String,
+    val host: String?,
+    val port: Long?,
+    val streamPath: String?,
+    val username: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val lastOpenedAt: Long?,
+    val monitoringEnabled: Boolean,
+    val deviceId: String?,
+)
+
+/** One row of `table_config_revisions`. */
+data class TransferTableRevision(
+    val id: Long,
+    val cameraId: String,
+    val revision: Long,
+    val configJson: String,
+    val frameWidth: Long,
+    val frameHeight: Long,
+    val aspectRatio: String,
+    val createdAt: Long,
+)
+
+/** One database row Rust prepared for writing. */
+sealed interface TransferRow {
+    data class Order(val row: TransferOrder) : TransferRow
+    data class CatalogProduct(val row: TransferCatalogProduct) : TransferRow
+    data class CatalogMeta(val row: TransferCatalogMeta) : TransferRow
+    data class PaymentMethod(val row: TransferPaymentMethod) : TransferRow
+    data class PaymentMethodMeta(val row: TransferPaymentMethodMeta) : TransferRow
+    data class StoreSettings(val row: TransferStoreSettings) : TransferRow
+    data class DeviceSettings(val row: TransferDeviceSettings) : TransferRow
+    data class CameraProfile(val row: TransferCameraProfile) : TransferRow
+    data class TableRevision(val row: TransferTableRevision) : TransferRow
+}
+
+/** One row with the action Rust decided. */
+sealed interface TransferEntry {
+    val row: TransferRow
+
+    /** The key does not exist yet. */
+    data class Insert(override val row: TransferRow) : TransferEntry
+
+    /** The key exists and the file row replaces it. */
+    data class Replace(override val row: TransferRow) : TransferEntry
+}
+
+/** One batch the caller must write, then acknowledge. */
+data class TransferBatch(
+    val entries: List<TransferEntry>,
+    val skipped: Int,
+    val lastLine: Int,
+    val finished: Boolean,
+)
+
+/** Per-row outcome counts of a preview. */
+data class TransferCounts(
+    val insert: Int = 0,
+    val update: Int = 0,
+    val skip: Int = 0,
+    val error: Int = 0,
+)
+
+/** One rejected line of the file. */
+data class TransferLineError(val line: Int, val reason: String)
+
+/** Result of validating a file against the database, before any write. */
+data class TransferPreview(
+    val counts: TransferCounts,
+    val orders: Int,
+    val items: Int,
+    val catalog: Int,
+    val paymentMethods: Int,
+    val hasStore: Boolean,
+    val errors: List<TransferLineError>,
+    val errorsTruncated: Boolean,
+    val version: Int,
+    val dbSchema: Int,
+    val appVersion: String,
+    val exportedAt: String,
+)
+
+/** Final tally of one import run. */
+data class TransferSummary(
+    val insert: Int = 0,
+    val update: Int = 0,
+    val skip: Int = 0,
+    val error: Int = 0,
+)
+
+/**
+ * One opened import file.
+ *
+ * The session is a handle into Rust: the file was already parsed and checked
+ * when it was opened, and [nextBatch] only hands out rows whose action was
+ * decided at preview time. [close] releases the Rust side and deletes any
+ * spooled copy.
+ */
+interface ImportSession : AutoCloseable {
+    fun preview(dbPath: String, policy: TransferConflictPolicy): TransferPreview
+    fun nextBatch(maxRows: Int): TransferBatch?
+    fun acknowledge(rows: Int)
+    fun summary(): TransferSummary
+}
+
+/** Transfer failure whose [message] is already safe to show in the UI. */
+class TransferFailure(message: String) : Exception(message)
+
+/**
+ * Import/export work, implemented by the Rust engine in the app module.
+ *
+ * Calls may be expensive: implementations must run them off the main thread.
+ */
+interface TransferEngine {
+    fun previewExport(request: TransferExportRequest): TransferExportPreview
+
+    /**
+     * Streams the export to [outFd], a SAF `ParcelFileDescriptor` the caller
+     * keeps open until this returns.
+     */
+    fun export(request: TransferExportRequest, outFd: Long): TransferExportResult
+
+    /** Opens and verifies a backup file already copied to the app cache. */
+    fun openImport(path: String): ImportSession
+}

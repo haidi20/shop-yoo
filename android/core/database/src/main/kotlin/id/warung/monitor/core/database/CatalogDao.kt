@@ -47,6 +47,10 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMeta(meta: CatalogMetaEntity)
 
+    /** Writes one product from an import, replacing the same id. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(products: List<CatalogProductEntity>)
+
     /**
      * Copies [defaults] in exactly once.
      *

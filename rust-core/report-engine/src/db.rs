@@ -84,7 +84,7 @@ pub fn summarize_from_db_with_page_budget(
 }
 
 /// Opens an existing database without ever creating or migrating it.
-fn open_read_only(db_path: &Path) -> Result<Connection, ReportError> {
+pub(crate) fn open_read_only(db_path: &Path) -> Result<Connection, ReportError> {
     if !db_path.is_file() {
         return Err(ReportError::DatabaseUnavailable);
     }
@@ -258,7 +258,7 @@ fn map_open_error(error: rusqlite::Error) -> ReportError {
 }
 
 /// Maps SQLite failures to the structured errors the UI knows how to show.
-fn map_sql_error(error: rusqlite::Error) -> ReportError {
+pub(crate) fn map_sql_error(error: rusqlite::Error) -> ReportError {
     match &error {
         rusqlite::Error::SqliteFailure(code, _) => match code.code {
             rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {

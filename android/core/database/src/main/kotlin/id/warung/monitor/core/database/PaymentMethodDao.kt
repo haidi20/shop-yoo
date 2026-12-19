@@ -41,6 +41,10 @@ interface PaymentMethodDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMeta(meta: PaymentMethodMetaEntity)
 
+    /** Writes methods from an import, replacing the same ids. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(methods: List<PaymentMethodEntity>)
+
     /**
      * Copies [defaults] in exactly once.
      *

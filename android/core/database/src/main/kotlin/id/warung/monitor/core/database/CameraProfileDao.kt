@@ -54,4 +54,8 @@ interface CameraProfileDao {
 
     @Query("SELECT COUNT(*) FROM camera_profiles")
     suspend fun count(): Int
+
+    /** Writes one profile from an import, replacing the same id. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(profiles: List<CameraProfileEntity>)
 }

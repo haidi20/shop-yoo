@@ -76,6 +76,36 @@ class OrderDaoTest {
     }
 
     @Test
+    fun upsert_imported_replaces_the_same_id_and_rewrites_lines() = runTest {
+        val id = dao.insert(order(20_000L), listOf(item("Pempek", 2)))
+
+        // The file carries the exported id and older line ids; both are
+        // written as-is for the order and dropped for the lines.
+        dao.upsertImported(
+            order(30_000L, updatedAt = 5L).copy(id = id),
+            listOf(item("Pempek", 3).copy(id = 99, orderId = id)),
+        )
+
+        val saved = dao.find(id)
+        assertEquals(30_000L, saved?.order?.grandTotal)
+        assertEquals(1, saved?.items?.size)
+        assertEquals(3, saved?.items?.single()?.qty)
+        assertEquals(id, saved?.items?.single()?.orderId)
+        assertEquals("the import must not add a second row", 1, dao.count())
+    }
+
+    @Test
+    fun upsert_imported_keeps_the_file_id_for_a_new_row() = runTest {
+        dao.upsertImported(
+            order(5_000L).copy(id = 42),
+            listOf(item("Kerupuk", 1).copy(orderId = 42)),
+        )
+
+        assertNotNull(dao.find(42))
+        assertEquals(1, dao.find(42)?.items?.size)
+    }
+
+    @Test
     fun observe_all_returns_newest_update_first() = runTest {
         dao.insert(order(1_000L, updatedAt = 10L), emptyList())
         dao.insert(order(2_000L, updatedAt = 20L), emptyList())

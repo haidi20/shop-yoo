@@ -15,11 +15,20 @@ mod report;
 mod runtime;
 mod state;
 mod tracking;
+mod transfer;
 mod types;
 
 pub use api::{frame_stale_after_ms, Engine, EngineListener};
 pub use error::EngineError;
 pub use report::{report_period_bounds, summarize_products, summarize_transactions, ReportError};
+pub use transfer::{
+    export_data, preview_export, ConflictPolicy, ExportFormat, ImportSession, TransferAction,
+    TransferBatch, TransferCameraProfile, TransferCatalogMeta, TransferCatalogProduct,
+    TransferCounts, TransferDeviceSettings, TransferEntry, TransferError, TransferExportOptions,
+    TransferExportPreview, TransferExportSummary, TransferLineError, TransferOrder,
+    TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview,
+    TransferRow, TransferStoreSettings, TransferSummary, TransferTableRevision,
+};
 pub use types::{
     DetectionBox, EngineConfig, EngineEvent, EngineHealth, StreamStatus, TableEvent, TableSnapshot,
     TableStatus,
