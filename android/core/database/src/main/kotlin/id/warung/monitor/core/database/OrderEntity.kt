@@ -11,8 +11,9 @@ import androidx.room.Relation
 /**
  * One saved order from the Create order screen.
  *
- * Money fields are kept as the raw text the cashier typed (`discount_percent`,
- * `shipping_idr`, `tax_percent`) so reopening an order reproduces the exact
+ * Money fields are kept as the raw text the cashier typed (`discount_percent`
+ * column, now a rupiah nominal, `shipping_idr`, `tax_percent`) so reopening
+ * an order reproduces the exact
  * form, while [grandTotal] is the computed number used by the history list.
  */
 @Entity(
@@ -35,8 +36,11 @@ data class OrderEntity(
     val paymentMethod: String,
     @ColumnInfo(name = "instructions")
     val instructions: String,
+    // Historical column name: it used to hold a percent and now holds a
+    // rupiah nominal converted by MIGRATION_14_15. Renaming the column would
+    // force a table rebuild for no user-visible gain.
     @ColumnInfo(name = "discount_percent")
-    val discountPercent: String,
+    val discountIdr: String,
     @ColumnInfo(name = "shipping_idr")
     val shippingIdr: String,
     @ColumnInfo(name = "tax_percent")

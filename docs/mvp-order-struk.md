@@ -31,20 +31,20 @@ kontak, lalu mengirim struk/invoice ke WhatsApp Business pelanggan.
 | Charge without catalog | Input nominal besar `Rp 0` + deskripsi (`What's this charge for?`) |
 | Catalog order | Daftar produk katalog, stepper `- qty +`, subtotal otomatis |
 | Items added | Item terpilih + tombol hijau `Add discount, shipping or tax` + tombol putih `Send order` |
-| Additional charges | Modal diskon (%), ongkir (Rp), pajak (%) |
+| Additional charges | Modal diskon (Rp), ongkir (Rp), pajak (%) |
 | Payment & instructions | Metode pembayaran (QRIS, Transfer Bank, COD, E-Wallet) + instruksi khusus |
 | Send order | Render struk lalu share ke WhatsApp/WhatsApp Business |
 
 Field utama: `customer` (nama, nomor HP, tanggal), `mode`
 (`CATALOG_ORDER`/`CHARGE_WITHOUT_CATALOG`), `catalog`, `selectedItems`,
-`customChargeAmount`, `customChargeDesc`, `discountPercent`, `shippingIdr`,
+`customChargeAmount`, `customChargeDesc`, `discountIdr`, `shippingIdr`,
 `taxPercent`, `paymentMethod`, `customInstructions`, dan flag modal/sheet.
 
 Perhitungan turunan (semua di state, bukan di composable):
 
 - `itemsSubtotal = sum(price * qty)`
 - `activeSubtotal` = nominal bebas saat mode charge, selain itu `itemsSubtotal`
-- `discountValue = activeSubtotal * diskon% / 100`
+- `discountValue = diskon nominal (Rp) yang diketik kasir`
 - `taxValue = (activeSubtotal - discountValue) * pajak% / 100`
 - `grandTotal = max(0, activeSubtotal - discountValue + ongkir + taxValue)`
 - `canSendOrder` = ada item/nominal > 0

@@ -31,7 +31,7 @@ class OrderStateTest {
     fun discount_then_tax_then_shipping_feed_grand_total() {
         val state = CreateOrderUiState(
             selectedItems = listOf(OrderItem(bulat, 1)),
-            discountPercent = "10",
+            discountIdr = "8000",
             shippingIdr = "20000",
             taxPercent = "5",
         )

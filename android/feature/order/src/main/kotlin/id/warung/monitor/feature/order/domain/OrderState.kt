@@ -43,7 +43,7 @@ data class CreateOrderUiState(
     val selectedItems: List<OrderItem> = emptyList(),
     val customChargeAmount: String = "",
     val customChargeDesc: String = "",
-    val discountPercent: String = "",
+    val discountIdr: String = "",
     val shippingIdr: String = "",
     val taxPercent: String = "",
     val paymentMethod: String = "",
@@ -64,10 +64,7 @@ data class CreateOrderUiState(
         }
 
     val discountValue: Long
-        get() {
-            val pct = discountPercent.replace(",", ".").toDoubleOrNull() ?: 0.0
-            return ((activeSubtotal * pct) / 100.0).toLong()
-        }
+        get() = discountIdr.toLongOrNull() ?: 0L
 
     val shippingValue: Long
         get() = shippingIdr.toLongOrNull() ?: 0L

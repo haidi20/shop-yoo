@@ -35,6 +35,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * catalog is seeded at runtime by dev builds, never in production.
  * Version 14 adds the editable `payment_methods` table and a one-row
  * `payment_method_meta` marker, created empty and seeded at runtime.
+ * Version 15 turns the discount into a rupiah nominal: the column keeps its
+ * historical `discount_percent` name, but its values are converted from
+ * percent to rupiah using the saved item subtotal (see [MIGRATION_14_15]).
  */
 @Database(
     entities = [
@@ -75,7 +78,7 @@ abstract class MonitorDatabase : RoomDatabase() {
     abstract fun paymentMethods(): PaymentMethodDao
 
     companion object {
-        const val VERSION: Int = 14
+        const val VERSION: Int = 15
         const val NAME: String = "monitor.db"
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -381,6 +384,52 @@ abstract class MonitorDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Converts a saved percent discount into a rupiah nominal.
+         *
+         * The column name is kept so no table is recreated on old devices
+         * (SQLite before 3.25 cannot rename a column safely with the
+         * `order_items` foreign key). The base is the saved item subtotal,
+         * or the free charge amount for charge-without-catalog orders.
+         * When no base can be recovered the discount is cleared instead of
+         * being read as `Rp 10` for an old `10 %`; `grand_total` is stored
+         * and stays untouched.
+         */
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(DISCOUNT_TO_IDR_SQL)
+            }
+        }
+
+        /**
+         * SQL of [MIGRATION_14_15], exposed so a test can run it directly.
+         *
+         * `discount_percent` holds the text the cashier typed, so a comma
+         * decimal is still accepted while converting.
+         */
+        internal val DISCOUNT_TO_IDR_SQL: String =
+            """
+            WITH base AS (
+                SELECT o.`id` AS id,
+                    COALESCE(
+                        (SELECT SUM(i.`price` * i.`qty`) FROM `order_items` i
+                            WHERE i.`order_id` = o.`id`),
+                        CASE WHEN o.`mode` = 'ChargeWithoutCatalog'
+                            THEN CAST(o.`custom_charge_amount` AS INTEGER) END,
+                        0
+                    ) AS subtotal
+                FROM `orders` o
+            )
+            UPDATE `orders` SET `discount_percent` = CASE
+                WHEN TRIM(`discount_percent`) = '' THEN ''
+                WHEN (SELECT subtotal FROM base b WHERE b.id = `orders`.`id`) <= 0 THEN ''
+                ELSE CAST(ROUND(
+                    (SELECT subtotal FROM base b WHERE b.id = `orders`.`id`)
+                    * CAST(REPLACE(`discount_percent`, ',', '.') AS REAL) / 100.0
+                ) AS INTEGER)
+            END
+            """.trimIndent()
+
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(
@@ -397,6 +446,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                     MIGRATION_13_14,
+                    MIGRATION_14_15,
                 )
                 .build()
     }

@@ -545,9 +545,60 @@ class MonitorDatabaseMigrationTest {
                 MonitorDatabase.MIGRATION_11_12,
                 MonitorDatabase.MIGRATION_12_13,
                 MonitorDatabase.MIGRATION_13_14,
+                MonitorDatabase.MIGRATION_14_15,
             )
             .allowMainThreadQueries()
             .build()
+
+    @Test
+    fun percent_discounts_become_rupiah_and_unrecoverable_ones_are_cleared() {
+        val path = context.getDatabasePath(TEST_DB)
+        path.parentFile?.mkdirs()
+        val raw = SQLiteDatabase.openOrCreateDatabase(path, null)
+        try {
+            raw.execSQL(
+                "CREATE TABLE `orders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT " +
+                    "NOT NULL, `mode` TEXT NOT NULL, `discount_percent` TEXT NOT NULL, " +
+                    "`custom_charge_amount` TEXT NOT NULL)",
+            )
+            raw.execSQL(
+                "CREATE TABLE `order_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT " +
+                    "NOT NULL, `order_id` INTEGER NOT NULL, `price` INTEGER NOT NULL, " +
+                    "`qty` INTEGER NOT NULL)",
+            )
+            // 10 % of (80.000 x 2) = 16.000
+            raw.execSQL(
+                "INSERT INTO `orders` VALUES (1, 'CatalogOrder', '10', '')",
+            )
+            raw.execSQL(
+                "INSERT INTO `order_items` (`order_id`, `price`, `qty`) VALUES (1, 80000, 2)",
+            )
+            // A comma decimal is still accepted: 12,5 % of 20.000 = 2.500
+            raw.execSQL(
+                "INSERT INTO `orders` VALUES (2, 'ChargeWithoutCatalog', '12,5', '20000')",
+            )
+            // No items and no charge: the base is unknown, so the old percent
+            // must not be read as Rp 10.
+            raw.execSQL(
+                "INSERT INTO `orders` VALUES (3, 'CatalogOrder', '10', '')",
+            )
+            raw.execSQL(MonitorDatabase.DISCOUNT_TO_IDR_SQL)
+
+            val cursor = raw.rawQuery(
+                "SELECT `id`, `discount_percent` FROM `orders` ORDER BY `id`",
+                null,
+            )
+            val values = mutableMapOf<Long, String>()
+            cursor.use {
+                while (it.moveToNext()) values[it.getLong(0)] = it.getString(1)
+            }
+            assertEquals("16000", values[1])
+            assertEquals("2500", values[2])
+            assertEquals("", values[3])
+        } finally {
+            raw.close()
+        }
+    }
 
     /** Writes the version-10 schema with one saved store identity. */
     private fun createVersionTenDatabase() {

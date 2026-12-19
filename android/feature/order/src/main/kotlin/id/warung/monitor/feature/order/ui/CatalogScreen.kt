@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.CatalogProduct
@@ -389,9 +390,9 @@ private fun CatalogProductSheet(
             label = "Harga (Rp)",
             value = price,
             placeholder = "80000",
-            onValueChange = { input -> price = input.filter { it.isDigit() } },
+            onValueChange = { input -> price = input },
             tag = "catalog-form-price",
-            keyboardType = KeyboardType.Number,
+            money = true,
         )
         if (priceValue > 0L) {
             Text(
@@ -461,15 +462,27 @@ private fun CatalogField(
     onValueChange: (String) -> Unit,
     tag: String,
     keyboardType: KeyboardType = KeyboardType.Text,
+    money: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
         BasicTextField(
             value = value,
-            onValueChange = onValueChange,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            onValueChange = if (money) {
+                { input -> onValueChange(normalizeMoneyDigits(input)) }
+            } else {
+                onValueChange
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (money) KeyboardType.Number else keyboardType,
+            ),
             cursorBrush = SolidColor(colors.accent),
             textStyle = TextStyle(color = colors.textPrimary, fontSize = 16.sp),
+            visualTransformation = if (money) {
+                MoneyVisualTransformation()
+            } else {
+                VisualTransformation.None
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))

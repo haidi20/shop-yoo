@@ -42,7 +42,7 @@ class OrderDaoTest {
         mode = "CatalogOrder",
         paymentMethod = "QRIS",
         instructions = "",
-        discountPercent = "",
+        discountIdr = "",
         shippingIdr = "",
         taxPercent = "",
         customChargeAmount = "",

@@ -76,7 +76,7 @@ class StoreSettingsTest {
             selectedItems = listOf(OrderItem(defaultPempekCatalog().first(), 1)),
             paymentMethod = "QRIS",
             shippingIdr = "10000",
-            discountPercent = "10",
+            discountIdr = "8000",
             taxPercent = "5",
         )
         val lines = buildOrderText(state, StoreSettings(name = "Warung A")).lines()

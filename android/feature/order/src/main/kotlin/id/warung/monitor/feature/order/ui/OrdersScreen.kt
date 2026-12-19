@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -88,7 +89,6 @@ import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
-import id.warung.monitor.feature.order.domain.formatNumberOnly
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
 import kotlinx.coroutines.launch
 
@@ -229,7 +229,7 @@ fun OrdersScreen(
                         description = uiState.customChargeDesc,
                         onAmountChange = { input ->
                             uiState = uiState.copy(
-                                customChargeAmount = input.filter { it.isDigit() },
+                                customChargeAmount = normalizeMoneyDigits(input),
                             )
                         },
                         onDescChange = { desc -> uiState = uiState.copy(customChargeDesc = desc) },
@@ -345,13 +345,13 @@ fun OrdersScreen(
         ) {
             AdditionalChargesSheetContent(
                 colors = colors,
-                initialDiscount = uiState.discountPercent,
+                initialDiscount = uiState.discountIdr,
                 initialShipping = uiState.shippingIdr,
                 initialTax = uiState.taxPercent,
                 onCancel = { uiState = uiState.copy(showAdditionalChargesModal = false) },
                 onSave = { disc, ship, tax ->
                     uiState = uiState.copy(
-                        discountPercent = disc,
+                        discountIdr = disc,
                         shippingIdr = ship,
                         taxPercent = tax,
                         showAdditionalChargesModal = false,
@@ -678,7 +678,7 @@ private fun ItemsSection(
                 if (state.discountValue > 0L) {
                     ChargeSummaryRow(
                         colors = colors,
-                        label = "Diskon (${state.discountPercent} %)",
+                        label = "Diskon",
                         value = "-${formatIdr(state.discountValue)}",
                     )
                 }
@@ -828,34 +828,42 @@ private fun ChargeWithoutCatalogSection(
                     .background(colors.card),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicTextField(
-                    value = amount,
-                    onValueChange = onAmountChange,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    cursorBrush = SolidColor(colors.accent),
-                    textStyle = TextStyle(color = Color.Transparent),
-                    decorationBox = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = "Rp ",
-                                color = colors.textPrimary,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            val formatted = amount.toLongOrNull()?.let { formatNumberOnly(it) }
-                            Text(
-                                text = formatted ?: "0",
-                                color = if (formatted == null) colors.textSecondary
-                                else colors.textPrimary,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    },
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "Rp ",
+                        color = colors.textPrimary,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    BasicTextField(
+                        value = amount,
+                        onValueChange = { input -> onAmountChange(normalizeMoneyDigits(input)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        cursorBrush = SolidColor(colors.accent),
+                        textStyle = TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        visualTransformation = MoneyVisualTransformation(),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (amount.isEmpty()) {
+                                    Text(
+                                        text = "0",
+                                        color = colors.textSecondary,
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1273,8 +1281,8 @@ private fun CreateCustomItemSheetContent(
             label = "Harga (Rp)",
             value = itemPrice,
             placeholder = "25000",
-            onValueChange = { itemPrice = it.filter { c -> c.isDigit() } },
-            keyboardType = KeyboardType.Number,
+            onValueChange = { itemPrice = it },
+            money = true,
             tag = "custom-item-price",
         )
         Row(
@@ -1338,19 +1346,19 @@ private fun AdditionalChargesSheetContent(
         )
         ChargeInputField(
             colors = colors,
-            label = "Diskon (%)",
+            label = "Diskon (Rp)",
             value = discount,
             placeholder = "0",
-            onValueChange = { discount = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
-            keyboardType = KeyboardType.Decimal,
+            onValueChange = { discount = it },
+            money = true,
         )
         ChargeInputField(
             colors = colors,
             label = "Ongkir (Rp)",
             value = shipping,
             placeholder = "0",
-            onValueChange = { shipping = it.filter { c -> c.isDigit() } },
-            keyboardType = KeyboardType.Number,
+            onValueChange = { shipping = it },
+            money = true,
         )
         ChargeInputField(
             colors = colors,
@@ -1482,6 +1490,7 @@ private fun ChargeInputField(
     placeholder: String,
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
+    money: Boolean = false,
     modifier: Modifier = Modifier,
     tag: String? = null,
 ) {
@@ -1496,10 +1505,21 @@ private fun ChargeInputField(
         ) {
             BasicTextField(
                 value = value,
-                onValueChange = onValueChange,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                onValueChange = if (money) {
+                    { input -> onValueChange(normalizeMoneyDigits(input)) }
+                } else {
+                    onValueChange
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (money) KeyboardType.Number else keyboardType,
+                ),
                 cursorBrush = SolidColor(colors.accent),
                 textStyle = TextStyle(color = colors.textPrimary, fontSize = 16.sp),
+                visualTransformation = if (money) {
+                    MoneyVisualTransformation()
+                } else {
+                    VisualTransformation.None
+                },
                 modifier = if (tag == null) Modifier else Modifier.testTag(tag),
                 decorationBox = { innerTextField ->
                     if (value.isEmpty()) {
