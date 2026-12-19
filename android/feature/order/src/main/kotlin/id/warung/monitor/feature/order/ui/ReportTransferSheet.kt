@@ -23,8 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ import id.warung.monitor.feature.order.domain.TransferSummary
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Scope of an export, i.e. which optional sections are checked. */
 data class TransferExportScope(
@@ -80,12 +83,17 @@ sealed interface ImportUiState {
         val lastLine: Int,
         val insert: Int,
         val replace: Int,
+        val planned: Int = 0,
     ) : ImportUiState
 
     data class Done(val summary: TransferSummary) : ImportUiState
     data class Cancelled(val summary: TransferSummary) : ImportUiState
     data class Failed(val message: String, val partial: TransferSummary? = null) : ImportUiState
 }
+
+/** How far the running import has gone, 0..1, or null when unknown. */
+val ImportUiState.Importing.fraction: Float?
+    get() = if (planned > 0) (written.toFloat() / planned).coerceIn(0f, 1f) else null
 
 /** Confirmation word required by the "Ganti semua" policy. */
 const val REPLACE_ALL_CONFIRMATION: String = "GANTI"
@@ -244,12 +252,15 @@ fun ExportDataSheet(
                 )
             }
             ExportSheetState.Saving -> {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().testTag("export-progress"),
-                    color = colors.accent,
-                    trackColor = colors.divider,
-                )
-                Hint(text = "Menulis berkas...", colors = colors)
+                val feedback = transferFeedback(rememberTransferElapsed(running = true))
+                if (feedback.showIndicator) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().testTag("export-progress"),
+                        color = colors.accent,
+                        trackColor = colors.divider,
+                    )
+                    Hint(text = "Menulis berkas...", colors = colors)
+                }
             }
             is ExportSheetState.Saved -> {
                 ResultBox(
@@ -272,7 +283,11 @@ fun ExportDataSheet(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("export-close")) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = state !is ExportSheetState.Saving,
+                modifier = Modifier.testTag("export-close"),
+            ) {
                 Text("Tutup")
             }
             if (state !is ExportSheetState.Saved) {
@@ -356,23 +371,40 @@ fun ImportDataSheet(
                 colors = colors,
             )
             is ImportUiState.Importing -> {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().testTag("import-progress"),
-                    color = colors.accent,
-                    trackColor = colors.divider,
+                val feedback = transferFeedback(
+                    elapsedMillis = rememberTransferElapsed(running = true),
+                    fraction = current.fraction,
                 )
-                Text(
-                    text = "Menulis data... ${formatCount(current.written)} baris " +
-                        "(${formatCount(current.insert)} baru, " +
-                        "${formatCount(current.replace)} diperbarui)",
-                    color = colors.textPrimary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 8.dp).testTag("import-progress-text"),
-                )
-                TextButton(
-                    onClick = onCancel,
-                    modifier = Modifier.padding(top = 4.dp).testTag("import-cancel"),
-                ) { Text("Batalkan", color = colors.textSecondary) }
+                if (feedback.showIndicator) {
+                    if (feedback.fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { feedback.fraction },
+                            modifier = Modifier.fillMaxWidth().testTag("import-progress"),
+                            color = colors.accent,
+                            trackColor = colors.divider,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().testTag("import-progress"),
+                            color = colors.accent,
+                            trackColor = colors.divider,
+                        )
+                    }
+                    Text(
+                        text = "Menulis data... ${importProgressText(current)} " +
+                            "(${formatCount(current.insert)} baru, " +
+                            "${formatCount(current.replace)} diperbarui)",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp).testTag("import-progress-text"),
+                    )
+                }
+                if (feedback.showCancel) {
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.padding(top = 4.dp).testTag("import-cancel"),
+                    ) { Text("Batalkan", color = colors.textSecondary) }
+                }
             }
             is ImportUiState.Done -> {
                 ResultBox(
@@ -703,6 +735,87 @@ private fun sheetFieldColors(colors: OrderColors) = TextFieldDefaults.colors(
 
 /** At most this many rejected lines are listed; the rest is a count. */
 const val MAX_SHOWN_ERRORS: Int = 100
+
+/**
+ * A running import/export shows an indicator only after this delay.
+ *
+ * Shorter waits would make short writes flash an indicator; longer ones make
+ * the button look dead (0.5 s is the usual upper bound for "instant").
+ */
+const val TRANSFER_INDICATOR_DELAY_MS: Long = 500
+
+/** After this long a running transfer must show a progress bar. */
+const val TRANSFER_DETAILED_PROGRESS_MS: Long = 3_000
+
+/** After this long the Cancel button is mandatory. */
+const val TRANSFER_CANCEL_REQUIRED_MS: Long = 10_000
+
+/** What one running transfer shows right now. */
+data class TransferFeedback(
+    /** Nothing yet: the operation may still finish quickly. */
+    val showIndicator: Boolean,
+    /** Show a progress bar (determinate when [fraction] is not null). */
+    val showDetailedProgress: Boolean,
+    /** Show the Cancel button. */
+    val showCancel: Boolean,
+    /** Written rows over planned rows, when the total is known. */
+    val fraction: Float?,
+)
+
+/**
+ * Decide the indicator from the elapsed time, per [TRANSFER_INDICATOR_DELAY_MS],
+ * [TRANSFER_DETAILED_PROGRESS_MS] and [TRANSFER_CANCEL_REQUIRED_MS].
+ *
+ * A determinate [fraction] (import) upgrades the indicator to detailed progress
+ * as soon as it is known; an export without a count keeps the spinner until
+ * 3 s.
+ */
+fun transferFeedback(
+    elapsedMillis: Long,
+    fraction: Float? = null,
+    cancelAvailable: Boolean = true,
+): TransferFeedback {
+    val showIndicator = elapsedMillis >= TRANSFER_INDICATOR_DELAY_MS
+    val detailed = showIndicator &&
+        (elapsedMillis >= TRANSFER_DETAILED_PROGRESS_MS || fraction != null)
+    return TransferFeedback(
+        showIndicator = showIndicator,
+        showDetailedProgress = detailed,
+        showCancel = cancelAvailable && (detailed || elapsedMillis >= TRANSFER_CANCEL_REQUIRED_MS),
+        fraction = fraction,
+    )
+}
+
+/** `120 dari 480 baris`, or just the written count when the total is unknown. */
+fun importProgressText(state: ImportUiState.Importing): String =
+    if (state.planned > 0) {
+        "${formatCount(state.written)} dari ${formatCount(state.planned)} baris"
+    } else {
+        "${formatCount(state.written)} baris"
+    }
+
+/**
+ * Elapsed time of one running transfer.
+ *
+ * Keyed by `running` as a boolean so progress updates do not restart the
+ * clock, while the next run (after a result state in between) does.
+ */
+@Composable
+fun rememberTransferElapsed(running: Boolean): Long {
+    var elapsed by remember(running) { mutableStateOf(0L) }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val start = System.currentTimeMillis()
+        while (true) {
+            elapsed = System.currentTimeMillis() - start
+            delay(ELAPSED_TICK_MS)
+        }
+    }
+    return elapsed
+}
+
+/** How often the elapsed clock updates while a transfer runs. */
+const val ELAPSED_TICK_MS: Long = 250
 
 /** `12345` as `12.345`, the Indonesian grouping the rest of the app uses. */
 fun formatCount(value: Int): String = String.format(Locale.forLanguageTag("id-ID"), "%,d", value)

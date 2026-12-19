@@ -87,4 +87,69 @@ class ReportTransferStateTest {
         assertTrue(text, text.contains("1 diperbarui"))
         assertTrue(text, text.contains("2 dilewati"))
     }
+
+    @Test
+    fun no_indicator_before_half_a_second() {
+        val feedback = transferFeedback(elapsedMillis = 499)
+        assertFalse(feedback.showIndicator)
+        assertFalse(feedback.showDetailedProgress)
+        assertFalse(feedback.showCancel)
+    }
+
+    @Test
+    fun indicator_appears_after_half_a_second() {
+        val feedback = transferFeedback(elapsedMillis = 500)
+        assertTrue(feedback.showIndicator)
+    }
+
+    @Test
+    fun detailed_progress_is_mandatory_after_three_seconds() {
+        val feedback = transferFeedback(elapsedMillis = 3_000)
+        assertTrue(feedback.showDetailedProgress)
+        assertTrue(feedback.showCancel)
+    }
+
+    @Test
+    fun known_total_upgrades_to_determinate_progress_immediately() {
+        val feedback = transferFeedback(elapsedMillis = 600, fraction = 0.25f)
+        assertTrue(feedback.showDetailedProgress)
+        assertEquals(0.25f, feedback.fraction)
+        // Without a total the export keeps the plain spinner until 3 s.
+        assertFalse(transferFeedback(elapsedMillis = 600).showDetailedProgress)
+    }
+
+    @Test
+    fun cancel_is_hidden_when_the_operation_cannot_be_cancelled() {
+        assertFalse(transferFeedback(elapsedMillis = 11_000, cancelAvailable = false).showCancel)
+    }
+
+    @Test
+    fun import_fraction_is_clamped_and_zero_planned_is_unknown() {
+        assertEquals(
+            0.5f,
+            ImportUiState.Importing(written = 50, lastLine = 3, insert = 2, replace = 1, planned = 100)
+                .fraction,
+        )
+        assertEquals(
+            1f,
+            ImportUiState.Importing(written = 120, lastLine = 9, insert = 1, replace = 0, planned = 100)
+                .fraction,
+        )
+        assertEquals(
+            null,
+            ImportUiState.Importing(written = 5, lastLine = 1, insert = 1, replace = 0).fraction,
+        )
+    }
+
+    @Test
+    fun import_progress_text_shows_written_over_planned() {
+        val text = importProgressText(
+            ImportUiState.Importing(written = 1_234, lastLine = 40, insert = 1_000, replace = 234, planned = 4_800),
+        )
+        assertEquals("1.234 dari 4.800 baris", text)
+        assertEquals(
+            "7 baris",
+            importProgressText(ImportUiState.Importing(written = 7, lastLine = 1, insert = 7, replace = 0)),
+        )
+    }
 }

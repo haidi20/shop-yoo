@@ -497,7 +497,15 @@ fun OrderRoute(
                                 val current = importState
                                 val session = importSession
                                 if (current is ImportUiState.Preview && session != null) {
-                                    importState = ImportUiState.Importing(0, 0, 0, 0)
+                                    val planned = current.preview.counts.insert +
+                                        current.preview.counts.update
+                                    importState = ImportUiState.Importing(
+                                        written = 0,
+                                        lastLine = 0,
+                                        insert = 0,
+                                        replace = 0,
+                                        planned = planned,
+                                    )
                                     importJob = scope.launch {
                                         try {
                                             val outcome = transferRepository.import(
@@ -511,6 +519,7 @@ fun OrderRoute(
                                                         lastLine = progress.lastLine,
                                                         insert = progress.summary.insert,
                                                         replace = progress.summary.update,
+                                                        planned = planned,
                                                     )
                                                 },
                                             )

@@ -122,6 +122,26 @@ Aturan:
 7. Hasil: `Berhasil`, `Dibatalkan (sebagian sudah tersimpan)`, atau
    `Gagal - tidak ada perubahan pada file rusak/checksum salah`.
 
+### 4.4 Indikator loading (import dan export)
+
+Keputusan (2026-12-19): indikator mengikuti batas waktu yang lazim dipakai
+(Nielsen response time limits), bukan menunggu 3 detik:
+
+- `0-500 ms` - tanpa indikator; operasi pendek tidak boleh berkedip.
+- `>=500 ms` - indikator muncul (spinner atau bar).
+- `>3 detik` - progress detail wajib: bar deterministik bila total diketahui
+  (`120 dari 480 baris`), spinner bila tidak (export tanpa hitungan baris).
+- `>10 detik` - tombol `Batalkan` wajib.
+
+Untuk import, `Batalkan` juga tampil begitu progress detail muncul, karena
+batch selalu bisa dibatalkan di antara batch. Export tidak bisa dibatalkan
+(streaming satu panggilan FFI); sheet-nya dikunci (`Tutup` nonaktif) sampai
+selesai agar hasilnya tidak hilang.
+
+Implementasi: `transferFeedback` dan `rememberTransferElapsed` di
+`ReportTransferSheet.kt`; total baris import diambil dari preview
+(`insert + update`) dan diisi ke `ImportUiState.Importing.planned`.
+
 ## 5. Format file
 
 ### 5.1 CSV export (hanya tampilan)
