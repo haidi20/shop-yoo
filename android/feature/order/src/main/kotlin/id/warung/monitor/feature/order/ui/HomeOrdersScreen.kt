@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +71,7 @@ fun HomeOrdersScreen(
     darkTheme: Boolean = true,
     onOpenOrder: (Long) -> Unit,
     onOpenLogo: () -> Unit = {},
+    onOpenReport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
@@ -91,28 +93,43 @@ fun HomeOrdersScreen(
             .testTag("home-screen"),
     ) {
         item {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                StoreLogoAvatar(
-                    colors = colors,
-                    store = store,
-                    onClick = onOpenLogo,
-                )
-                Text(
-                    text = "Halo, ${store.name.trim().ifBlank { "Warung" }}",
-                    color = colors.textPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                Text(
-                    text = "Ringkasan warung hari ini",
-                    color = colors.textSecondary,
-                    fontSize = 14.sp,
-                )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    StoreLogoAvatar(
+                        colors = colors,
+                        store = store,
+                        onClick = onOpenLogo,
+                    )
+                    Text(
+                        text = "Halo, ${store.name.trim().ifBlank { "Warung" }}",
+                        color = colors.textPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    Text(
+                        text = "Ringkasan warung hari ini",
+                        color = colors.textSecondary,
+                        fontSize = 14.sp,
+                    )
+                }
+                IconButton(
+                    onClick = onOpenReport,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 8.dp)
+                        .testTag("home-report"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Assessment,
+                        contentDescription = "Laporan",
+                        tint = colors.textPrimary,
+                    )
+                }
             }
         }
         item {

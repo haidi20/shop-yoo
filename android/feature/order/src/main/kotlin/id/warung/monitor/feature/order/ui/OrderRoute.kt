@@ -18,10 +18,13 @@ import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
+import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TransactionReport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -33,7 +36,7 @@ import kotlinx.coroutines.launch
  * the catalog row in Settings, and `Payments` from the payment method row
  * there.
  */
-private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog, Payments }
+private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog, Payments, Report }
 
 /**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
@@ -54,6 +57,7 @@ fun OrderRoute(
     repository: OrderRepository? = null,
     catalogRepository: CatalogRepository? = null,
     paymentMethodRepository: PaymentMethodRepository? = null,
+    reportRepository: ReportRepository? = null,
     appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -83,6 +87,45 @@ fun OrderRoute(
     }
     val paymentMethods: List<PaymentMethod> by paymentMethodsFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+
+    // Report results are computed in Rust: the period state is owned here so
+    // each tab keeps its own filter, and the result is refreshed whenever the
+    // orders or the period change.
+    var transactionsPeriod by rememberSaveable(
+        stateSaver = ReportPeriodStateSaver,
+    ) { mutableStateOf(ReportPeriodState()) }
+    var productsPeriod by rememberSaveable(
+        stateSaver = ReportPeriodStateSaver,
+    ) { mutableStateOf(ReportPeriodState()) }
+    var transactionReport by remember { mutableStateOf<TransactionReport?>(null) }
+    var productReport by remember { mutableStateOf<ProductReport?>(null) }
+    var reportError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reportRepository, orders, transactionsPeriod, store.timeZone, destination) {
+        if (destination == OrderDestination.Report.name && reportRepository != null) {
+            runCatching {
+                reportRepository.transactions(
+                    orders,
+                    transactionsPeriod.toPeriod(store.timeZone.zoneId),
+                )
+            }.onSuccess {
+                transactionReport = it
+                reportError = null
+            }.onFailure { reportError = "Laporan transaksi gagal dihitung" }
+        }
+    }
+    LaunchedEffect(reportRepository, orders, productsPeriod, store.timeZone, destination) {
+        if (destination == OrderDestination.Report.name && reportRepository != null) {
+            runCatching {
+                reportRepository.products(
+                    orders,
+                    productsPeriod.toPeriod(store.timeZone.zoneId),
+                )
+            }.onSuccess {
+                productReport = it
+                reportError = null
+            }.onFailure { reportError = "Laporan produk gagal dihitung" }
+        }
+    }
 
     // Settings edits are debounced: every keystroke, switch or zone change
     // restarts the timer, and one upsert runs after the cashier pauses. The
@@ -135,6 +178,8 @@ fun OrderRoute(
                 destination = OrderDestination.Settings.name
             OrderDestination.Payments ->
                 destination = OrderDestination.Settings.name
+            OrderDestination.Report ->
+                destination = OrderDestination.Home.name
             OrderDestination.Home -> Unit
         }
     }
@@ -148,6 +193,7 @@ fun OrderRoute(
                     darkTheme = darkTheme,
                     onOpenOrder = { id -> openSavedOrder(id) },
                     onOpenLogo = { openLogo(OrderDestination.Home) },
+                    onOpenReport = { destination = OrderDestination.Report.name },
                 )
                 OrderDestination.Form -> OrdersScreen(
                     darkTheme = darkTheme,
@@ -219,6 +265,19 @@ fun OrderRoute(
                     onDelete = { id -> scope.launch { paymentMethodRepository?.delete(id) } },
                     onBack = { destination = OrderDestination.Settings.name },
                 )
+                OrderDestination.Report -> ReportScreen(
+                    transactions = transactionReport,
+                    products = productReport,
+                    transactionsPeriod = transactionsPeriod,
+                    productsPeriod = productsPeriod,
+                    zoneId = effectiveStore.timeZone.zoneId,
+                    hasAnyOrders = orders.isNotEmpty(),
+                    darkTheme = darkTheme,
+                    errorMessage = reportError,
+                    onBack = { destination = OrderDestination.Home.name },
+                    onTransactionsPeriodChange = { transactionsPeriod = it },
+                    onProductsPeriodChange = { productsPeriod = it },
+                )
             }
         }
         // The order form and the catalog page are focused screens: their own
@@ -228,7 +287,8 @@ fun OrderRoute(
         if (
             current != OrderDestination.Form &&
             current != OrderDestination.Catalog &&
-            current != OrderDestination.Payments
+            current != OrderDestination.Payments &&
+            current != OrderDestination.Report
         ) {
             OrderBottomBar(
                 colors = if (darkTheme) DarkOrderColors else LightOrderColors,

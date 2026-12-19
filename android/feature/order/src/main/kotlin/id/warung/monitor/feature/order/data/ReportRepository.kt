@@ -1,0 +1,59 @@
+package id.warung.monitor.feature.order.data
+
+import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.ReportEngine
+import id.warung.monitor.feature.order.domain.ReportItemInput
+import id.warung.monitor.feature.order.domain.ReportOrderInput
+import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.TransactionReport
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Maps saved orders to engine records and runs the report off the main thread.
+ *
+ * Mapping is all this class does; periods, grouping and totals are computed by
+ * [ReportEngine] (Rust). A `null` engine means the native library is missing,
+ * and callers show the reason instead of a report.
+ */
+class ReportRepository(
+    private val engine: ReportEngine?,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+
+    /** Orders as engine records; item snapshots are kept as stored. */
+    fun toInputs(orders: List<OrderWithItems>): List<ReportOrderInput> = orders.map { saved ->
+        ReportOrderInput(
+            id = saved.order.id,
+            createdAt = saved.order.createdAt,
+            grandTotal = saved.order.grandTotal,
+            customerName = saved.order.customerName,
+            paymentMethod = saved.order.paymentMethod,
+            items = saved.items.map { item ->
+                ReportItemInput(
+                    productId = item.productId,
+                    name = item.name,
+                    badgeLabel = item.badgeLabel,
+                    unitPrice = item.price,
+                    qty = item.qty,
+                )
+            },
+        )
+    }
+
+    suspend fun transactions(
+        orders: List<OrderWithItems>,
+        period: ReportPeriod,
+    ): TransactionReport? = withContext(dispatcher) {
+        engine?.summarizeTransactions(period, toInputs(orders))
+    }
+
+    suspend fun products(
+        orders: List<OrderWithItems>,
+        period: ReportPeriod,
+    ): ProductReport? = withContext(dispatcher) {
+        engine?.summarizeProducts(period, toInputs(orders))
+    }
+}

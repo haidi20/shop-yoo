@@ -1,0 +1,126 @@
+package id.warung.monitor.data
+
+import id.warung.monitor.core.DailyTotal as FfiDailyTotal
+import id.warung.monitor.core.ProductReport as FfiProductReport
+import id.warung.monitor.core.ProductSales as FfiProductSales
+import id.warung.monitor.core.ReportException as FfiReportError
+import id.warung.monitor.core.ReportItemInput as FfiItemInput
+import id.warung.monitor.core.ReportOrderInput as FfiOrderInput
+import id.warung.monitor.core.ReportPeriod as FfiPeriod
+import id.warung.monitor.core.ReportPreset as FfiPreset
+import id.warung.monitor.core.TransactionReport as FfiTransactionReport
+import id.warung.monitor.core.reportPeriodBounds
+import id.warung.monitor.core.summarizeProducts
+import id.warung.monitor.core.summarizeTransactions
+import id.warung.monitor.feature.order.domain.DailyTotal
+import id.warung.monitor.feature.order.domain.PeriodBounds
+import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.ProductSales
+import id.warung.monitor.feature.order.domain.ReportEngine
+import id.warung.monitor.feature.order.domain.ReportItemInput
+import id.warung.monitor.feature.order.domain.ReportOrderInput
+import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.ReportPreset
+import id.warung.monitor.feature.order.domain.TransactionReport
+import id.warung.monitor.feature.order.domain.TransactionRow
+
+/**
+ * [ReportEngine] backed by the Rust `report-engine` through UniFFI.
+ *
+ * Only this class knows the generated `id.warung.monitor.core` types; the rest
+ * of the order feature sees the small domain records in `Report.kt`.
+ */
+class RustReportEngine : ReportEngine {
+
+    override fun periodBounds(period: ReportPeriod): PeriodBounds {
+        val bounds = reportPeriodBounds(period.toFfi())
+        return PeriodBounds(startMillis = bounds.startMillis, endMillis = bounds.endMillis)
+    }
+
+    override fun summarizeTransactions(
+        period: ReportPeriod,
+        orders: List<ReportOrderInput>,
+    ): TransactionReport = summarizeTransactions(period.toFfi(), orders.map { it.toFfi() }).toDomain()
+
+    override fun summarizeProducts(
+        period: ReportPeriod,
+        orders: List<ReportOrderInput>,
+    ): ProductReport = summarizeProducts(period.toFfi(), orders.map { it.toFfi() }).toDomain()
+}
+
+/** Message of a report failure that is safe to show in the UI. */
+fun FfiReportError.userMessage(): String = when (this) {
+    is FfiReportError.InvalidZone -> "Zona waktu tidak dikenal"
+    is FfiReportError.InvalidRange -> "Rentang tanggal tidak valid"
+    is FfiReportError.Overflow -> "Angka laporan terlalu besar"
+    is FfiReportError.Internal -> "Terjadi kesalahan internal"
+}
+
+private fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
+    preset = when (preset) {
+        ReportPreset.Today -> FfiPreset.TODAY
+        ReportPreset.Week -> FfiPreset.WEEK
+        ReportPreset.Month -> FfiPreset.MONTH
+        ReportPreset.Range -> FfiPreset.RANGE
+    },
+    startEpochDay = startEpochDay,
+    endEpochDay = endEpochDay,
+    zoneId = zoneId,
+    nowMillis = nowMillis,
+)
+
+private fun ReportOrderInput.toFfi(): FfiOrderInput = FfiOrderInput(
+    id = id,
+    createdAt = createdAt,
+    grandTotal = grandTotal,
+    customerName = customerName,
+    paymentMethod = paymentMethod,
+    items = items.map { item ->
+        FfiItemInput(
+            productId = item.productId,
+            name = item.name,
+            badgeLabel = item.badgeLabel,
+            unitPrice = item.unitPrice,
+            qty = item.qty.toUInt(),
+        )
+    },
+)
+
+private fun FfiTransactionReport.toDomain(): TransactionReport = TransactionReport(
+    orderCount = orderCount.toInt(),
+    revenue = revenue,
+    average = average,
+    daily = daily.map { day ->
+        DailyTotal(
+            date = day.date,
+            orderCount = day.orderCount.toInt(),
+            revenue = day.revenue,
+        )
+    },
+    rows = rows.map { row ->
+        TransactionRow(
+            id = row.id,
+            createdAt = row.createdAt,
+            date = row.date,
+            customerName = row.customerName,
+            paymentMethod = row.paymentMethod,
+            grandTotal = row.grandTotal,
+            itemCount = row.itemCount.toInt(),
+        )
+    },
+)
+
+private fun FfiProductReport.toDomain(): ProductReport = ProductReport(
+    totalQty = totalQty.toLong(),
+    revenue = revenue,
+    uniqueProducts = uniqueProducts.toInt(),
+    rows = rows.map { row ->
+        ProductSales(
+            key = row.key,
+            name = row.name,
+            badgeLabel = row.badgeLabel,
+            qty = row.qty.toLong(),
+            revenue = row.revenue,
+        )
+    },
+)

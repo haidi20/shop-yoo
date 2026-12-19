@@ -15,6 +15,7 @@ required-features = ["cli"]
 
 [dependencies]
 ai-engine = { path = "../ai-engine" }
+report-engine = { path = "../report-engine" }
 serde_json.workspace = true
 spatial-engine = { path = "../spatial-engine" }
 stream-engine = { path = "../stream-engine" }

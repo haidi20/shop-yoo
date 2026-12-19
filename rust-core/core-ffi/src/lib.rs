@@ -11,6 +11,7 @@ pub mod decoder_bridge;
 mod error;
 pub mod observability;
 mod panic_guard;
+mod report;
 mod runtime;
 mod state;
 mod tracking;
@@ -18,6 +19,7 @@ mod types;
 
 pub use api::{frame_stale_after_ms, Engine, EngineListener};
 pub use error::EngineError;
+pub use report::{report_period_bounds, summarize_products, summarize_transactions, ReportError};
 pub use types::{
     DetectionBox, EngineConfig, EngineEvent, EngineHealth, StreamStatus, TableEvent, TableSnapshot,
     TableStatus,

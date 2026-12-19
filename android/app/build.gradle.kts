@@ -99,10 +99,6 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        // The order/receipt MVP does not use the Rust engine, so the Rust
-        // cdylib staged in jniLibs is left out of the APK. The Kotlin code
-        // degrades to `null` engine when the library is absent.
-        jniLibs.excludes += "**/libcore_ffi.so"
     }
 
     // Release signing: the real key lives in CI (docs/release.md). Locally the
