@@ -163,7 +163,9 @@ impl DesktopApp {
             let (from, to) = period.bounds(now, zone);
             let orders = store::orders_between(&connection, from, to).unwrap_or_default();
             let items = store::items_between(&connection, from, to).unwrap_or_default();
-            report::summarize(&orders, &items)
+            let mut summary = report::summarize(&orders, &items);
+            report::fill_daily(&mut summary, &orders, from, to, zone);
+            summary
         };
         self.transactions_summary = read(&periods.0);
         self.products_summary = read(&periods.1);
@@ -401,8 +403,53 @@ fn summary_cards(ui: &mut egui::Ui, summary: &Summary) {
     ui.horizontal(|ui| {
         ui.group(|ui| ui.label(format!("Item terjual: {}", summary.item_qty)));
         ui.group(|ui| ui.label(format!("Produk unik: {}", summary.unique_products)));
+        ui.group(|ui| ui.label(format!("Transaksi: {}", summary.order_count)));
+        ui.group(|ui| ui.label(format!("Omset: {}", crate::export::rupiah(summary.revenue))));
     });
-    ui.group(|ui| ui.label(format!("Omset: {}", crate::export::rupiah(summary.revenue))));
+    daily_chart(ui, summary);
+}
+
+/// Revenue per day as horizontal bars; one bar per day, height fixed.
+fn daily_chart(ui: &mut egui::Ui, summary: &Summary) {
+    if summary.daily.is_empty() {
+        return;
+    }
+    let max = summary
+        .daily
+        .iter()
+        .map(|(_, revenue)| *revenue)
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    egui::ScrollArea::horizontal()
+        .id_salt("daily-chart")
+        .max_height(120.0)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (day, revenue) in &summary.daily {
+                    let height = 80.0 * *revenue as f32 / max as f32;
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(18.0, 90.0), egui::Sense::hover());
+                    let painter = ui.painter();
+                    let base = rect.bottom();
+                    let bar = egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + 3.0, base - height.max(1.0)),
+                        egui::pos2(rect.right() - 3.0, base),
+                    );
+                    painter.rect_filled(bar, 2.0, egui::Color32::from_rgb(37, 211, 102));
+                    response.on_hover_text(format!(
+                        "{}: {}",
+                        day.format("%d/%m"),
+                        crate::export::rupiah(*revenue)
+                    ));
+                }
+            });
+            ui.horizontal(|ui| {
+                for (day, _) in &summary.daily {
+                    ui.label(day.format("%d").to_string());
+                }
+            });
+        });
 }
 
 /// Vertical product list: one row per product, sorted by qty.

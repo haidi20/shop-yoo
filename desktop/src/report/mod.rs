@@ -130,6 +130,8 @@ pub struct Summary {
     pub item_qty: i64,
     pub unique_products: i64,
     pub products: Vec<ProductSales>,
+    /// Revenue per local day, oldest first, empty days included.
+    pub daily: Vec<(NaiveDate, i64)>,
 }
 
 /// Groups items by product.
@@ -168,7 +170,32 @@ pub fn summarize(orders: &[SavedOrder], items: &[SavedItem]) -> Summary {
         item_qty: products.iter().map(|product| product.qty).sum(),
         unique_products: products.iter().filter(|product| product.qty > 0).count() as i64,
         products,
+        daily: Vec::new(),
     }
+}
+
+/// Fills [`Summary::daily`] with every day of `[from, to)`, zero days included.
+pub fn fill_daily(summary: &mut Summary, orders: &[SavedOrder], from: i64, to: i64, zone: Tz) {
+    let first = Utc
+        .timestamp_millis_opt(from)
+        .single()
+        .map(|instant| instant.with_timezone(&zone).date_naive());
+    let Some(first) = first else {
+        return;
+    };
+    let mut totals: std::collections::BTreeMap<NaiveDate, i64> = std::collections::BTreeMap::new();
+    let mut day = first;
+    while start_of_day(zone, day) < to {
+        totals.insert(day, 0);
+        day = day + Days::new(1);
+    }
+    for order in orders {
+        if let Some(instant) = Utc.timestamp_millis_opt(order.created_at).single() {
+            let day = instant.with_timezone(&zone).date_naive();
+            *totals.entry(day).or_default() += order.grand_total;
+        }
+    }
+    summary.daily = totals.into_iter().collect();
 }
 
 #[cfg(test)]
@@ -300,6 +327,7 @@ mod tests {
         assert_eq!(summary.products[0].name, "Pempek bulat");
         assert_eq!(summary.products[0].qty, 3);
         assert_eq!(summary.products[0].revenue, 240_000);
+        assert!(summary.daily.is_empty());
     }
 
     #[test]
@@ -308,5 +336,23 @@ mod tests {
         let summary = summarize(&[], &items);
         assert_eq!(summary.products[0].name, "Produk lama");
         assert_eq!(summary.products[0].qty, 2);
+    }
+
+    #[test]
+    fn the_daily_chart_has_one_entry_per_day_including_empty_days() {
+        let zone = chrono_tz::Asia::Makassar;
+        let first = millis(date(2026, 12, 12), zone);
+        let orders = vec![
+            order(1, first + 3_600_000, 90_000),
+            order(2, first + 86_400_000 + 7_200_000, 45_000),
+            order(3, first + 3 * 86_400_000, 10_000),
+        ];
+        let mut summary = Summary::default();
+        fill_daily(&mut summary, &orders, first, first + 4 * 86_400_000, zone);
+        assert_eq!(summary.daily.len(), 4);
+        assert_eq!(summary.daily[0], (date(2026, 12, 12), 90_000));
+        assert_eq!(summary.daily[1], (date(2026, 12, 13), 45_000));
+        assert_eq!(summary.daily[2], (date(2026, 12, 14), 0));
+        assert_eq!(summary.daily[3], (date(2026, 12, 15), 10_000));
     }
 }
