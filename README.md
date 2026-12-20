@@ -132,7 +132,7 @@ hasil build yang dibagikan ada di `desktop/release/`.
 - `docs/backup-google-drive-plan.md` - rencana backup Google Drive
 - `docs/laporan-feedback-plan.md` - rencana fitur laporkan masalah/masukan
 - `docs/desktop-report-reader-plan.md` - rencana aplikasi desktop pembaca laporan
-- `docs/pembelian-ux-plan.md` - rencana fitur pembelian (belanja dan utang ke pemasok)
+- `docs/pembelian-ux-plan.md` - rencana fitur pembelian penjual (belanja dan utang ke distributor)
 - `docs/android-app-plan.md` - rencana aplikasi
 - `docs/status.md` - status implementasi
 
