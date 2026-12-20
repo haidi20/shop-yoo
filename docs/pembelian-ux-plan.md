@@ -87,9 +87,11 @@ Keputusan (2026-12-21): label UI memakai **Pemasok**; "Distributor" dan
 | Utang | Nominal dibayar + status turunan (Lunas / Sebagian / Belum bayar) |
 | Stok | **Tidak** ada pelacakan stok di v1 (dicatat sebagai risiko/opsi fase 2) |
 | Pemasok | Teks bebas di tiap pembelian (snapshot) + saran dari riwayat, tanpa tabel master |
+| Harga per pemasok | Harga barang yang sama boleh berbeda per pemasok; riwayat harga dikunci per `(barang, pemasok)` |
+| Isi otomatis harga | Harga terakhir dari pemasok yang sama; bila kosong, pakai harga terakhir dari pemasok lain (boleh diubah) |
 | Qty | Desimal maksimal 3 angka di belakang koma, disimpan sebagai `qty_milli` |
 | Logika angka | Hitung subtotal & ringkasan di Rust; Kotlin hanya state form + render |
-| Skema DB | Room v18 (`purchases`, `purchase_items`); `MAX_SCHEMA` Rust ikut naik ke 18 |
+| Skema DB | Room v18 (`purchases`, `purchase_items`, kolom kunci `supplier_key`/`name_key`); `MAX_SCHEMA` Rust ikut naik ke 18 |
 | Export/import | `purchases` + `purchase_items` masuk paket "Data warung", `FORMAT_VERSION` naik |
 
 ## 2. Definisi dan ruang lingkup
@@ -113,6 +115,16 @@ Pembelian
 Contoh nyata warung pempek: "beli 2,5 kg gula Rp 17.000/kg dan 1 dus telur
 Rp 52.000 dari Toko Sinar, dibayar Rp 100.000, sisanya jadi utang".
 
+**Harga milik barang + pemasok, bukan barang saja.** Barang yang sama boleh
+punya harga berbeda di pemasok berbeda, dan itu bukan kesalahan input. Harga
+gula di Toko Sinar bisa `17.000/kg`, sedangkan di Pasar Pagi `16.000/kg` atau
+`17.500/kg` tergantung kualitas. Yang disimpan adalah **harga yang benar-benar
+dibayar pada pembelian itu** (snapshot), beserta pemasoknya. Tidak ada tabel
+harga master yang menimpa riwayat.
+
+Pembelian tanpa pemasok (pemasok dikosongkan) tetap boleh; harganya masuk
+kelompok "tanpa pemasok" dan tidak dipakai sebagai acuan pemasok mana pun.
+
 ### 2.2 Yang **bukan** fitur ini
 
 - Bukan penjualan. Penjualan tetap di form order dan tidak boleh tercampur.
@@ -135,6 +147,36 @@ Rp 52.000 dari Toko Sinar, dibayar Rp 100.000, sisanya jadi utang".
 | **Sisa bayar** | layar Pembelian | total pembelian yang belum dibayar |
 
 Copywriting tidak boleh memakai kata "laba", "untung", atau "profit" di v1.
+
+### 2.4 Harga berbeda per pemasok
+
+Barang yang sama boleh punya harga berbeda di pemasok berbeda. Itu bukan bug,
+bukan duplikat, dan bukan data yang perlu diseragamkan. Contoh nyata:
+
+| Barang | Pemasok | Harga |
+| --- | --- | --- |
+| Gula pasir (kg) | Toko Sinar | 17.000 |
+| Gula pasir (kg) | Pasar Pagi | 16.000 |
+| Telur (dus) | Toko Sinar | 52.000 |
+| Telur (dus) | Pasar Pagi | 51.000 |
+
+Yang disimpan adalah **harga yang benar-benar dibayar pada pembelian itu**
+(snapshot di `purchase_items.unit_price`), bukan satu harga acuan per barang.
+Riwayat harga dikelompokkan per pasangan **barang + pemasok**.
+
+Tiga aturan yang mengikat:
+
+1. **Satu harga tidak pernah menimpa harga pemasok lain.** Menyimpan pembelian
+   di Pasar Pagi tidak mengubah harga Toko Sinar.
+2. **Harga terakhir dipakai sebagai isi otomatis, bukan sebagai kunci.**
+   Saat user mencatat barang yang sudah pernah dibeli, field harga terisi
+   otomatis dari harga terakhir, dan user tetap boleh mengubahnya (§6.5).
+3. **Pemasok kosong adalah kelompok sendiri.** Pembelian tanpa pemasok tidak
+   dipakai sebagai acuan untuk pemasok mana pun, supaya harga tanpa keterangan
+   tidak menyebar ke semua pemasok.
+
+Tujuan UX-nya: mencatat belanja berulang jadi cepat (harga sudah terisi) tanpa
+kehilangan fakta bahwa tiap pemasok punya harga sendiri.
 
 ## 3. Penempatan pintu masuk
 
@@ -249,7 +291,9 @@ Simpan asal layar di `purchaseReturn` (`rememberSaveable`), sama seperti pola
 4. Form terbuka dengan tanggal = hari ini dan satu baris barang kosong.
 5. Isi **Pemasok** (opsional, ada saran dari riwayat).
 6. Tambah barang: ketik nama, satuan, qty, harga satuan. Boleh juga
-   **pilih dari katalog** supaya nama produk konsisten.
+   **pilih dari katalog** supaya nama produk konsisten. Begitu nama + satuan
+   cocok dengan riwayat, **harga terakhir terisi otomatis** (detail §6.5) dan
+   user boleh menimpanya.
 7. (Opsional) buka **Biaya lain & diskon**: ongkir, diskon, catatan.
 8. Isi **Dibayar**; status (Lunas/Sebagian/Belum bayar) muncul otomatis.
 9. Tap **Simpan**. Sukses -> kembali ke daftar Pembelian, baris baru di paling
@@ -277,6 +321,8 @@ Aturan:
   transaksional; simpan harus eksplisit.
 - Kalau layar ditinggalkan saat `Editing` dengan isian tidak kosong, tampilkan
   dialog **"Buang pembelian ini?"** dengan tombol `Buang` / `Lanjut isi`.
+- Mengisi harga otomatis (§6.5) bukan perubahan data; ia hanya mengisi field
+  yang masih kosong lalu menandai sumbernya. Tidak membuat dialog konfirmasi.
 
 ## 6. UI detail per layar
 
@@ -371,21 +417,23 @@ kebutuhannya berbeda. Pola ini sudah dipakai di layar Laporan.
 +----------------------------------------------+
 | Barang                                       |
 |   +--------------------------------------+   |
-|   | Gula pasir       Hapus               |   |
-|   | [kg]  qty [2,5]   @ [17.000]         |   |
-|   |               Subtotal Rp 42.500     |   |
+|   | Gula pasir             Hapus         |   |
+|   | [kg]  qty [2,5]   @ [16.000]         |   |
+|   | (i) terakhir 10/12 Pasar Pagi        |   |
+|   |             Subtotal Rp 40.000       |   |
 |   +--------------------------------------+   |
 |   +--------------------------------------+   |
-|   | Telur            Hapus               |   |
-|   | [dus] qty [1]     @ [52.000]         |   |
-|   |               Subtotal Rp 52.000     |   |
+|   | Telur                  Hapus         |   |
+|   | [dus] qty [1]    @ [52.000]          |   |
+|   | (i) pemasok lain 11/12 Toko Sinar    |   |
+|   |             Subtotal Rp 52.000       |   |
 |   +--------------------------------------+   |
 | [ + Tambah barang ] [ + Pilih katalog ]      |
 +----------------------------------------------+
 | Biaya lain & diskon              v           |
 +----------------------------------------------+
-| Total pembelian        Rp 94.500             |
-| Dibayar                [94.500    ]          |
+| Total pembelian        Rp 92.000             |
+| Dibayar                [92.000    ]          |
 | Status: Lunas                                |
 | Catatan (opsional)                           |
 | [                                ]           |
@@ -407,7 +455,8 @@ Aturan form:
 - Tiap baris punya tombol hapus berlabel teks "Hapus" (bukan hanya ikon tempat
   sampah), dengan tap target 48 dp.
 - `+ Pilih dari katalog` membuka sheet berisi produk katalog (nama + harga
-  terakhir) dan mengisi nama + harga satuan; qty tetap 1 dan satuan default
+  terakhir untuk pemasok yang sedang dipilih, bila belum ada pakai harga
+  katalog) dan mengisi nama + harga satuan; qty tetap 1 dan satuan default
   `pcs` (boleh diubah).
 - Nama barang bebas. Kalau namanya sama dengan produk katalog, tetap tidak
   dianggap stok (lihat §2.2).
@@ -430,6 +479,77 @@ Boleh berupa `ModalBottomSheet` seperti modal order:
 | Catatan | teks bebas, maks 200 karakter, boleh kosong |
 
 Pesan validasi tampil **di bawah field** yang salah, bukan hanya di atas form.
+
+### 6.5 Harga otomatis per pemasok
+
+Ini bagian yang membuat harga "ikut pemasok". Aturan intinya: **harga tidak
+pernah dipaksa sama antar pemasok**, tetapi user tidak perlu mengetik ulang bila
+harga itu sudah pernah dicatat.
+
+#### Urutan sumber harga (3 lapis)
+
+Saat baris barang baru diisi nama + satuan, sistem mencari harga dengan urutan
+berikut dan berhenti di lapis pertama yang ketemu:
+
+| Lapis | Sumber | Kapan dipakai | Label bantuan di kartu |
+| --- | --- | --- | --- |
+| 1 | **Pemasok yang sedang dipilih** | pemasok terisi dan ada riwayat barang ini di pemasok itu | `(i) terakhir 10/12 di Pasar Pagi` |
+| 2 | **Pemasok lain** | pemasok terisi, tapi riwayat barang ini hanya ada di pemasok lain | `(i) pemasok lain 11/12 Toko Sinar` |
+| 3 | **Tanpa pemasok** / harga katalog | belum ada riwayat sama sekali, atau pemasok dikosongkan | `(i) dari katalog` atau tanpa label |
+
+Kalau lapis 2 yang dipakai, harga tetap masuk ke field dan user **boleh
+langsung mengubahnya**. Yang tersimpan nanti adalah harga hasil ketikan user
+untuk pemasok yang dipilih sekarang, bukan harga milik pemasok lain.
+
+#### Kapan pengisian terjadi
+
+| Kejadian | Perilaku |
+| --- | --- |
+| Nama barang selesai diketik (blur / jeda 400 ms) dan satuan sudah ada | isi harga bila field harga masih kosong |
+| Satuan diubah setelah nama terisi | cari ulang hanya bila field harga masih kosong atau masih nilai hasil isi otomatis |
+| Pemasok diisi/diubah sebelum harga pernah diketik | cari ulang sesuai pemasok baru |
+| Pemasok diubah setelah user mengetik harga sendiri | **tidak** menimpa; tampilkan saran kecil `Pakai harga Pasar Pagi: 16.000` yang bisa diketuk |
+| Baris hasil `+ Pilih dari katalog` | pakai urutan yang sama; harga katalog hanya jadi lapis 3 |
+| Baris diubah dari riwayat pembelian lama | jangan isi otomatis; pertahankan harga tersimpan di baris itu |
+
+Prinsipnya: **isi otomatis hanya menyentuh field yang belum disentuh user**.
+Setelah user mengetik angka, harga itu milik user sampai baris dihapus.
+
+#### Kenapa tidak ada dialog konfirmasi
+
+Mengisi harga adalah bantuan, bukan perubahan data tersimpan. Dialog akan
+mengganggu saat mencatat 10 baris belanja. Sebagai gantinya:
+
+- Harga hasil isi otomatis ditampilkan dengan warna teks normal, bukan abu-abu,
+  supaya tidak terlihat "belum diisi".
+- Baris bantuan `(i)` menunjukkan sumber + tanggal, dan bisa diketuk untuk
+  melihat riwayat harga barang itu di beberapa pemasok.
+- Begitu user mengetik, label bantuan berubah menjadi `(i) diubah manual` agar
+  jelas angka bukan hasil sistem.
+
+#### Batas pencocokan nama
+
+Pencocokan memakai kunci normalisasi, bukan teks mentah. Aturannya:
+
+1. Huruf kecil semua (`Gula Pasir` = `gula pasir`).
+2. Spasi berlebih, spasi di awal/akhir, dan tanda hubung dibuang.
+3. Nama kosong tidak pernah dicocokkan.
+4. Satuan ikut jadi bagian kunci, karena `2,5 kg gula` dan `2,5 gram gula`
+   harganya tidak sebanding.
+5. `product_id` katalog dipakai lebih dulu bila ada; nama hanya cadangan untuk
+   barang yang diketik bebas.
+
+Contoh kunci: `gula pasir|kg`, `telur|dus`.
+
+#### Yang harus dihindari
+
+- Jangan menampilkan "harga rata-rata" atau "harga termurah" sebagai isi field.
+  Yang diisi adalah **harga terakhir yang benar-benar dibayar**, karena itu yang
+  paling mungkin terulang.
+- Jangan mengisi otomatis setelah user mengetik, walau pemasok diganti. Itu
+  membuat angka user berubah sendiri.
+- Jangan menyimpan harga saran ke DB sebelum user menekan simpan. Saran hanya
+  hidup di state form.
 
 ## 7. Aturan input angka
 
@@ -510,6 +630,7 @@ join yang bisa berubah):
 CREATE TABLE purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     supplier_name TEXT NOT NULL,
+    supplier_key TEXT NOT NULL,         -- hasil normalisasi supplier_name
     purchased_at INTEGER NOT NULL,      -- epoch millis UTC
     items_total INTEGER NOT NULL,       -- jumlah subtotal baris
     shipping_idr INTEGER NOT NULL,
@@ -521,12 +642,14 @@ CREATE TABLE purchases (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX index_purchases_purchased_at_id ON purchases(purchased_at, id);
+CREATE INDEX index_purchases_supplier_key ON purchases(supplier_key, purchased_at DESC);
 
 CREATE TABLE purchase_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     purchase_id INTEGER NOT NULL,
     product_id TEXT NOT NULL,           -- string kosong bila bukan dari katalog
     name TEXT NOT NULL,
+    name_key TEXT NOT NULL,             -- normalisasi name + unit, mis. "gula pasir|kg"
     unit TEXT NOT NULL,
     qty_milli INTEGER NOT NULL,
     unit_price INTEGER NOT NULL,
@@ -535,6 +658,7 @@ CREATE TABLE purchase_items (
     FOREIGN KEY(purchase_id) REFERENCES purchases(id) ON DELETE CASCADE
 );
 CREATE INDEX index_purchase_items_purchase_id ON purchase_items(purchase_id);
+CREATE INDEX index_purchase_items_name_key ON purchase_items(name_key);
 ```
 
 Alasan memilih `INTEGER` (bukan `TEXT` mentah seperti `orders.discount_percent`):
@@ -542,6 +666,17 @@ Alasan memilih `INTEGER` (bukan `TEXT` mentah seperti `orders.discount_percent`)
 - Tidak ada kebutuhan memutar ulang teks form; semua nilai sudah numerik.
 - Ringkasan Rust menjumlahkan langsung tanpa parsing.
 - Perbandingan `paid_idr >= total_idr` untuk status Lunas jadi murah.
+
+Kenapa ada kolom kunci (`supplier_key`, `name_key`):
+
+- Pencocokan harga (§6.5) harus stabil walau user mengetik `Gula Pasir`,
+  `gula  pasir`, atau `Gula-Pasir`. Normalisasi dilakukan **sekali saat simpan**
+  lalu disimpan, bukan dihitung ulang di setiap query.
+- Kunci disimpan sebagai teks jadi SQLite bisa memakai index; tidak ada fungsi
+  `LOWER()`/`TRIM()` di klausa `WHERE` yang membatalkan index.
+- Kunci **ditulis oleh Kotlin** (satu-satunya penulis DB) memakai fungsi murni
+  yang sama dengan form. Rust hanya membaca kunci tersimpan, tidak pernah
+  menghitung ulang, sehingga tidak ada dua versi normalisasi yang bisa berbeda.
 
 ### 8.2 Status pembayaran (turunan, tidak disimpan)
 
@@ -596,6 +731,12 @@ interface PurchaseDao {
             "WHERE supplier_name <> '' ORDER BY purchased_at DESC LIMIT 20"
     )
     suspend fun recentSuppliers(): List<String>
+
+    @Query(
+        "SELECT * FROM purchase_items " +
+            "WHERE name_key = :nameKey ORDER BY id DESC LIMIT :limit"
+    )
+    suspend fun priceHistory(nameKey: String, limit: Int = 30): List<PurchaseItemEntity>
 }
 ```
 
@@ -603,12 +744,70 @@ interface PurchaseDao {
 lalu menulis ulang semua baris dalam satu transaksi, pola sama seperti
 `OrderRepository.save`.
 
+`priceHistory` hanya untuk sheet riwayat harga; query sumber saran harga ada di
+§8.6 supaya bisa dipakai Rust dan Kotlin dengan hasil yang sama.
+
 ### 8.5 Kenapa belum ada stok
 
 Pelacakan stok butuh minimal: satuan konversi (kg vs gram), opname, dan
 penyesuaian manual. Kalau dipaksa sekarang, angka stok cepat salah dan user
 berhenti percaya. Untuk v1, pembelian hanya mencatat uang keluar. Opsi fase 2
 dicatat di §14.
+
+### 8.6 Riwayat harga per pemasok (tanpa tabel harga terpisah)
+
+Supaya isi otomatis §6.5 mungkin, sistem butuh "harga terakhir barang X".
+Pertanyaannya: apakah perlu tabel `supplier_prices` sendiri?
+
+**Keputusan: tidak.** Riwayat harga sudah tersimpan lengkap di
+`purchase_items.unit_price` + `purchases.supplier_key`. Menambah tabel harga
+akan menduplikasi sumber kebenaran dan berisiko basi (tabel harga bilang
+17.000, padahal pembelian terakhir 16.000). Query agregat cukup cepat dengan
+index.
+
+Query saran harga (dipakai Rust):
+
+```sql
+SELECT pi.unit_price, pi.name, pi.unit,
+       p.supplier_name, p.supplier_key, p.purchased_at
+FROM purchase_items pi
+JOIN purchases p ON p.id = pi.purchase_id
+WHERE pi.name_key = ?1
+  AND pi.unit_price > 0
+ORDER BY p.purchased_at DESC, pi.id DESC
+LIMIT 8
+```
+
+`name_key` sudah memuat satuan (`gula pasir|kg`, lihat §6.5), jadi satu
+parameter cukup dan harga antar satuan tidak pernah tercampur.
+
+Index yang dipakai: `purchase_items(name_key)` dan `purchases(purchased_at, id)`
+untuk join balik. `LIMIT 8` cukup: delapan baris terakhir hampir selalu memuat
+pemasok yang sedang dipilih, kalau tidak ada berarti memang belum pernah beli
+di sana.
+
+Aturan pemilihan (dilakukan Rust, bukan UI):
+
+1. Ambil `LIMIT 8` baris terbaru untuk `name_key`.
+2. Bila `supplier_key` terisi: pilih baris pertama yang `supplier_key`-nya sama.
+3. Bila tidak ada yang sama (atau `supplier_key` kosong): pilih baris pertama
+   (paling baru) dan tandai `OtherSupplier`.
+4. Bila `supplier_key` kosong sementara baris pertama punya pemasok: tetap
+   dipakai, tandai `OtherSupplier` dengan `supplierName` aslinya.
+5. Tidak ada baris -> `null`, field harga dibiarkan kosong.
+
+`unit_price > 0` disengaja: baris bonus (harga 0) tidak boleh menjadi isi
+otomatis, karena 0 bukan harga beli normal.
+
+Batas yang disadari:
+
+- Nama barang yang ditulis berbeda (`gula` vs `gula pasir`) tidak akan cocok.
+  Karena itu field nama juga punya saran dari riwayat (§6.5), supaya user
+  memilih nama yang sudah ada, bukan mengetik varian baru.
+- Barang dengan satuan berbeda tidak dicocokkan, walau namanya sama. Harga per
+  kg tidak boleh mengisi harga per gram.
+- Query ini tidak menyentuh `catalog_products`. Harga katalog hanya dipakai
+  sebagai lapis terakhir saat baris dibuat dari sheet katalog.
 
 ## 9. Pembagian kerja Rust dan Kotlin
 
@@ -700,7 +899,50 @@ belanja. Dua opsi:
 Terlepas dari pilihan, jangan menampilkan `Debug` error Rust ke UI. Pesan tetap
 pendek, tanpa path file dan tanpa nama tabel.
 
-### 9.3 Yang tetap di Kotlin
+### 9.3 Kontrak FFI: saran harga per pemasok
+
+Satu fungsi lagi, dipanggil setiap kali nama barang, satuan, atau pemasok
+berubah (setelah debounce 400 ms):
+
+```rust
+// rust-core/core-ffi/src/purchase.rs
+#[uniffi::export]
+pub fn suggest_purchase_price_from_db(
+    db_path: String,
+    name_key: String,
+    supplier_key: String,   // string kosong bila pemasok belum diisi
+) -> Result<Option<PriceSuggestion>, ReportError>
+```
+
+```kotlin
+enum class PriceSuggestionMatch { SameSupplier, OtherSupplier }
+
+data class PriceSuggestion(
+    val priceIdr: Long,
+    val supplierName: String,     // "" bila pembelian lama tanpa pemasok
+    val purchasedAt: Long,        // epoch millis UTC
+    val match: PriceSuggestionMatch,
+)
+```
+
+Aturan kontrak:
+
+- `Option::None` dipetakan ke `null`; Kotlin tidak mengisi field harga dan
+  menyembunyikan baris bantuan.
+- Fungsi ini **read-only** dan tidak menulis apa pun. Tidak ada cache di Rust;
+  SQLite sudah cukup cepat untuk query ber-index.
+- Hasil tidak disimpan ke state persisten. Kalau user menutup form, saran
+  hilang; itu memang yang diinginkan.
+- Fungsi ini tidak dipanggil saat mengubah pembelian lama yang barisnya sudah
+  punya harga, supaya harga tersimpan tidak tertimpa.
+- Format tanggal untuk label bantuan dilakukan Kotlin (`dd/MM`), Rust hanya
+  mengirim epoch millis. Ini menjaga Rust bebas dari urusan locale.
+
+Kenapa keputusan pemilihan ada di Rust: aturan "pemasok sama menang, kalau tidak
+ada pakai yang terbaru" adalah logika bisnis. Kalau ditaruh di Compose, aturan
+itu bercabang dua dengan layar lain yang mungkin memakainya nanti.
+
+### 9.4 Yang tetap di Kotlin
 
 - State form, validasi ringan (field wajib, diskon > subtotal), format tampilan.
 - Subtotal per baris saat mengetik boleh dihitung di Kotlin dengan fungsi murni
@@ -765,9 +1007,20 @@ Perubahan pada `docs/laporan-import-export.md` yang harus dieksekusi:
 | Import file versi 2 di app lama | ditolak: "File dibuat aplikasi versi lebih baru" |
 | Import file versi 1 di app baru | diterima, pembelian kosong (bukan error) |
 | Ringkasan preview | tambah baris "Pembelian: N" |
+| Kolom `supplier_key` / `name_key` | **tidak** ikut file; turunan yang dihitung ulang Kotlin saat import |
+| Baris hasil upsert | kunci dihitung dari nama mentah baris itu, bukan disalin dari file |
 
 Upsert memakai `id` yang sama seperti pola sekarang; konflik tetap diputuskan
 Rust, Kotlin hanya mengeksekusi batch.
+
+File transfer tetap membawa **nama mentah** (`supplier_name`, `name`, `unit`),
+bukan kunci. Alasannya: kunci adalah hasil normalisasi versi aplikasi tertentu.
+Kalau kunci ikut ditulis ke file lalu aturan normalisasi berubah di versi
+berikutnya, file lama akan membawa kunci basi dan barang yang sama berhenti
+cocok. Dengan menghitung ulang saat import, file lama otomatis ikut aturan
+terbaru. Konsekuensinya `TransferWriter` memanggil fungsi normalisasi yang sama
+dengan form (satu fungsi murni, bukan dua salinan) sebelum menulis baris
+pembelian, dan hasilnya diverifikasi oleh test roundtrip pada §12.2.
 
 Titik kode yang ikut berubah karena `TransferRow` adalah `sealed interface`:
 
@@ -796,6 +1049,14 @@ di bawah bisa dijalankan tanpa perangkat.
 | Diskon > subtotal+ongkir | validasi menolak dengan pesan field |
 | `PurchaseDraft.toEntity` | `paid` di-clamp ke `total`; `total` = items + ongkir - diskon |
 | Saran pemasok | daftar kosong tidak crash; maksimum 20 |
+| `normalizeNameKey` | `Gula Pasir`, `gula  pasir`, dan `Gula-Pasir` menghasilkan kunci sama |
+| `normalizeNameKey` satuan | `gula pasir\|kg` != `gula pasir\|gram` (satuan ikut kunci) |
+| `normalizeNameKey` kosong | nama kosong/spasi saja -> kunci kosong, tidak pernah dicocokkan |
+| `normalizeSupplierKey` | `Toko Sinar`, `toko  sinar`, `toko-sinar` menghasilkan kunci sama |
+| Isi otomatis tidak menimpa | harga yang sudah diketik user tidak berubah saat pemasok diganti |
+| Isi otomatis boleh menimpa | harga yang masih hasil isi otomatis diganti saat pemasok berubah |
+| Baris edit mode | pembelian lama tidak memicu isi otomatis; harga tersimpan dipertahankan |
+| `PriceSuggestionMatch.OtherSupplier` | kartu menampilkan label `pemasok lain` + nama pemasok + tanggal `dd/MM` |
 
 ### 12.2 Rust
 
@@ -809,6 +1070,13 @@ di bawah bisa dijalankan tanpa perangkat.
 | `summarize_purchases_malformed` | `qty_milli` negatif -> `MalformedRow`, tidak panic |
 | `summarize_purchases_overflow` | total mendekati `i64::MAX` -> `Overflow` |
 | `export_roundtrip_purchases` | export -> import menghasilkan baris identik |
+| `suggest_price_same_supplier` | pemasok sama menang walau ada baris lebih baru dari pemasok lain |
+| `suggest_price_fallback_other_supplier` | tidak ada riwayat di pemasok itu -> match `OtherSupplier`, harga terbaru |
+| `suggest_price_no_history` | tidak ada baris -> `None`, bukan harga 0 |
+| `suggest_price_skips_zero_price` | baris bonus harga 0 dilewati, ambil baris berbayar terakhir |
+| `suggest_price_unit_mismatch_no_match` | `gula pasir\|gram` tidak cocok dengan `gula pasir\|kg` |
+| `suggest_price_empty_supplier_key` | `supplier_key` kosong -> ambil baris terbaru apa pun, match `OtherSupplier` |
+| `suggest_price_limit_eight` | lebih dari 8 riwayat: hanya 8 terbaru yang dibaca (batas `LIMIT`) |
 
 ### 12.3 Paritas angka
 
@@ -828,6 +1096,14 @@ ringkasan.
 - [ ] Tambah/hapus baris cepat berkali-kali: tidak ada baris hantu.
 - [ ] TalkBack: setiap input uang dan qty terbaca dengan label + satuan.
 - [ ] Layar 5" (360 dp) dan tablet (>= 840 dp) tidak ada teks terpotong.
+- [ ] Ketik harga sendiri lalu ganti pemasok: angka **tidak** berubah, hanya
+      muncul saran kecil yang bisa diketuk.
+- [ ] Ketuk saran itu: angka berganti ke harga pemasok baru dan label berubah
+      jadi `diubah manual`.
+- [ ] Barang yang belum pernah dibeli di pemasok mana pun: harga tetap kosong,
+      tanpa label bantuan palsu.
+- [ ] Barang dengan nama sama tetapi satuan berbeda: harga tidak terisi dari
+      satuan lain.
 
 ## 13. Rencana kerja (3 jam MVP)
 
@@ -838,14 +1114,22 @@ HP. Export/import dan kartu Home masuk fase 2.
 | --- | --- | --- |
 | 1 | Room v18: entity, DAO, migrasi, schema export, `MAX_SCHEMA` Rust 18 | 35 mnt |
 | 2 | `PurchaseInput.kt` + test JVM murni (qty desimal, subtotal, status) | 25 mnt |
+| 2b | Fungsi kunci normalisasi (`normalizeNameKey`, `normalizeSupplierKey`) + test JVM | 10 mnt |
+| 2c | `PurchasePriceSuggester` + FFI `suggestPurchasePriceFromDb` + test Rust | 20 mnt |
 | 3 | Layar daftar: chip periode, kartu ringkasan, baris, empty/loading/error | 40 mnt |
-| 4 | Form: tanggal, pemasok + saran, baris barang, biaya lain, dibayar, simpan | 50 mnt |
+| 4 | Form: tanggal, pemasok + saran, baris barang (+ isi otomatis harga), biaya lain, dibayar, simpan | 60 mnt |
 | 5 | Rust `summarizePurchasesFromDb` + binding FFI + test | 20 mnt |
 | 6 | Navigasi (header Home, baris Pengaturan, back, konfirmasi buang) | 10 mnt |
 | 7 | Gate: `cargo test -p report-engine`, `:app:testDebugUnitTest`, `:app:lintDebug` | sisanya |
 
 Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
 (`FORMAT_VERSION` 2), stok sederhana, lampiran foto nota.
+
+Catatan estimasi: total jalur kritis menjadi ~2 jam 55 menit termasuk dua
+pekerjaan baru (kunci normalisasi dan saran harga). Kalau waktu mepet, urutan
+potong yang aman: tunda 2c (isi otomatis harga) dan kirim form dengan harga
+manual dulu; kolom kunci `supplier_key`/`name_key` tetap dibuat di migrasi v18
+supaya tidak perlu migrasi tambahan nanti.
 
 ## 14. Risiko dan hal yang perlu diputuskan pemilik
 
@@ -858,6 +1142,10 @@ Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
 | R5 | `MAX_SCHEMA` naik sehingga export lama dibaca app baru | aman, tetapi app lama menolak DB baru | ekspektasi normal; tidak ada downgrade |
 | R6 | Diskon bisa membuat total negatif | angka tidak masuk akal | validasi diskon <= subtotal + ongkir |
 | R7 | Dua ikon di header Home terasa padat | sulit tap | tap target 48 dp, ikon 24 dp, jarak tepi 8 dp |
+| R8 | Nama atau satuan ditulis beda (`gula` vs `gula pasir`, `kg` vs `kilo`) | harga tidak terisi, user merasa fitur rusak | field nama punya saran dari riwayat; label bantuan menyebut sebabnya ("belum ada riwayat untuk satuan ini") |
+| R9 | Query saran harga dipanggil tiap ketikan | boros CPU/baterai saat mengetik cepat | debounce 400 ms, index `purchase_items(name_key)`, `LIMIT 8`, tanpa cache; dibatalkan bila form ditutup |
+| R10 | Harga pemasok lain terisi lalu user simpan tanpa sadar | harga tercatat milik pemasok yang salah | label `pemasok lain` selalu tampil + nama pemasok asal; angka tetap boleh diubah |
+| R11 | Kolom kunci basi karena aturan normalisasi berubah di versi berikutnya | pencocokan harga meleset | kunci dihitung ulang saat import; bila aturan berubah, sediakan backfill sekali jalan di migrasi berikutnya dan catat di `docs/status.md` |
 
 Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 
@@ -874,6 +1162,15 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 - [ ] `rust-core/report-engine/src/db.rs` `MAX_SCHEMA = 18`; test schema.
 - [ ] `PurchaseInput.kt`: sanitasi qty desimal, subtotal, status bayar,
       validasi diskon.
+- [ ] Fungsi kunci normalisasi (`normalizeNameKey`, `normalizeSupplierKey`)
+      dipakai bersama oleh form, `PurchaseRepository`, dan `TransferWriter`;
+      test JVM hijau.
+- [ ] `PurchasePriceSuggester` (Rust) + FFI `suggestPurchasePriceFromDb`:
+      pemasok sama menang, fallback pemasok lain, `None` bila tidak ada
+      riwayat, lewati harga 0, satuan ikut kunci.
+- [ ] Isi otomatis harga di form: debounce 400 ms, hanya sentuh field yang
+      belum disentuh user, label bantuan `terakhir` / `pemasok lain` /
+      `diubah manual`, saran ketuk saat pemasok diganti setelah harga diketik.
 - [ ] `PurchaseRepository`: observe daftar, simpan transaksi, hapus, saran
       pemasok.
 - [ ] Layar `PurchasesScreen`: chip periode, kartu ringkasan, daftar, empty
@@ -881,6 +1178,8 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 - [ ] `PurchaseFormScreen`: tanggal, pemasok, baris barang, sheet biaya lain,
       total, dibayar, status, catatan, tombol simpan dengan spinner.
 - [ ] Sheet pilih dari katalog mengisi nama + harga satuan.
+- [ ] Sheet riwayat harga (dibuka dari label `(i)`): daftar pemasok + harga
+      terakhir + tanggal `dd/MM`, urut terbaru, maksimal 8 baris.
 - [ ] Navigasi: `home-purchases` di header Home, `settings-purchases-row` di
       Pengaturan, `purchaseReturn`, back + konfirmasi buang perubahan.
 - [ ] Rust `summarizePurchasesFromDb` + binding `core-ffi` + akumulator per
