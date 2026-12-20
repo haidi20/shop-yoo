@@ -68,6 +68,29 @@ Room (Kotlin)               ->  satu-satunya penulis dan pemigrasi DB
   menampilkan hasil dan menulis batch ke Room.
 - Rust membuka DB read-only dengan `busy_timeout` dan cek `PRAGMA user_version`.
 
+### 4.1 Aplikasi desktop laporan (Rust + egui)
+
+Aplikasi desktop di `desktop/` membaca laporan dari HP lewat Wi-Fi lokal.
+Tidak ada input alamat atau port: pengguna cukup menekan tombol.
+
+Alur menghubungkan:
+
+1. Di HP, buka layar **Hubungkan desktop**. Layar ini mendaftarkan service
+   mDNS `_shopyoo._tcp.local` (Android membatasi service di background, jadi
+   service hanya aktif selama layar itu terbuka).
+2. Pastikan HP dan desktop berada di Wi-Fi yang sama (Wi-Fi router atau
+   hotspot HP).
+3. Di desktop, klik **Scan HP**. Desktop mencari service mDNS selama 3 detik
+   dan menampilkan daftar HP yang ditemukan.
+4. Pilih HP, lalu klik **Hubungkan**. HP menampilkan dialog izin
+   (`Izinkan`/`Tolak`); setelah diizinkan, desktop menarik data laporan ke
+   salinan SQLite lokal dan laporannya tetap bisa dibaca walau HP nanti
+   terputus.
+5. Tombol **Tema** menukar mode gelap (default) dan terang.
+
+Catatan: server mDNS di sisi HP belum dibangun di repo Android, dan alur ini
+baru teruji di desktop dengan service mDNS palsu, belum di perangkat nyata.
+
 ### 5. Struktur folder
 
 | Folder | Isi |
@@ -76,6 +99,7 @@ Room (Kotlin)               ->  satu-satunya penulis dan pemigrasi DB
 | `rust-core/` | Workspace Cargo: `report-engine`, `core-ffi`, serta engine kamera lama |
 | `contracts/` | JSON Schema bersama |
 | `server/` | Server metadata opsional (Axum + SQLite) |
+| `desktop/` | Aplikasi desktop Rust (egui) pembaca laporan lewat Wi-Fi lokal |
 | `docs/` | Perencanaan dan keputusan desain |
 | `tools/` | Skrip build dan verifikasi |
 | `testdata/` | Data uji |
@@ -111,10 +135,9 @@ Untuk memasang: `adb install -r android/app/build/outputs/apk/debug/app-universa
 APK release juga bisa diunduh dari GitHub: jalankan workflow `Release APK`
 (Actions, manual), lalu unduh dari halaman Releases atau artifact Actions.
 
-Desktop (pembaca laporan, masih perencanaan - lihat
-`docs/desktop-report-reader-plan.md`): binary Rust hasil
-`cargo build --release` ada di
-`desktop/target/release/` (folder `desktop/` belum ada di repo).
+Desktop (pembaca laporan, lihat `docs/desktop-report-reader-plan.md`):
+binary Rust hasil `cargo build --release` ada di `desktop/target/release/`;
+hasil build yang dibagikan ada di `desktop/release/`.
 
 ### 7. Hak akses
 
@@ -131,6 +154,7 @@ Desktop (pembaca laporan, masih perencanaan - lihat
 - `docs/laporan-import-export.md` - backup/restore
 - `docs/backup-google-drive-plan.md` - rencana backup Google Drive
 - `docs/laporan-feedback-plan.md` - rencana fitur laporkan masalah/masukan
+- `docs/desktop-report-reader-plan.md` - rencana aplikasi desktop pembaca laporan
 - `docs/android-app-plan.md` - rencana aplikasi
 - `docs/status.md` - status implementasi
 
@@ -205,6 +229,26 @@ Room (Kotlin)               ->  the only DB writer and migrator
 - Rust opens the DB read-only with `busy_timeout` and a `PRAGMA user_version`
   check.
 
+### 4.1 Desktop report app (Rust + egui)
+
+The desktop app in `desktop/` reads reports from the phone over the local
+Wi-Fi. There is no address or port to type: the user only presses buttons.
+
+1. On the phone, open the **Connect desktop** screen. It advertises the mDNS
+   service `_shopyoo._tcp.local` (Android restricts background services, so it
+   is only active while that screen is open).
+2. Make sure the phone and the desktop are on the same Wi-Fi.
+3. On the desktop, press **Scan HP**; it browses mDNS for 3 seconds and lists
+   the phones it finds.
+4. Pick a phone, press **Connect**, and approve the dialog on the phone.
+   The desktop then pulls the report data into a local SQLite copy, so reports
+   stay readable after the phone disconnects.
+5. The **Theme** button toggles dark (default) and light mode.
+
+Note: the phone-side mDNS server is not built in the Android app yet, and this
+flow has only been tested on the desktop against a fake mDNS service, not on a
+real device.
+
 ### 5. Folder layout
 
 | Folder | Content |
@@ -213,6 +257,7 @@ Room (Kotlin)               ->  the only DB writer and migrator
 | `rust-core/` | Cargo workspace: `report-engine`, `core-ffi`, legacy camera engines |
 | `contracts/` | Shared JSON Schemas |
 | `server/` | Optional metadata server (Axum + SQLite) |
+| `desktop/` | Rust desktop app (egui) that reads reports over the local Wi-Fi |
 | `docs/` | Plans and design decisions |
 | `tools/` | Build and verification scripts |
 | `testdata/` | Test data |
@@ -239,10 +284,9 @@ Release APKs can also be downloaded from GitHub: run the `Release APK`
 workflow (Actions, manual), then download from the Releases page or the
 Actions artifact.
 
-Desktop (report reader, still planned - see
-`docs/desktop-report-reader-plan.md`): the Rust binary from
-`cargo build --release` lands in `desktop/target/release/`
-(the `desktop/` folder does not exist in the repo yet).
+Desktop (report reader, see `docs/desktop-report-reader-plan.md`): the Rust
+binary from `cargo build --release` lands in `desktop/target/release/`;
+shared builds live in `desktop/release/`.
 
 ### 7. Permissions
 
