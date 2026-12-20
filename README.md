@@ -68,29 +68,6 @@ Room (Kotlin)               ->  satu-satunya penulis dan pemigrasi DB
   menampilkan hasil dan menulis batch ke Room.
 - Rust membuka DB read-only dengan `busy_timeout` dan cek `PRAGMA user_version`.
 
-### 4.1 Aplikasi desktop laporan (Rust + egui)
-
-Aplikasi desktop di `desktop/` membaca laporan dari HP lewat Wi-Fi lokal.
-Tidak ada input alamat atau port: pengguna cukup menekan tombol.
-
-Alur menghubungkan:
-
-1. Di HP, buka layar **Hubungkan desktop**. Layar ini mendaftarkan service
-   mDNS `_shopyoo._tcp.local` (Android membatasi service di background, jadi
-   service hanya aktif selama layar itu terbuka).
-2. Pastikan HP dan desktop berada di Wi-Fi yang sama (Wi-Fi router atau
-   hotspot HP).
-3. Di desktop, klik **Scan HP**. Desktop mencari service mDNS selama 3 detik
-   dan menampilkan daftar HP yang ditemukan.
-4. Pilih HP, lalu klik **Hubungkan**. HP menampilkan dialog izin
-   (`Izinkan`/`Tolak`); setelah diizinkan, desktop menarik data laporan ke
-   salinan SQLite lokal dan laporannya tetap bisa dibaca walau HP nanti
-   terputus.
-5. Tombol **Tema** menukar mode gelap (default) dan terang.
-
-Catatan: server mDNS di sisi HP belum dibangun di repo Android, dan alur ini
-baru teruji di desktop dengan service mDNS palsu, belum di perangkat nyata.
-
 ### 5. Struktur folder
 
 | Folder | Isi |
@@ -228,26 +205,6 @@ Room (Kotlin)               ->  the only DB writer and migrator
   result and writes batches into Room.
 - Rust opens the DB read-only with `busy_timeout` and a `PRAGMA user_version`
   check.
-
-### 4.1 Desktop report app (Rust + egui)
-
-The desktop app in `desktop/` reads reports from the phone over the local
-Wi-Fi. There is no address or port to type: the user only presses buttons.
-
-1. On the phone, open the **Connect desktop** screen. It advertises the mDNS
-   service `_shopyoo._tcp.local` (Android restricts background services, so it
-   is only active while that screen is open).
-2. Make sure the phone and the desktop are on the same Wi-Fi.
-3. On the desktop, press **Scan HP**; it browses mDNS for 3 seconds and lists
-   the phones it finds.
-4. Pick a phone, press **Connect**, and approve the dialog on the phone.
-   The desktop then pulls the report data into a local SQLite copy, so reports
-   stay readable after the phone disconnects.
-5. The **Theme** button toggles dark (default) and light mode.
-
-Note: the phone-side mDNS server is not built in the Android app yet, and this
-flow has only been tested on the desktop against a fake mDNS service, not on a
-real device.
 
 ### 5. Folder layout
 
