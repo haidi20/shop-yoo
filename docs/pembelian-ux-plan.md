@@ -88,6 +88,8 @@ Keputusan (2026-12-21): label UI memakai **Pemasok**; "Distributor" dan
 | Stok | **Tidak** ada pelacakan stok di v1 (dicatat sebagai risiko/opsi fase 2) |
 | Pemasok | Teks bebas di tiap pembelian (snapshot) + saran dari riwayat, tanpa tabel master |
 | Sumber barang | **Hanya produk dari katalog**; tidak ada input nama barang bebas di form pembelian |
+| Pemilih barang | Sheet **`Pilih dari katalog`**: pencarian, multi-pilih, empty state + `Buka Katalog`; tidak ada tombol buat produk di dalam sheet (§6.3a) |
+| Kolom katalog baru | `visible_in_order` (default 1) untuk menyembunyikan bahan dari form order, `purchase_unit` (default `pcs`) untuk satuan awal (§8.1a, §6.3b) |
 | Harga per pemasok | Harga barang yang sama boleh berbeda per pemasok; riwayat harga dikunci per `(produk, satuan, pemasok)` |
 | Isi otomatis harga | Harga terakhir dari pemasok yang sama; bila kosong, pakai harga terakhir dari pemasok lain (boleh diubah) |
 | Qty | Desimal maksimal 3 angka di belakang koma, disimpan sebagai `qty_milli` |
@@ -472,7 +474,7 @@ Aturan form:
   berisi produk katalog dengan pencarian nama, dikelompokkan seperti urutan
   katalog (`position`), bukan abjad. Bisa centang beberapa produk sekaligus,
   lalu `Tambahkan N barang`.
-- Produk yang sudah ada di daftar ditandai `sudah dipilih` dan tidak bisa
+- Produk yang sudah ada di daftar ditandai `sudah di daftar` dan tidak bisa
   dicentang lagi. Tidak ada penggabungan qty otomatis, karena qty baru
   ditentukan setelah baris masuk.
 - Nama dan satuan baris disalin dari produk katalog saat baris dibuat. Nama di
@@ -494,6 +496,316 @@ Aturan form:
   + `BringIntoViewRequester`).
 - Lebar >= 840 dp (tablet/landscape): form dua kolom (barang di kiri; biaya,
   total, simpan di kanan), bukan melebar satu kolom.
+- Detail sheet pemilih barang (struktur, keadaan kosong, aturan pilih, test
+  tag) ada di §6.3a; perubahan form Katalog ada di §6.3b.
+
+### 6.3a Sheet "Pilih dari katalog"
+
+Ini **satu-satunya** jalan menambah barang, jadi paling sering dibuka. Bentuknya
+mengikuti sheet "Tambah item" di form order (`AddItemsSheetContent`): header
+dengan `Batal` di kiri, judul di tengah, daftar yang scroll sendiri, dan footer
+tombol aksi yang tetap di bawah. Tujuannya user tidak perlu belajar dua pola
+sheet berbeda di aplikasi yang sama.
+
+```
++----------------------------------------------+
+| Batal        Pilih dari katalog              |
+|                                              |
+| [ Cari barang...                    ]        |
+|                                              |
+| KATALOG                                      |
+|                                              |
+| [x] Gula pasir                      10/12    |
+|     kg   16.000   Pasar Pagi                 |
+| [ ] Tepung beras                             |
+|     kg   belum ada harga                     |
+| [x] Telur                           11/12    |
+|     dus  52.000   Toko Sinar                 |
+| [ ] Pempek bulat   sudah di daftar           |
+|                                              |
+| 2 dipilih          [ Tambahkan 2 barang ]    |
++----------------------------------------------+
+```
+
+#### Struktur sheet
+
+| Bagian | Isi | Tinggi / perilaku |
+| --- | --- | --- |
+| Header | `Batal` di kiri, judul `Pilih dari katalog` di tengah, sisi kanan dibiarkan kosong sebagai penyeimbang | 56 dp, tidak ikut scroll |
+| Pencarian | `OutlinedTextField` dengan ikon kaca pembesar, tombol `X` muncul saat ada teks | 56 dp + margin 8 dp |
+| Judul bagian | teks kecil `KATALOG` | 24 dp |
+| Daftar | `LazyColumn`, `key = { it.id }` | sisa ruang, scroll sendiri |
+| Footer | jumlah terpilih di kiri, tombol utama di kanan | 72 dp + inset navigasi |
+
+Sheet memakai `skipPartiallyExpanded = true` dan tinggi 92% layar, sama seperti
+sheet order. Tidak ada tombol simpan di header; satu aksi tunggal di footer
+supaya tidak ada dua tombol yang bersaing.
+
+Teks jumlah di footer memakai bentuk ringkas `2 dipilih` (bukan `2 barang
+dipilih`) supaya muat di layar 360 dp bersama tombol; TalkBack tetap membacakan
+bentuk panjangnya (lihat bagian Aksesibilitas).
+
+#### Anatomi satu baris
+
+```
+[x] Gula pasir                      10/12
+    kg   16.000   Pasar Pagi
+```
+
+| Elemen | Aturan |
+| --- | --- |
+| Baris | tinggi minimal 56 dp, seluruh baris bisa diketuk (`toggleable`) |
+| Checkbox | 48 dp tap target, `Material 3` `Checkbox` dengan `colors.accent` |
+| Nama | `maxLines = 1`, ellipsis bila panjang; teks penuh tetap dibacakan TalkBack |
+| Baris kedua | satuan awal (`purchase_unit`) + harga terakhir + nama pemasok, satu baris |
+| Tanggal | `dd/MM` di kanan atas, warna `textSecondary` |
+| Tanpa riwayat | teks `belum ada harga` warna `textSecondary`, **bukan** `0` |
+| Sudah ada di daftar | baris `enabled = false`, checkbox kosong, label kecil `sudah di daftar`, opacity 0.5 |
+| Terpilih | checkbox terisi + nama `SemiBold`; bukan hanya warna latar |
+
+Label `sudah di daftar` mencegah user mengira checkbox gagal berfungsi. Tanpa
+keterangan, baris yang tidak merespons terasa seperti bug.
+
+#### Keadaan sheet
+
+| Keadaan | Tampilan | Aksi |
+| --- | --- | --- |
+| Katalog punya produk | daftar baris sesuai urutan katalog | centang lalu `Tambahkan N barang` |
+| Katalog kosong | ikon + "Katalog masih kosong" + "Tambahkan bahan atau produk dulu di layar Katalog, lalu kembali ke sini." | `Buka Katalog` |
+| Pencarian tanpa hasil | `Tidak ada barang cocok dengan "X".` | `Hapus pencarian` |
+| Semua produk sudah di daftar | `Semua barang katalog sudah masuk daftar pembelian ini.` | `Tutup` |
+| Gagal baca katalog | banner `Katalog gagal dimuat` | `Coba lagi` |
+
+```
++----------------------------------------------+
+| Batal        Pilih dari katalog              |
+|                                              |
+| [ Cari barang...                    ]        |
+|                                              |
+|            ( ikon katalog )                  |
+|                                              |
+|          Katalog masih kosong                |
+|                                              |
+| Tambahkan bahan atau produk dulu di          |
+| layar Katalog, lalu kembali ke sini.         |
+|                                              |
+| [          Buka Katalog          ]           |
++----------------------------------------------+
+```
+
+```
++----------------------------------------------+
+| Batal        Pilih dari katalog              |
+|                                              |
+| [ Cari barang... "tepung"       X ]          |
+|                                              |
+|   Tidak ada barang cocok dengan "tepung".    |
+|                                              |
+| [         Hapus pencarian        ]           |
++----------------------------------------------+
+```
+
+Larangan: jangan pernah menampilkan daftar kosong tanpa penjelasan dan tanpa
+tombol keluar. Setiap keadaan kosong wajib punya satu aksi jelas.
+
+#### Aturan pemilihan
+
+1. **Multi-pilih.** Satu kunjungan sheet bisa menambah beberapa barang, karena
+   belanja biasanya 5-10 baris sekaligus.
+2. **Tombol footer tidak di-disable saat 0 terpilih.** Label berubah menjadi
+   `Tambahkan barang` tanpa angka, dan saat diketuk muncul pesan
+   `Pilih minimal satu barang` tepat di atas tombol. Tombol mati tanpa
+   penjelasan membuat user menebak-nebak.
+3. **Pilihan bertahan saat pencarian berubah.** Mengetik lalu menghapus kata
+   kunci tidak boleh menghilangkan centang.
+4. **Pilihan bertahan saat rotasi**, disimpan di `rememberSaveable`
+   (`Set<String>` id produk).
+5. **`Batal`, tombol back, atau geser sheet ke bawah membuang semua centang.**
+   Ini disengaja: barang masuk daftar hanya lewat tombol footer.
+6. **Tidak ada penggabungan qty otomatis** untuk produk yang sudah ada di
+   daftar. Qty ditentukan setelah baris masuk, jadi menggabung akan mengubah
+   angka yang sudah diketik user tanpa izin.
+
+#### Pencarian dan urutan
+
+- Urutan default mengikuti `position` katalog, sama dengan layar Katalog,
+  **bukan** abjad. User hafal posisi barangnya sendiri.
+- Pencarian mencocokkan nama dan subjudul (`contains`, tanpa peduli huruf besar
+  kecil). Filter dilakukan di memori atas `Flow` katalog, jadi tidak ada query
+  DB per ketikan dan tidak perlu debounce.
+- Saat pencarian aktif, urutan tetap `position`; jangan mengurutkan ulang per
+  skor kecocokan karena posisi baris yang berpindah membuat salah ketuk.
+- Kolom pencarian **tidak** mencari harga atau nama pemasok.
+- Bahan dan produk jualan **tidak** dipisah menjadi dua bagian. Untuk belanja,
+  keduanya sederajat; memisah hanya menambah judul dan menggulir. Produk dengan
+  `visible_in_order = 0` cukup diberi label kecil `bahan` di barisnya.
+
+#### Kenapa tidak ada input nama bebas dan tidak ada tombol "buat barang baru"
+
+Kalau sheet punya jalan pintas membuat produk, user akan membuat produk duplikat
+saat buru-buru mencatat belanja, dan itulah sumber nama bercabang yang membuat
+riwayat harga pecah. Satu-satunya jalan keluar adalah `Buka Katalog`, dan form
+pembelian tetap menyimpan isian saat user kembali.
+
+#### Keyboard dan fokus
+
+- Kolom pencarian **tidak** auto-focus saat sheet terbuka. Auto-focus
+  memunculkan keyboard dan menutupi separuh daftar sebelum user melihat isinya.
+- Saat user mengetuk kolom pencarian, daftar memakai `imePadding()` supaya
+  baris terakhir tetap bisa digulir ke atas keyboard.
+- `ImeAction.Search` menutup keyboard, tidak men-submit apa pun.
+
+#### Layar lebar
+
+Di lebar >= 840 dp sheet menjadi panel di tengah dengan lebar maksimum 640 dp,
+bukan melebar penuh. Daftar tetap satu kolom; dua kolom membuat urutan
+`position` sulit diikuti mata.
+
+#### Aksesibilitas
+
+- Baris memakai `Modifier.toggleable(role = Role.Checkbox)` dengan
+  `contentDescription` lengkap, mis.
+  `Gula pasir, kg, 16.000, terakhir 10/12 Pasar Pagi`.
+- Baris yang tidak aktif memakai `stateDescription = "sudah di daftar"`, jadi
+  TalkBack menyebut alasannya.
+- Jumlah terpilih diumumkan lewat `liveRegion = LiveRegionMode.Polite` saat
+  berubah, mis. `2 barang dipilih`.
+- Kontras teks `belum ada harga` tetap >= 4.5:1; jangan pakai abu-abu tipis.
+- Target sentuh minimal 48 dp dengan jarak antar baris minimal 8 dp.
+
+#### Test tag
+
+| Tag | Elemen |
+| --- | --- |
+| `purchase-picker-sheet` | akar sheet |
+| `purchase-picker-search` | kolom pencarian |
+| `purchase-picker-row-<id>` | baris produk |
+| `purchase-picker-confirm` | tombol footer |
+| `purchase-picker-empty-catalog` | keadaan katalog kosong |
+| `purchase-picker-open-catalog` | tombol `Buka Katalog` |
+
+#### Performa
+
+- `LazyColumn` dengan `key = { it.id }`; centang disimpan di
+  `mutableStateMapOf<String, Boolean>` atau `Set<String>` yang di-`remember` /
+  `rememberSaveable`, bukan state per baris di dalam item.
+- Jangan menghitung ulang harga semua baris tiap centang. Harga datang dari
+  hasil satu query saran per produk yang dijalankan sekali saat daftar dimuat
+  (atau sekaligus lewat satu query batch, lihat §9.3), bukan per ketukan.
+- Katalog warung realistis ratusan baris; ini jauh di bawah batas yang butuh
+  paging. Bila nanti melewati 2.000 baris, tambahkan paging, bukan sekarang.
+
+### 6.3b Perubahan form Katalog
+
+Karena barang pembelian hanya berasal dari katalog, form Katalog ikut berubah.
+Ini bukan fitur baru, hanya dua kontrol tambahan di sheet produk yang sudah ada
+(`CatalogProductSheet` di `CatalogScreen.kt`).
+
+```
++----------------------------------------------+
+| Batal           Produk baru                  |
+|                                              |
+| Nama produk                                  |
+| [ Pempek bulat                   ]           |
+| Keterangan (opsional)                        |
+| [ kira-kira 900 gram             ]           |
+| Harga jual (Rp)                              |
+| [ 80.000                         ]           |
+| Rp 80.000                                    |
+|                                              |
+| Satuan beli                                  |
+| [pcs] [kg] [gram] [liter] [dus] [pack] >     |
+|                                              |
+| [x] Tampilkan di form order                  |
+|     Matikan untuk bahan yang tidak dijual    |
+|     ke pelanggan.                            |
+|                                              |
+| [     Batal     ] [     Simpan     ]         |
++----------------------------------------------+
+```
+
+| Kontrol | Aturan |
+| --- | --- |
+| `Satuan beli` | `FilterChip` horizontal-scroll, satu terpilih, default `pcs`; menentukan `purchase_unit` |
+| `Tampilkan di form order` | `Switch` di kanan, default ON, seluruh baris bisa diketuk (48 dp) |
+
+Subteks `Tampilkan di form order` saat OFF: `Hanya dipakai saat mencatat pembelian.`
+Saat ON: `Bisa dipilih saat membuat pesanan.`
+
+Karena bahan biasanya tidak dijual, keadaan switch OFF juga mengubah field harga:
+
+```
++----------------------------------------------+
+| Batal           Produk baru                  |
+|                                              |
+| Nama produk                                  |
+| [ Gula pasir                     ]           |
+| Keterangan (opsional)                        |
+| [ 1 kg                           ]           |
+| Harga jual (opsional)                        |
+| [                                ]           |
+| Tidak dipakai bila barang tidak              |
+| dijual ke pelanggan.                         |
+|                                              |
+| Satuan beli                                  |
+| [pcs] [kg] [gram] [liter] [dus] >            |
+|                                              |
+| [ ] Tampilkan di form order                  |
+|     Hanya dipakai saat mencatat              |
+|     pembelian.                               |
+|                                              |
+| [     Batal     ] [     Simpan     ]         |
++----------------------------------------------+
+```
+
+Catatan: form katalog **tidak** mendapat switch `Tampilkan di laporan`. Sesuai
+keputusan 2026-12-19 (`docs/report-product-visibility-decision.md`), flag
+`show_in_report` diatur dari laci `Produk di laporan` di tab Per Produk, supaya
+tidak ada dua kontrol penuh untuk satu flag yang sama. Sheet ini hanya
+menambah dua kontrol baru: `Satuan beli` dan `Tampilkan di form order`.
+
+#### Validasi yang ikut berubah
+
+Saat ini `CatalogScreen` menolak simpan bila `price <= 0`. Itu tidak berlaku
+untuk bahan:
+
+- `visibleInOrder = true` -> `price > 0` tetap wajib (harga jual masuk struk).
+- `visibleInOrder = false` -> `price` **boleh 0**, dan field harga diberi label
+  `Harga jual (opsional)` dengan hint `Tidak dipakai bila barang tidak dijual`.
+
+Tanpa pengecualian ini user terpaksa mengisi harga jual palsu untuk gula atau
+gas, dan angka palsu itu bisa bocor ke laporan.
+
+#### Indikator di daftar Katalog
+
+- Baris dengan `visibleInOrder = false` menampilkan label kecil `bahan` di
+  samping harga, warna `textSecondary`. Tanpa badge untuk produk normal.
+- Harga yang 0 untuk bahan ditampilkan `-`, bukan `Rp 0`, supaya tidak terlihat
+  seperti produk gratis.
+
+```
++----------------------------------------------+
+| Katalog                      [ + Produk ]    |
+|                                              |
+| [ Gula pasir                    ]  bahan   - |
+| kg                                           |
+|                                              |
+| Pempek bulat                       80.000    |
+| porsi                                        |
+|                                              |
+| Telur                           bahan 62.000 |
+| dus                                          |
++----------------------------------------------+
+```
+
+#### Menghapus produk yang sudah dipakai di pembelian
+
+Dialog konfirmasi yang ada tetap dipakai, dengan satu kalimat tambahan:
+`Riwayat pembelian yang memakai produk ini tetap tersimpan.`
+
+Setelah dihapus, produk hilang dari sheet pilihan tetapi baris pembelian lama
+tetap tampil dengan nama tersimpan (snapshot). Tanpa kalimat ini user takut
+menghapus karena mengira riwayat ikut hilang.
 
 ### 6.4 Sheet "Biaya lain & diskon"
 
@@ -750,16 +1062,17 @@ gula harus diubah manual dari `pcs` ke `kg`, dan satu kelalaian menghasilkan
 kunci riwayat baru yang kosong.
 
 Di form Katalog, tambah satu checkbox **"Tampilkan di form order"** (default
-tercentang) di bawah checkbox `showInReport` yang sudah ada, plus pemilih
-satuan beli. Produk yang tidak dicentang diberi label kecil `bahan` di daftar
-katalog.
+tercentang) plus pemilih satuan beli. Produk yang tidak dicentang diberi label
+kecil `bahan` di daftar katalog. Form katalog tidak mendapat switch laporan:
+flag `show_in_report` diatur dari laci `Produk di laporan` di tab Per Produk
+(`docs/report-product-visibility-decision.md`).
 
-Kedua checkbox jangan dicampur artinya:
+Kedua flag jangan dicampur artinya:
 
-| Checkbox | Menyembunyikan produk dari | Tidak berpengaruh ke |
+| Flag | Menyembunyikan produk dari | Tidak berpengaruh ke |
 | --- | --- | --- |
-| `showInReport` (sudah ada) | tab Per Produk di Laporan | form order, form pembelian |
-| `visibleInOrder` (baru) | form order | Laporan, form pembelian |
+| `show_in_report` (sudah ada, diatur di laci Laporan) | tab Per Produk di Laporan | form order, form pembelian |
+| `visible_in_order` (baru, diatur di form Katalog) | form order | Laporan, form pembelian |
 
 Titik kode yang ikut berubah:
 
@@ -1170,6 +1483,12 @@ di bawah bisa dijalankan tanpa perangkat.
 | Baris edit mode | pembelian lama tidak memicu isi otomatis; harga tersimpan dipertahankan |
 | Produk sudah dipilih | produk yang sudah ada di daftar tidak bisa dicentang dua kali di sheet |
 | `PriceSuggestionMatch.OtherSupplier` | kartu menampilkan label `pemasok lain` + nama pemasok + tanggal `dd/MM` |
+| Pilih sheet filter | pencarian mencocokkan nama/subjudul tanpa peduli huruf besar kecil; tanpa hasil -> keadaan `tidak cocok`, bukan daftar kosong |
+| Pilih sheet baris nonaktif | produk yang sudah ada di daftar tetap tampil tetapi `enabled = false` dan tidak bisa dicentang |
+| Pilih sheet nol pilihan | ketuk footer saat 0 terpilih memunculkan `Pilih minimal satu barang`, sheet tetap terbuka |
+| Pilih sheet pilihan bertahan | centang tidak hilang saat query pencarian diketik lalu dihapus |
+| Pilih sheet batal | menutup sheet lewat `Batal`/back tidak mengubah daftar barang di form |
+| Katalog validasi harga | `visibleInOrder = false` boleh harga 0; `visibleInOrder = true` wajib `> 0` |
 
 ### 12.2 Rust
 
@@ -1222,35 +1541,60 @@ ringkasan.
 - [ ] Produk bahan (`visible_in_order = 0`): muncul di sheet pembelian, tidak
       muncul di sheet order.
 - [ ] Produk yang sudah ada di daftar: tidak bisa dicentang dua kali.
+- [ ] Buka sheet pilih barang: keyboard **tidak** muncul otomatis.
+- [ ] Centang 5 barang lalu `Batal`: daftar barang di form tidak berubah.
+- [ ] Rotasi layar saat sheet terbuka: centang tetap bertahan.
+- [ ] TalkBack: baris yang sudah ada dibacakan `sudah di daftar`, bukan diam.
+- [ ] Bahan dengan harga jual 0: tersimpan tanpa pesan error, daftar menampilkan `-`.
 
-## 13. Rencana kerja (3 jam MVP)
+## 13. Rencana kerja
 
-Target: bisa mencatat, mengubah, menghapus, dan melihat ringkasan pembelian di
-HP. Export/import dan kartu Home masuk fase 2.
+Target MVP: bisa mencatat, mengubah, menghapus, dan melihat ringkasan pembelian
+di HP. Export/import dan kartu Home masuk fase 2.
+
+### 13.1 Jalur MVP (target 3 jam, siap pakai)
 
 | # | Pekerjaan | Estimasi |
 | --- | --- | --- |
 | 1 | Room v18: entity, DAO, migrasi (termasuk dua kolom baru katalog), schema export, `MAX_SCHEMA` Rust 18 | 40 mnt |
 | 2 | `PurchaseInput.kt` + test JVM murni (qty desimal, subtotal, status) | 25 mnt |
+| 3 | Layar daftar ringkas: kartu ringkasan + daftar + empty/loading/error, periode default bulan ini | 30 mnt |
+| 4 | Form: tanggal, pemasok, sheet pilih dari katalog **single-select tanpa pencarian**, biaya lain, dibayar, simpan | 45 mnt |
+| 5 | Navigasi: masuk dari Home/Pengaturan, back, simpan lalu kembali ke daftar | 15 mnt |
+| 6 | Gate: `cargo test -p report-engine`, `:app:testDebugUnitTest`, `:app:lintDebug` | 20 mnt |
+
+Total jalur MVP: 175 menit (2 jam 55 menit).
+
+Catatan: langkah 4 sengaja memakai versi sederhana sheet (satu barang per
+kunjungan, daftar polos). Versi penuh yang dirancang di §6.3a (pencarian,
+multi-pilih, empty state) masuk lewat `4b` di §13.2, sehingga UI akhirnya tidak
+perlu dibongkar, hanya ditambah.
+
+### 13.2 Tambahan sampai versi penuh
+
+| # | Pekerjaan | Estimasi |
+| --- | --- | --- |
 | 2b | `normalizeSupplierKey` + daftar satuan kanonik + test JVM | 10 mnt |
 | 2c | `PurchasePriceSuggester` + FFI `suggestPurchasePriceFromDb` + test Rust | 20 mnt |
-| 3 | Layar daftar: chip periode, kartu ringkasan, baris, empty/loading/error | 40 mnt |
-| 4 | Form: tanggal, pemasok + saran, sheet pilih dari katalog (+ isi otomatis harga), biaya lain, dibayar, simpan | 55 mnt |
+| 3b | Chip periode (hari ini/minggu/bulan/pilih tanggal) di layar daftar | 10 mnt |
+| 4b | Sheet pilih dari katalog versi penuh: pencarian, multi-pilih, keadaan kosong + `Buka Katalog`, test tag | 45 mnt |
+| 4c | Isi otomatis harga di baris form (tiga lapis sumber, label `terakhir` / `pemasok lain` / `diubah manual`) | 20 mnt |
+| 4d | Form Katalog: pemilih `Satuan beli` + switch `Tampilkan di form order` + validasi harga kondisional + label `bahan` | 20 mnt |
 | 5 | Rust `summarizePurchasesFromDb` + binding FFI + test | 20 mnt |
-| 6 | Navigasi (header Home, baris Pengaturan, back, konfirmasi buang) | 10 mnt |
-| 7 | Gate: `cargo test -p report-engine`, `:app:testDebugUnitTest`, `:app:lintDebug` | sisanya |
+| 6b | Konfirmasi buang perubahan + baris `Pembelian` di Pengaturan | 10 mnt |
 
-Dua kolom baru di `catalog_products` menambah sedikit pekerjaan di form
-Katalog (checkbox `Tampilkan di form order` + pemilih satuan beli), jadi
-langkah 1 naik 5 menit dan form Katalog masuk ke langkah 4.
+Total versi penuh: 175 + 155 = 330 menit (5 jam 30 menit).
+
+Urutan potong yang aman bila waktu mepet, dari yang paling boleh ditunda:
+
+1. `2c` dan `4c` (isi otomatis harga): kirim form dengan harga manual dulu.
+   Kolom `supplier_key` dan dua kolom katalog tetap dibuat di migrasi v18
+   supaya tidak perlu migrasi tambahan nanti.
+2. `3b` (chip periode): default bulan ini sudah cukup untuk MVP.
+3. `6b` (baris Pengaturan): pintu masuk dari header Home sudah ada.
 
 Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
 (`FORMAT_VERSION` 2), stok sederhana, lampiran foto nota.
-
-Catatan estimasi: total jalur kritis ~3 jam 0 menit. Kalau waktu mepet, urutan
-potong yang aman: tunda 2c (isi otomatis harga) dan kirim form dengan harga
-manual dulu; kolom `supplier_key` dan dua kolom katalog tetap dibuat di migrasi
-v18 supaya tidak perlu migrasi tambahan nanti.
 
 ## 14. Risiko dan hal yang perlu diputuskan pemilik
 
@@ -1268,7 +1612,11 @@ v18 supaya tidak perlu migrasi tambahan nanti.
 | R10 | Harga pemasok lain terisi lalu user simpan tanpa sadar | harga tercatat milik pemasok yang salah | label `pemasok lain` selalu tampil + nama pemasok asal; angka tetap boleh diubah |
 | R11 | Kolom kunci basi karena aturan normalisasi berubah di versi berikutnya | pencocokan harga meleset | kunci dihitung ulang saat import; bila aturan berubah, sediakan backfill sekali jalan di migrasi berikutnya dan catat di `docs/status.md` |
 | R12 | Barang yang dibutuhkan belum ada di katalog saat user mau mencatat belanja | user terhenti di tengah form | tombol `Buka Katalog` di empty state sheet, form tetap tersimpan saat kembali; catat sebagai trade-off keputusan "hanya dari katalog" |
-| R13 | Produk bahan ikut muncul di form order | kasir melihat barang yang tidak dijual | checkbox `visible_in_order` default tercentang; produk bahan wajib dimatikan sekali saat dibuat |
+| R13 | Produk bahan ikut muncul di form order | kasir melihat barang yang tidak dijual | switch `Tampilkan di form order` (`visible_in_order`) default ON; produk bahan wajib dimatikan sekali saat dibuat |
+| R14 | Sheet katalog adalah satu-satunya jalan menambah barang, padahal katalog sering bolong | user buntu, pembelian tidak tersimpan | empty state wajib punya `Buka Katalog`; isian form dipertahankan (`rememberSaveable`) saat pindah layar dan kembali |
+| R15 | Pencarian tanpa hasil disangka katalog rusak | user mengira data hilang | pesan menyebut kata kunci yang dicari + tombol `Hapus pencarian`; jangan tampilkan daftar kosong polos |
+| R16 | Harga 0 pada bahan disangka barang gratis atau data rusak | user ragu menyimpan | tampil `-` di daftar katalog, bukan `Rp 0`; hint `harga jual opsional` hanya muncul saat `visibleInOrder = false` |
+| R17 | `purchase_unit` default `pcs` dipakai apa adanya untuk barang curah | riwayat harga terpecah antara `pcs` dan `kg` | chip satuan di baris form selalu terlihat; ganti satuan tidak menghapus harga yang sudah diketik, hanya memunculkan saran baru |
 
 Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 
@@ -1290,6 +1638,11 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 - [ ] `catalog_products` + `visible_in_order` + `purchase_unit`; form Katalog
       punya checkbox `Tampilkan di form order` dan pemilih satuan beli; form
       order memfilter `visible_in_order = 1`.
+- [ ] Validasi harga katalog per `visibleInOrder`: `true` wajib `price > 0`,
+      `false` boleh 0 dan field berlabel `Harga jual (opsional)`; daftar
+      katalog menampilkan label `bahan` dan harga 0 sebagai `-`.
+- [ ] Dialog hapus produk menampilkan kalimat
+      `Riwayat pembelian yang memakai produk ini tetap tersimpan.`
 - [ ] `PurchasePriceSuggester` (Rust) + FFI `suggestPurchasePriceFromDb`:
       pemasok sama menang, fallback pemasok lain, `None` bila tidak ada
       riwayat, lewati harga 0, kunci `product_id` + `unit`.
@@ -1303,9 +1656,13 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 - [ ] `PurchaseFormScreen`: tanggal, pemasok, baris barang (hanya dari
       katalog), sheet biaya lain, total, dibayar, status, catatan, tombol simpan
       dengan spinner.
-- [ ] Sheet pilih dari katalog: pencarian, urutan `position`, multi-pilih,
-      produk terpilih ditandai, empty state + `Buka Katalog`. Mengisi nama +
+- [ ] `PurchaseItemPickerSheet` (§6.3a): pencarian, urutan `position`,
+      multi-pilih, produk terpilih ditandai `sudah di daftar`, empty state +
+      `Buka Katalog`, footer tidak di-disable saat 0 terpilih. Mengisi nama +
       satuan awal (`purchase_unit`); harga dari riwayat, bukan harga jual.
+- [ ] Test tag sheet: `purchase-picker-sheet`, `purchase-picker-search`,
+      `purchase-picker-row-<id>`, `purchase-picker-confirm`,
+      `purchase-picker-empty-catalog`, `purchase-picker-open-catalog`.
 - [ ] Sheet riwayat harga (dibuka dari label `(i)`): daftar pemasok + harga
       terakhir + tanggal `dd/MM`, urut terbaru, maksimal 8 baris.
 - [ ] Navigasi: `home-purchases` di header Home, `settings-purchases-row` di
