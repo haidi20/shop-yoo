@@ -168,6 +168,54 @@ backup membaca DB dengan cara yang sama seperti laporan (read-only).
 6. Bila gagal jaringan: WorkManager retry dengan backoff eksponensial
    (mulai 30 menit). Error lain (izin dicabut, folder hilang) tidak di-retry.
 
+### 6.1 Sekali hubungkan atau perlu refresh?
+
+Sekali login (consent), lalu token di-refresh otomatis - pengguna tidak perlu
+login ulang setiap backup:
+
+- Login OAuth menyimpan **refresh token** (jangka panjang) di Keystore.
+- Setiap backup memakai **access token** berumur pendek (sekitar 1 jam),
+  didapat dari refresh token tanpa membuka browser.
+- Refresh token tetap berlaku selama pengguna tidak mencabut akses, mengubah
+  password, atau Google menganggapnya tidak aktif lama (aplikasi yang tidak
+  "in production" di consent screen bisa dibatasi masa berlaku 7 hari -
+  pastikan status OAuth client di Google Cloud Console sudah `In production`).
+- Bila refresh gagal (`invalid_grant`): status `Akun perlu dihubungkan ulang`,
+  user cukup menekan `Sinkronkan` sekali. Folder dan jadwal tidak hilang.
+- Access token disimpan di memori saja selama worker berjalan, tidak di
+  DataStore/Keystore, agar tidak ada token kedaluwarsa yang dibaca ulang.
+
+#### Kapan refresh terjadi?
+
+- **On-demand (lazy), bukan timer**: access token diminta saat dibutuhkan,
+  yaitu di awal setiap worker backup (dan saat tombol `Sinkronkan`/`Backup
+  sekarang` dipicu). Tidak ada alarm atau service yang menahan token tetap
+  hangat; token 1 jam sengaja tidak disimpan.
+- Jadi bila jadwal backup 1 bulan sekali, refresh berjalan kira-kira sekali
+  sebulan - cukup, karena access token hanya perlu valid selama worker
+  berjalan (biasanya kurang dari beberapa menit).
+- Bila server Drive membalas `401` di tengah upload (token kedaluwarsa lebih
+  cepat), worker refresh sekali lalu mengulang request yang gagal; hanya
+  setelah itu dianggap gagal.
+- Google bisa menggilir (rotate) refresh token saat ditukar: simpan token
+  baru ke Keystore bila dikembalikan, jangan pakai yang lama.
+
+#### Berjalan di background dan dijadwalkan oleh sistem?
+
+- Ya. Backup berjalan di **WorkManager** (`PeriodicWorkRequest` unik
+  `drive-backup`), di dalam proses aplikasi tetapi tanpa UI, dan
+  dijadwalkan oleh **sistem Android** (JobScheduler), bukan oleh timer di
+  dalam aplikasi.
+- Aplikasi hanya meminta "jalankan kira-kira setiap hari/minggu/bulan,
+  pertama setelah jam 02:00 tanggal X". Setelah itu OS yang memutuskan
+  kapan worker benar-benar dijalankan; Doze/hemat baterai bisa menundanya,
+  dan worker juga menunggu `NetworkType.CONNECTED`.
+- Bila aplikasi ditutup atau perangkat di-restart, jadwal tetap ada
+  (WorkManager menyimpan pekerjaan di disk dan memulihkannya setelah boot).
+- Kode OAuth (menukar refresh token ke access token) berjalan di dalam
+  worker itu - bukan di foreground service - dan Google yang menentukan
+  apakah refresh token masih berlaku.
+
 ## 7. Penjadwalan
 
 - `PeriodicWorkRequest` dengan `initialDelay` dihitung ke kemunculan
@@ -338,6 +386,8 @@ DataStore sama dengan hasil yang ditampilkan.
 | W10 | Backup sekarang ditekan dua kali cepat | Hanya satu work berjalan (unique work) |
 | W11 | Export Rust gagal | Upload tidak dipanggil, status error data |
 | W12 | DB sedang dikunci penulis | Tetap berhasil (busy timeout), bukan crash |
+| W13 | Access token kedaluwarsa tapi refresh valid | Backup berikutnya sukses tanpa membuka browser |
+| W14 | Refresh token tidak aktif 7 hari (OAuth belum in production) | Dokumen menyebut batas ini; status meminta hubungkan ulang, bukan crash |
 
 ### 10.4 UI (Compose/Robolectric test)
 
