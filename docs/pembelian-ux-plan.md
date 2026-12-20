@@ -1,7 +1,7 @@
-# Perencanaan UI/UX: Fitur Pembelian Penjual ke Distributor
+# Perencanaan UI/UX: Fitur Pembelian Penjual ke Pemasok
 
 Status: **perencanaan**, belum diimplementasikan. Tanggal: 2026-12-21.
-Dokumen ini merancang fitur **Pembelian** (belanja bahan/barang dari distributor)
+Dokumen ini merancang fitur **Pembelian** (belanja bahan/barang dari pemasok)
 untuk aplikasi `shopyoo`: penempatan menu, alur layar, state, UI detail, model
 data, pembagian kerja Rust vs Kotlin, integrasi laporan, sampai rencana uji.
 Mengikat `AGENTS.md` (DB -> Rust -> Kotlin, Room satu-satunya penulis DB,
@@ -21,7 +21,7 @@ Kata "pembelian" bisa berarti dua hal di aplikasi ini:
 
 1. **Pembelian oleh pelanggan** - ini sudah menjadi fitur order/struk dan
    **tidak** diubah dokumen ini.
-2. **Pembelian oleh penjual** (kulakan/belanja ke distributor) - ini yang
+2. **Pembelian oleh penjual** (kulakan/belanja ke pemasok) - ini yang
    dirancang di sini.
 
 Seluruh dokumen memakai arti kedua. Bila maksudnya arti pertama, dokumen ini
@@ -30,21 +30,21 @@ tidak perlu dieksekusi dan cukup dirujuk ke `docs/mvp-order-struk.md`.
 ### Aktor dan arah barang
 
 Fitur ini **hanya untuk penjual** (pemilik warung yang memakai aplikasi), dan
-arahnya **barang masuk**: penjual membeli barang dari distributor untuk dijual
+arahnya **barang masuk**: penjual membeli barang dari pemasok untuk dijual
 kembali atau dipakai berjualan.
 
 ```
-distributor  --(barang)-->  PENJUAL / warung  --(barang)-->  pelanggan
-                             ^                                ^
-                        fitur Pembelian                    fitur Order
-                        (uang keluar)                      (uang masuk)
+pemasok --(barang)--> PENJUAL / warung --(barang)--> pelanggan
+                      ^                              ^
+               fitur Pembelian                  fitur Order
+                (uang keluar)                   (uang masuk)
 ```
 
 Konsekuensinya, yang dicatat adalah:
 
-- **Pihak lain = distributor** (toko grosir, agen, pengepul, pasar induk).
+- **Pihak lain = pemasok** (toko grosir, agen, pengepul, pasar induk).
   Tidak ada data pelanggan di fitur ini.
-- **Uang keluar** dari kas warung, beserta utang warung ke distributor.
+- **Uang keluar** dari kas warung, beserta utang warung ke pemasok.
   Tidak ada piutang pelanggan di fitur ini.
 - **Satu pengguna** (penjual). Tidak ada pembagian peran, kasir, atau login;
   sama seperti fitur lain di aplikasi ini.
@@ -53,20 +53,30 @@ Konsekuensinya, yang dicatat adalah:
 
 | Istilah di dokumen dan UI | Arti |
 | --- | --- |
-| **Distributor** | pihak yang menjual barang ke warung. Sebutan lain di lapangan: pemasok, supplier, agen, grosir, toko bahan |
-| **Pembelian** | satu transaksi belanja warung ke distributor |
+| **Pemasok** | pihak yang menjual barang ke warung. Di lapangan disebut juga agen, grosir, toko bahan, pasar, atau supplier |
+| **Pembelian** | satu transaksi belanja warung ke pemasok |
 | **Barang** | satu baris item yang dibeli (nama, satuan, qty, harga) |
-| **Sisa bayar / utang** | bagian total pembelian yang belum dibayar ke distributor |
+| **Sisa bayar / utang** | bagian total pembelian yang belum dibayar ke pemasok |
 
-UI memakai kata **"Distributor"** karena itu yang paling sering dipakai pemilik
-warung saat menyebut agen/grosir. "Pemasok" tetap boleh muncul di teks bantuan
-sebagai sinonim, tetapi label field memakai satu kata saja agar konsisten.
+UI memakai kata **"Pemasok"** karena satu kata, pendek, dan netral untuk semua
+lawan transaksi warung: grosir, agen, pasar, pengepul, sampai sales. Kata
+"Distributor" sengaja tidak dipakai sebagai label karena terlalu sempit -
+belanja di pasar pagi atau ke agen gas bukan belanja ke distributor. "Vendor"
+juga tidak dipakai karena di Indonesia kata itu lekat dengan pengadaan
+korporat/IT, bukan bahasa warung.
+
+Contoh nyata tetap ditampilkan di hint field (`Toko Sinar, Pasar Pagi`) supaya
+user tahu isinya bebas. Identifier kode memakai bahasa Inggris sesuai konvensi
+repo: `supplier_name`, `recentSuppliers()`.
+
+Keputusan (2026-12-21): label UI memakai **Pemasok**; "Distributor" dan
+"Vendor" ditolak sebagai label.
 
 ## 1. Ringkasan keputusan
 
 | Topik | Keputusan |
 | --- | --- |
-| Arti "Pembelian" | Belanja/kulakan ke distributor (uang keluar), bukan penjualan |
+| Arti "Pembelian" | Belanja/kulakan ke pemasok (uang keluar), bukan penjualan |
 | Pintu masuk utama | **Ikon Pembelian di header kiri atas Home** (`TopStart`), pasangan ikon Laporan di `TopEnd` |
 | Pintu masuk kedua | Baris **Pembelian** di Pengaturan (untuk yang mencari lewat pengaturan) |
 | Bottom bar | Tetap **Beranda / `+` / Pengaturan**, tidak ditambah tab |
@@ -76,7 +86,7 @@ sebagai sinonim, tetapi label field memakai satu kata saja agar konsisten.
 | Tab ketiga di Laporan | **Tidak** di v1; dicatat sebagai opsi fase 2 |
 | Utang | Nominal dibayar + status turunan (Lunas / Sebagian / Belum bayar) |
 | Stok | **Tidak** ada pelacakan stok di v1 (dicatat sebagai risiko/opsi fase 2) |
-| Distributor | Teks bebas di tiap pembelian (snapshot) + saran dari riwayat, tanpa tabel master |
+| Pemasok | Teks bebas di tiap pembelian (snapshot) + saran dari riwayat, tanpa tabel master |
 | Qty | Desimal maksimal 3 angka di belakang koma, disimpan sebagai `qty_milli` |
 | Logika angka | Hitung subtotal & ringkasan di Rust; Kotlin hanya state form + render |
 | Skema DB | Room v18 (`purchases`, `purchase_items`); `MAX_SCHEMA` Rust ikut naik ke 18 |
@@ -86,12 +96,12 @@ sebagai sinonim, tetapi label field memakai satu kata saja agar konsisten.
 
 ### 2.1 Apa yang dicatat
 
-Satu **pembelian** = satu transaksi belanja ke distributor pada satu tanggal, berisi
+Satu **pembelian** = satu transaksi belanja ke pemasok pada satu tanggal, berisi
 satu atau banyak baris barang:
 
 ```
 Pembelian
-  distributor (opsional, teks bebas)
+  pemasok (opsional, teks bebas)
   tanggal belanja
   baris barang: nama, satuan, qty, harga satuan, subtotal
   biaya lain (ongkir) dan diskon (opsional)
@@ -176,10 +186,10 @@ Aturan teknis header:
 Tepat di bawah baris "Metode pembayaran":
 
 ```
-+----------------------------------------------------+
-| Pembelian                                        > |
-| Catat belanja bahan dan utang ke distributor       |
-+----------------------------------------------------+
++----------------------------------------------+
+| Pembelian                                  > |
+| Catat belanja bahan dan utang ke pemasok     |
++----------------------------------------------+
 ```
 
 - Test tag: `settings-purchases-row`.
@@ -237,7 +247,7 @@ Simpan asal layar di `purchaseReturn` (`rememberSaveable`), sama seperti pola
 2. Layar **Pembelian** menampilkan ringkasan periode + daftar pembelian.
 3. Tap tombol **`+ Pembelian`**.
 4. Form terbuka dengan tanggal = hari ini dan satu baris barang kosong.
-5. Isi **Distributor** (opsional, ada saran dari riwayat).
+5. Isi **Pemasok** (opsional, ada saran dari riwayat).
 6. Tambah barang: ketik nama, satuan, qty, harga satuan. Boleh juga
    **pilih dari katalog** supaya nama produk konsisten.
 7. (Opsional) buka **Biaya lain & diskon**: ongkir, diskon, catatan.
@@ -325,8 +335,8 @@ Aturan tampilan:
   "Sisa bayar (semua)" dan angkanya berasal dari ringkasan semua waktu. Kalau
   ikut periode, utang bulan lalu akan tampak hilang padahal masih harus dibayar.
   Kartu "Total belanja" dan "Sudah dibayar" tetap mengikuti chip periode.
-- Baris daftar: tanggal ringkas (`dd/MM`), nama distributor (fallback
-  "Tanpa distributor"), ringkasan item (maks 2 nama, sisanya "+N item"), total, dan
+- Baris daftar: tanggal ringkas (`dd/MM`), nama pemasok (fallback
+  "Tanpa pemasok"), ringkasan item (maks 2 nama, sisanya "+N item"), total, dan
   badge status.
 - Badge status: `Lunas` (accent hijau), `Sebagian` (kuning), `Belum bayar`
   (merah lembut). Warna tidak boleh jadi satu-satunya penanda; teks status
@@ -356,8 +366,8 @@ kebutuhannya berbeda. Pola ini sudah dipakai di layar Laporan.
 | Tanggal                                      |
 | [ 21/12/2026 ]      hari ini                 |
 |                                              |
-| Distributor (opsional)                       |
-| [ Toko Sinar ]        saran: v               |
+| Pemasok (opsional)                           |
+| [ Toko Sinar, Pasar Pagi ]   saran: v        |
 +----------------------------------------------+
 | Barang                                       |
 |   +--------------------------------------+   |
@@ -389,7 +399,7 @@ membuka sheet §6.4). Simbol `v` hanya penanda buka/tutup, bukan karakter UI.
 
 Aturan form:
 
-- Urutan field: identitas (tanggal, distributor), barang, biaya lain, total,
+- Urutan field: identitas (tanggal, pemasok), barang, biaya lain, total,
   pembayaran, simpan. Total tidak ditaruh di atas barang karena angkanya belum
   lengkap saat user mengisi.
 - Baris barang adalah kartu, bukan tabel, supaya tidak perlu scroll horizontal
@@ -499,7 +509,7 @@ join yang bisa berubah):
 ```sql
 CREATE TABLE purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-    distributor_name TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
     purchased_at INTEGER NOT NULL,      -- epoch millis UTC
     items_total INTEGER NOT NULL,       -- jumlah subtotal baris
     shipping_idr INTEGER NOT NULL,
@@ -582,10 +592,10 @@ interface PurchaseDao {
     suspend fun save(purchase: PurchaseEntity, items: List<PurchaseItemEntity>): Long
 
     @Query(
-        "SELECT DISTINCT distributor_name FROM purchases " +
-            "WHERE distributor_name <> '' ORDER BY purchased_at DESC LIMIT 20"
+        "SELECT DISTINCT supplier_name FROM purchases " +
+            "WHERE supplier_name <> '' ORDER BY purchased_at DESC LIMIT 20"
     )
-    suspend fun recentDistributors(): List<String>
+    suspend fun recentSuppliers(): List<String>
 }
 ```
 
@@ -737,7 +747,7 @@ Kalimat yang **tidak boleh** muncul di v1:
 Kalimat yang boleh:
 
 - "Total belanja periode ini"
-- "Sisa bayar ke distributor"
+- "Sisa bayar ke pemasok"
 - "Omset tidak dikurangi pembelian" (bila user bertanya, di UI bantuan)
 
 ## 11. Import/Export dan backup
@@ -785,7 +795,7 @@ di bawah bisa dijalankan tanpa perangkat.
 | `statusOf` | paid 0 -> Unpaid; 500 dari 1000 -> Partial; 1000 -> Paid; 1500 -> Paid |
 | Diskon > subtotal+ongkir | validasi menolak dengan pesan field |
 | `PurchaseDraft.toEntity` | `paid` di-clamp ke `total`; `total` = items + ongkir - diskon |
-| Distributor saran | daftar kosong tidak crash; maksimum 20 |
+| Saran pemasok | daftar kosong tidak crash; maksimum 20 |
 
 ### 12.2 Rust
 
@@ -829,7 +839,7 @@ HP. Export/import dan kartu Home masuk fase 2.
 | 1 | Room v18: entity, DAO, migrasi, schema export, `MAX_SCHEMA` Rust 18 | 35 mnt |
 | 2 | `PurchaseInput.kt` + test JVM murni (qty desimal, subtotal, status) | 25 mnt |
 | 3 | Layar daftar: chip periode, kartu ringkasan, baris, empty/loading/error | 40 mnt |
-| 4 | Form: tanggal, distributor + saran, baris barang, biaya lain, dibayar, simpan | 50 mnt |
+| 4 | Form: tanggal, pemasok + saran, baris barang, biaya lain, dibayar, simpan | 50 mnt |
 | 5 | Rust `summarizePurchasesFromDb` + binding FFI + test | 20 mnt |
 | 6 | Navigasi (header Home, baris Pengaturan, back, konfirmasi buang) | 10 mnt |
 | 7 | Gate: `cargo test -p report-engine`, `:app:testDebugUnitTest`, `:app:lintDebug` | sisanya |
@@ -841,7 +851,7 @@ Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
 
 | # | Risiko / keputusan | Dampak bila salah | Rekomendasi |
 | --- | --- | --- | --- |
-| R1 | Istilah "Pembelian" bisa disangka pembelian oleh pelanggan | user bingung | subtitle "Catat belanja bahan dan utang ke distributor" |
+| R1 | Istilah "Pembelian" bisa disangka pembelian oleh pelanggan | user bingung | subtitle "Catat belanja bahan dan utang ke pemasok" |
 | R2 | Qty desimal dianggap rumit | user salah ketik | maks 3 desimal + format otomatis + test paritas |
 | R3 | Belum ada stok padahal user mengharapkan sisa bahan | kepercayaan turun | tulis di UI bantuan: fitur ini mencatat uang keluar, bukan stok |
 | R4 | Utang tanpa jatuh tempo | lupa bayar | fase 2: field `jatuh tempo` opsional |
@@ -853,7 +863,7 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 
 1. Perlu jatuh tempo utang di v1? (rekomendasi: tidak, fase 2)
 2. Perlu lampiran foto nota di v1? (rekomendasi: tidak, fase 2)
-3. Distributor cukup teks bebas, atau perlu master distributor + nomor HP?
+3. Pemasok cukup teks bebas, atau perlu master pemasok + nomor HP?
    (rekomendasi: teks bebas dulu)
 4. Perlu lihat pembelian di tab Laporan? (rekomendasi: tidak di v1)
 
@@ -865,10 +875,10 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 - [ ] `PurchaseInput.kt`: sanitasi qty desimal, subtotal, status bayar,
       validasi diskon.
 - [ ] `PurchaseRepository`: observe daftar, simpan transaksi, hapus, saran
-      distributor.
+      pemasok.
 - [ ] Layar `PurchasesScreen`: chip periode, kartu ringkasan, daftar, empty
       state, error banner + retry, tombol `+ Pembelian`.
-- [ ] `PurchaseFormScreen`: tanggal, distributor, baris barang, sheet biaya lain,
+- [ ] `PurchaseFormScreen`: tanggal, pemasok, baris barang, sheet biaya lain,
       total, dibayar, status, catatan, tombol simpan dengan spinner.
 - [ ] Sheet pilih dari katalog mengisi nama + harga satuan.
 - [ ] Navigasi: `home-purchases` di header Home, `settings-purchases-row` di
