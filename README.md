@@ -130,6 +130,7 @@ Desktop (pembaca laporan, masih perencanaan - lihat
 - `docs/report-rust-db-plan.md` dan `report-rust-db-test-plan.md` - DB -> Rust
 - `docs/laporan-import-export.md` - backup/restore
 - `docs/backup-google-drive-plan.md` - rencana backup Google Drive
+- `docs/laporan-feedback-plan.md` - rencana fitur laporkan masalah/masukan
 - `docs/android-app-plan.md` - rencana aplikasi
 - `docs/status.md` - status implementasi
 
