@@ -132,6 +132,36 @@ Akibat yang diterima: setelah zona diganti, laporan bisa terasa lebih lambat
 sampai rebuild selesai. Itu disengaja — lebih baik lambat sebentar daripada
 menampilkan angka dari zona lama tanpa peringatan.
 
+### 4.1 Kenapa hanya ganti zona yang memicu, dan seberapa besar dampaknya
+
+Perbedaan perilaku jalur mentah dan rollup:
+
+| | Sekarang (baris mentah) | Setelah rollup ada |
+| --- | --- | --- |
+| Sumber "hari" | dihitung ulang setiap laporan dibuka, dari `zone_id` saat itu | hasil konversi yang tersimpan permanen di bucket |
+| Ganti zona toko | angka langsung benar | bucket lama ikut terpakai bila tidak diperiksa → **salah, tanpa error** |
+
+Contoh pergeseran hari dengan data nyata:
+
+- Order dibuat 5 Des 23:30 WITA. Di bucket WITA tercatat **5 Des**. Setelah
+  toko pindah ke WIB, waktu yang sama adalah 5 Des 22:30 — masih 5 Des, tidak
+  ada selisih.
+- Order dibuat 6 Des 00:30 WITA. Di WIB waktu itu setara **5 Des 23:30**.
+  Bucket WITA menaruhnya di 6 Des, jadi setelah ganti zona angka 5 Des kurang
+  satu order dan 6 Des lebih satu order.
+- Selisih yang paling terasa ada di pergantian bulan: order 1 Des 00:30 WITA
+  seharusnya masuk 30 Nov di WIB, sehingga total bulanan bisa berpindah bulan.
+
+Seberapa sering: jarang. Warung biasanya tidak mengubah zona setelah awal
+setup. Karena itu opsi C (bucket per beberapa zona) ditolak — membayar storage
+berlipat sepanjang waktu untuk kejadian langka bukan pertukaran yang wajar.
+Opsi A memilih bayar sekali pada saat kejadian: `zone_id` disimpan per bucket,
+dan rebuild hanya berjalan ketika zona benar-benar berubah.
+
+Jaminan yang diberikan ke pengguna: laporan **tidak pernah** menampilkan angka
+dari zona lama. Skenario terburuknya adalah laporan sementara kembali ke jalur
+baris mentah (lebih lambat) sampai rebuild selesai, bukan angka yang keliru.
+
 ## 5. Titik tulis di Room
 
 `OrderDao` sekarang sudah `@Transaction` pada `insert`, `replace`, `delete`,
