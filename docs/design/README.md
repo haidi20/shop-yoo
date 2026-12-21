@@ -8,9 +8,10 @@ siap-lihat, memakai token warna asli aplikasi (`DarkOrderColors`).
 
 | File | Isi |
 | --- | --- |
-| `pembelian-ux.figcraft` | File desain (15 frame layar + label judul). Buka di FigCraft |
+| `pembelian-ux.figcraft` | File desain (15 frame layar + label judul) sekaligus prototipe interaktif. Buka di FigCraft |
 | `build-pembelian-design.ps1` | Generator: menulis ulang file desain dari nol (reproducible) |
 | `verify-pembelian-design.ps1` | Verifikasi struktural: batas frame, tabrakan teks, kalimat kunci |
+| `build/pembelian-ux-prototype.html` | Hasil ekspor prototipe HTML (generated, tidak di-commit) |
 
 ## Cara pakai
 
@@ -33,6 +34,110 @@ Verifikasi sebelum commit (tanpa Gradle, tanpa membuka gambar):
 ```powershell
 powershell -ExecutionPolicy Bypass -File docs\design\verify-pembelian-design.ps1
 ```
+
+## Prototipe interaktif
+
+File `.figcraft` ini bukan cuma gambar diam: setiap layar punya **hotspot** yang
+bisa diketuk di mode present, sehingga alur pembelian bisa dicoba seperti
+aplikasi asli.
+
+Isi prototipe:
+
+- 1 flow bernama **Alur pembelian** (`Home -> Pembelian -> Form -> Sheet ->
+  Simpan`); `start` di frame **01 Home** (id 2), jadi presentasi dibuka dari
+  layar Home dan ikon Pembelian diketuk untuk masuk.
+- 35 hotspot (`hot-*`) dengan 35 interaksi `navigate`. Semua tujuan menunjuk ke
+  frame yang benar-benar ada (diperiksa oleh skrip build tahap 3).
+- Transisi per hotspot disetel manual: `push left/right` untuk maju/kembali,
+  `moveIn`/`moveOut` arah bawah untuk sheet, `dissolve` untuk layar keadaan dan
+  lompatan dari frame alur (13).
+
+Daftar lengkap hotspot (semua 35, sesuai isi file):
+
+| Dari | Hotspot | Ke | Transisi |
+| --- | --- | --- | --- |
+| 01 Home | `hot-home-purchases` | 02 Pembelian | push kiri |
+| 02 Pembelian | `hot-purchases-back` | 01 Home | push kanan |
+| 02 Pembelian | `hot-purchases-new`, `hot-purchases-row` | 03 Form | push kiri |
+| 03 Form | `hot-form-back`, `hot-form-save` | 02 Pembelian | push kanan |
+| 03 Form | `hot-form-picker` | 04 Sheet pilih katalog | moveIn bawah |
+| 03 Form | `hot-form-costs` | 05 Sheet biaya/diskon | moveIn bawah |
+| 03 Form | `hot-form-history` | 09 Sheet riwayat harga | moveIn bawah |
+| 04 Sheet katalog | `hot-picker-cancel`, `hot-picker-confirm` | 03 Form | moveOut bawah |
+| 05 Sheet biaya | `hot-cost-close`, `hot-cost-apply` | 03 Form | moveOut bawah |
+| 06 Pengaturan | `hot-settings-back` | 01 Home | push kanan |
+| 06 Pengaturan | `hot-settings-purchases` | 02 Pembelian | push kiri |
+| 07 Katalog jualan | `hot-cat-sale-save`, `hot-cat-sale-cancel` | 11 Katalog daftar | moveOut bawah |
+| 08 Katalog bahan | `hot-cat-mat-save`, `hot-cat-mat-cancel` | 11 Katalog daftar | moveOut bawah |
+| 09 Sheet riwayat | `hot-hist-x`, `hot-hist-close` | 03 Form | moveOut bawah |
+| 10 Keadaan | `hot-state-empty-cta` | 03 Form | push kiri |
+| 10 Keadaan | `hot-state-catalog-cta` | 11 Katalog daftar | push kiri |
+| 10 Keadaan | `hot-state-period-cta`, `hot-state-retry` | 02 Pembelian | dissolve |
+| 11 Katalog daftar | `hot-catalog-back` | 02 Pembelian | push kanan |
+| 11 Katalog daftar | `hot-catalog-newproduct` | 07 Katalog jualan | moveIn bawah |
+| 12 Tablet | `hot-tablet-back`, `hot-tablet-save` | 02 Pembelian | push kanan |
+| 13 Alur navigasi | `hot-flow-home` | 01 Home | dissolve |
+| 13 Alur navigasi | `hot-flow-purchases` | 02 Pembelian | dissolve |
+| 13 Alur navigasi | `hot-flow-form` | 03 Form | dissolve |
+| 13 Alur navigasi | `hot-flow-picker` | 04 Sheet katalog | dissolve |
+| 13 Alur navigasi | `hot-flow-costs` | 05 Sheet biaya | dissolve |
+| 13 Alur navigasi | `hot-flow-history` | 09 Sheet riwayat | dissolve |
+
+Cara present:
+
+```powershell
+D:\app\FigCraft\figcraft.exe D:\projects\shop-yoo\docs\design\pembelian-ux.figcraft
+```
+
+Lalu tekan **Alt+Ctrl+Enter** (FigCraft menyebutnya Alt+Cmd+Enter; di Windows
+`Cmd` = `Ctrl`). Presentasi mulai dari flow **Alur pembelian**, yaitu layar 01
+Home. `Shift+Space` membuka preview mengambang yang ikut berubah saat desain
+diedit.
+
+Link present untuk frame Home (id 2), dari perintah `proto.link`:
+
+```text
+figcraft://present/2
+```
+
+Buka file desain dulu, lalu tempel link itu (atau `proto.present {link}` lewat
+`figcraft-cli`). Skema ini memakai **id frame**, bukan path file, jadi link
+hanya berlaku untuk file yang sama.
+
+Skrip build mengekspor HTML sendiri di tahap 2 lewat perintah
+`file.exportPrototypeHtml` (path keluarannya parameter `-PrototypeHtml`, default
+`docs/design/build/pembelian-ux-prototype.html`). Untuk melewatinya, jalankan
+build dengan `-NoPrototypeHtml`. Ekspor manual setara dengan skrip satu baris:
+
+```powershell
+# PowerShell 5.1: jangan pakai Set-Content -Encoding utf8 (menulis BOM dan
+# membuat figcraft-cli gagal parse). Tulis UTF-8 tanpa BOM.
+$json = '{"command":"file.exportPrototypeHtml","params":{"path":"docs/design/build/pembelian-ux-prototype.html"}}' + "`n"
+[System.IO.File]::WriteAllText("$env:TEMP\export.jsonl", $json, (New-Object System.Text.UTF8Encoding($false)))
+figcraft-cli run "$env:TEMP\export.jsonl" --in docs\design\pembelian-ux.figcraft
+```
+
+HTML hasil ekspor ada di `docs/design/build/pembelian-ux-prototype.html`
+(~1,3 MB, mandiri tanpa server). Direktori `build/` sudah masuk `.gitignore`,
+jadi hasil ekspor tidak ikut ter-commit - jalankan skrip build untuk
+menghasilkannya lagi.
+
+Aturan saat mengubah prototipe:
+
+1. Hotspot harus dibuat **paling akhir** di dalam frame layar (sesudah semua
+   isi), supaya tidak tertutup layer lain.
+2. Kabel pertama antara dua layar yang belum terhubung otomatis memulai flow
+   baru. Karena itu `hot-catalog-back` (layar 11) harus dipasang **sebelum**
+   sheet 07/08; kalau dibalik akan muncul `Flow 2`.
+3. `proto.flow.rename` dijalankan sekali di akhir supaya tetap 1 flow bernama
+   "Alur pembelian".
+4. Tahap 3 skrip build memeriksa jumlah flow, jumlah hotspot, dan bahwa setiap
+   `dest` menunjuk frame valid; exit 1 bila ada yang melenceng.
+
+Build ulang selalu menghasilkan GUID node baru, jadi diff `pembelian-ux.figcraft`
+selalu terlihat berubah walau isinya sama. Struktur hasilnya deterministik:
+setelah semua `guid` dinormalisasi, dua hasil build identik (693 node, 1 flow,
+`next_id` sama).
 
 Skrip verifikasi mengembalikan exit 0 bila bersih, exit 1 bila ada masalah.
 Yang diperiksa:

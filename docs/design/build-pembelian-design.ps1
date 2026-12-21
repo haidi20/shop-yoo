@@ -16,7 +16,9 @@
 #>
 param(
     [string]$FigcraftCli = 'D:\app\FigCraft\figcraft-cli.exe',
-    [string]$Out = (Join-Path $PSScriptRoot 'pembelian-ux.figcraft')
+    [string]$Out = (Join-Path $PSScriptRoot 'pembelian-ux.figcraft'),
+    [string]$PrototypeHtml = (Join-Path $PSScriptRoot 'build/pembelian-ux-prototype.html'),
+    [switch]$NoPrototypeHtml
 )
 
 $ErrorActionPreference = 'Stop'
@@ -177,6 +179,13 @@ function Pill([string]$text, [double]$x, [double]$y, [double]$w, [double]$h,
     return $c
 }
 
+# Hotspot prototipe: persegi tanpa isi, ditaruh paling atas di dalam layar.
+# Namanya dipakai sebagai aria-label di prototype HTML dan sebagai kunci
+# penghubung interaksi pada tahap 2 (§ Prototipe interaktif di bawah).
+function Hotspot([string]$name, [double]$x, [double]$y, [double]$w, [double]$h) {
+    return Rect $name $x $y $w $h ''
+}
+
 # =============================================================== 01 HOME
 $c = @()
 $c += Rect 'home-bg' 0 0 360 800 $bg
@@ -231,6 +240,7 @@ $c += Ell 'fab' 156 724 48 48 $acc
 $c += Vec 'fab-plus' 173 748 'M 0 -7 V 7 M -7 0 H 7' $onacc 2.2
 $c += Txt 'Beranda' 16 764 110 10 $acc 600 'center' 'nav-home'
 $c += Txt 'Pengaturan' 234 764 110 10 $sec 600 'center' 'nav-settings'
+$c += Hotspot 'hot-home-purchases' 8 12 48 48
 Screen '01 Home - ikon Pembelian di header kiri' 0 48 360 800 $c
 
 # =============================================================== 02 PEMBELIAN (daftar)
@@ -290,6 +300,9 @@ $c += PurchaseRow '15/12' '(Tanpa pemasok)' '1 item' 'Rp 62.000' 'Belum bayar' $
 
 $c += Rect 'fab-btn' 16 720 328 52 $acc 14
 $c += Txt '+  Pembelian' 16 736 328 15 $onacc 700 'center' 'fab-btn-text'
+$c += Hotspot 'hot-purchases-back' 4 4 48 48
+$c += Hotspot 'hot-purchases-row' 16 290 328 82
+$c += Hotspot 'hot-purchases-new' 16 716 328 60
 Screen '02 Pembelian - daftar dan ringkasan' 420 48 360 800 $c
 
 # =============================================================== 03 FORM PEMBELIAN
@@ -365,6 +378,11 @@ $c += Txt 'Ongkir motor dari pasar' 30 770 280 13 $sec 400 'left' 'note-value'
 
 $c += Rect 'save-btn' 16 824 328 52 $acc 14
 $c += Txt 'Simpan pembelian' 16 840 328 15 $onacc 700 'center' 'save-btn-text'
+$c += Hotspot 'hot-form-back' 4 4 48 48
+$c += Hotspot 'hot-form-picker' 16 480 328 56
+$c += Hotspot 'hot-form-costs' 16 544 328 60
+$c += Hotspot 'hot-form-history' 16 310 168 32
+$c += Hotspot 'hot-form-save' 16 820 328 60
 Screen '03 Form Pembelian - baru' 840 48 360 900 $c
 
 # =============================================================== 04 SHEET PILIH DARI KATALOG
@@ -420,6 +438,8 @@ $sheet += Marker 7 60 600
 $c += @{ type = 'frame'; x = 0; y = 112; width = 360; height = 688; name = 'picker-sheet'
          props = @{ fills = @($card); cornerRadius = @(20, 20, 0, 0); clip = $true }
          select = $false; children = $sheet }
+$c += Hotspot 'hot-picker-cancel' 8 124 80 36
+$c += Hotspot 'hot-picker-confirm' 168 716 176 52
 Screen '04 Sheet Pilih dari katalog' 1260 48 360 800 $c
 
 # =============================================================== 05 SHEET BIAYA LAIN & DISKON
@@ -452,6 +472,8 @@ $sheet += Txt 'Terapkan' 16 398 328 14 $onacc 700 'center' 'biaya-apply-text'
 $c += @{ type = 'frame'; x = 0; y = 336; width = 360; height = 464; name = 'biaya-sheet'
          props = @{ fills = @($card); cornerRadius = @(20, 20, 0, 0); clip = $true }
          select = $false; children = $sheet }
+$c += Hotspot 'hot-cost-close' 314 348 36 36
+$c += Hotspot 'hot-cost-apply' 16 716 328 56
 Screen '05 Sheet biaya lain dan diskon' 0 1040 360 800 $c
 
 # =============================================================== 06 PENGATURAN
@@ -488,6 +510,8 @@ $c += SettingsRow 'Versi aplikasi' '1.6.0 (28)' 492 $false $false
 $c += Rect 'note-card' 16 576 328 72 $card 12
 $c += Txt 'Jalur kedua' 30 590 200 11 $acc 700 'left' 'note-title'
 $c += Txt 'Pintu utama tetap ikon Pembelian di header Home. Baris ini untuk yang mencari lewat Pengaturan.' 30 608 300 11 $sec 400 'left' 'note-body'
+$c += Hotspot 'hot-settings-back' 4 4 48 48
+$c += Hotspot 'hot-settings-purchases' 16 282 328 62
 Screen '06 Pengaturan - baris Pembelian' 420 1040 360 800 $c
 
 # =============================================================== 07 KATALOG - PRODUK JUALAN
@@ -543,6 +567,8 @@ $sheet += Txt 'Default ON: perilaku lama tidak berubah. Bahan yang tidak dijual 
 $c += @{ type = 'frame'; x = 0; y = 56; width = 360; height = 744; name = 'catalog-sheet-sale'
          props = @{ fills = @($card); cornerRadius = @(20, 20, 0, 0); clip = $true }
          select = $false; children = $sheet }
+$c += Hotspot 'hot-cat-sale-cancel' 8 64 80 36
+$c += Hotspot 'hot-cat-sale-save' 16 504 328 56
 Screen '07 Katalog - produk jualan' 840 1040 360 800 $c
 
 # =============================================================== 08 KATALOG - BAHAN
@@ -604,6 +630,8 @@ $sheet += Txt 'Harga 0 ditampilkan - supaya tidak terlihat seperti produk gratis
 $c += @{ type = 'frame'; x = 0; y = 56; width = 360; height = 744; name = 'catalog-sheet-material'
          props = @{ fills = @($card); cornerRadius = @(20, 20, 0, 0); clip = $true }
          select = $false; children = $sheet }
+$c += Hotspot 'hot-cat-mat-cancel' 8 64 80 36
+$c += Hotspot 'hot-cat-mat-save' 16 578 328 56
 Screen '08 Katalog - bahan (tanpa harga jual)' 1260 1040 360 800 $c
 
 # =============================================================== 09 SHEET RIWAYAT HARGA
@@ -637,6 +665,8 @@ $sheet += Marker 5 336 66
 $c += @{ type = 'frame'; x = 0; y = 380; width = 360; height = 420; name = 'history-sheet'
          props = @{ fills = @($card); cornerRadius = @(20, 20, 0, 0); clip = $true }
          select = $false; children = $sheet }
+$c += Hotspot 'hot-hist-x' 310 392 40 40
+$c += Hotspot 'hot-hist-close' 16 706 328 56
 Screen '09 Sheet riwayat harga per pemasok' 0 1904 360 800 $c
 
 # =============================================================== 10 STATES
@@ -692,6 +722,10 @@ $p5 = @(
     (Txt 'Buka Katalog' 88 88 152 12 $onacc 700 'center' 'st-5-btn-txt')
 )
 $c += Card 'state-empty-catalog' 16 638 328 140 $p5
+$c += Hotspot 'hot-state-empty-cta' 108 122 144 32
+$c += Hotspot 'hot-state-period-cta' 88 264 184 42
+$c += Hotspot 'hot-state-retry' 262 552 72 38
+$c += Hotspot 'hot-state-catalog-cta' 100 712 160 42
 Screen '10 Keadaan kosong, memuat, dan gagal' 420 1904 360 800 $c
 
 # =============================================================== 11 KATALOG - DAFTAR
@@ -720,6 +754,8 @@ $c += Rect 'cat-note-card' 16 404 328 84 $card 12
 $c += Txt 'Label bahan' 30 418 200 11 $acc 700 'left' 'cat-note-t'
 $c += Txt 'Baris dengan visible_in_order = 0 diberi label bahan dan tidak muncul di form order.' 30 436 300 10 $sec 400 'left' 'cat-note-b'
 $c += Txt 'Harga 0 untuk bahan tampil sebagai - bukan Rp 0.' 30 458 300 10 $sec 400 'left' 'cat-note-b2'
+$c += Hotspot 'hot-catalog-back' 4 4 48 48
+$c += Hotspot 'hot-catalog-newproduct' 212 10 144 40
 Screen '11 Katalog - label bahan di daftar' 840 1904 360 800 $c
 
 # =============================================================== 12 TABLET
@@ -775,6 +811,8 @@ $c += Rect 'tab-save' 538 300 260 48 $acc 12
 $c += Txt 'Simpan pembelian' 538 314 260 14 $onacc 700 'center' 'tab-save-t'
 $c += Divider 520 40 296
 $c += Txt 'Lebar >= 840 dp: form dua kolom, bukan satu kolom melebar.' 24 470 464 10 $sec 400 'left' 'tab-note'
+$c += Hotspot 'hot-tablet-back' 8 4 56 48
+$c += Hotspot 'hot-tablet-save' 534 296 268 56
 Screen '12 Form Pembelian - tablet 840 dp' 1260 1904 840 620 $c
 
 # =============================================================== 13 ALUR NAVIGASI
@@ -810,6 +848,12 @@ $c += Txt '2  Baris Pembelian di Pengaturan (jalur kedua)' 24 360 520 11 $sec 40
 $c += Txt 'Back' 24 392 200 11 $acc 700 'left' 'flow-legend-2'
 $c += Txt 'Form -> Pembelian (konfirmasi bila ada isian), Pembelian -> Home atau Pengaturan sesuai asal.' 24 412 700 11 $sec 400 'left' 'flow-l3'
 $c += Txt 'Sheet katalog / biaya -> kembali ke form tanpa kehilangan isian.' 24 432 700 11 $sec 400 'left' 'flow-l4'
+$c += Hotspot 'hot-flow-home' 24 56 150 48
+$c += Hotspot 'hot-flow-purchases' 24 148 150 48
+$c += Hotspot 'hot-flow-form' 250 148 150 48
+$c += Hotspot 'hot-flow-picker' 476 148 150 48
+$c += Hotspot 'hot-flow-costs' 250 240 150 48
+$c += Hotspot 'hot-flow-history' 476 240 150 48
 Screen '13 Alur navigasi' 420 2768 760 520 $c
 
 # =============================================================== 14 TOKEN & TIPOGRAFI
@@ -903,39 +947,244 @@ $c += Txt 'Belum termasuk di v1: stok, jatuh tempo utang, foto nota, tab Laporan
 Screen '15 Catatan keputusan' 1260 2768 520 620 $c
 
 # ------------------------------------------------------------------- eksekusi
-$lines = New-Object System.Collections.Generic.List[string]
-$labels = New-Object System.Collections.Generic.List[string]
-
-foreach ($cmd in $script:cmds) {
-    $obj = [ordered]@{ command = $cmd.command; params = $cmd.params }
-    $lines.Add(($obj | ConvertTo-Json -Depth 40 -Compress))
-    $labels.Add($cmd.label)
+function Write-ScriptFile([object[]]$items, [string]$name) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $labels = New-Object System.Collections.Generic.List[string]
+    foreach ($cmd in $items) {
+        $obj = [ordered]@{ command = $cmd.command; params = $cmd.params }
+        $lines.Add(($obj | ConvertTo-Json -Depth 40 -Compress))
+        $labels.Add($cmd.label)
+    }
+    $path = Join-Path ([System.IO.Path]::GetTempPath()) $name
+    [System.IO.File]::WriteAllLines($path, $lines, (New-Object System.Text.UTF8Encoding($false)))
+    return [pscustomobject]@{ path = $path; labels = $labels }
 }
 
-$scriptPath = Join-Path ([System.IO.Path]::GetTempPath()) 'figcraft-pembelian-script.jsonl'
-[System.IO.File]::WriteAllLines($scriptPath, $lines, (New-Object System.Text.UTF8Encoding($false)))
+function Invoke-Figcraft([string]$scriptPath, $labels, [string[]]$extraArgs) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $runOutput = & $FigcraftCli run $scriptPath @extraArgs 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+
+    if ($code -ne 0) {
+        $err = ($runOutput | Out-String)
+        if ($err -match 'step (\d+)') {
+            $i = [int]$Matches[1]
+            if ($i -lt $labels.Count) {
+                Write-Host ("GAGAL di step {0} - {1}" -f $i, $labels[$i]) -ForegroundColor Red
+            }
+        }
+        Write-Host $err
+        exit $code
+    }
+}
 
 $outDir = Split-Path -Parent $Out
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
 
-Write-Host ("perintah: {0}  ->  {1}" -f $script:cmds.Count, $Out)
+$tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) 'figcraft-pembelian'
+if (-not (Test-Path $tmpDir)) { New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null }
+
+# ---------------------------------------------------------------- tahap 1: layar
+$stage1 = Write-ScriptFile $script:cmds 'figcraft-pembelian-1.jsonl'
+$stage1File = Join-Path $tmpDir 'stage1.figcraft'
+
+Write-Host ("layar: {0} perintah  ->  {1}" -f $script:cmds.Count, $Out)
+Invoke-Figcraft $stage1.path $stage1.labels @('--out', $stage1File)
+
+# ------------------------------------------------------------ tahap 2: prototipe
+# Id node baru diketahui setelah tahap 1, jadi peta nama -> id dibaca dari
+# hasil konversi JSON. Dengan begitu interaksi tidak bergantung pada urutan id.
+$dump = Join-Path $tmpDir 'stage1.json'
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-$runOutput = & $FigcraftCli run $scriptPath --out $Out 2>&1
+& $FigcraftCli convert $stage1File $dump 2>&1 | Out-Null
 $code = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
+if ($code -ne 0 -or -not (Test-Path $dump)) { throw 'konversi tahap 1 ke JSON gagal' }
 
-if ($code -ne 0) {
-    $err = ($runOutput | Out-String)
-    if ($err -match 'step (\d+)') {
-        $i = [int]$Matches[1]
-        Write-Host ("GAGAL di step {0} - {1}" -f $i, $labels[$i]) -ForegroundColor Red
-    }
-    Write-Host $err
-    exit $code
+$doc = [System.IO.File]::ReadAllText($dump, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+$idByName = @{}
+foreach ($prop in $doc.nodes.PSObject.Properties) {
+    $n = $prop.Value
+    if ($n.name) { $idByName[[string]$n.name] = [int]$n.id }
 }
 
+function Id-Of([string]$name) {
+    if (-not $idByName.ContainsKey($name)) {
+        throw "node '$name' tidak ditemukan; periksa tabel \$proto"
+    }
+    return $idByName[$name]
+}
+
+$proto = @(
+    # Home -> Pembelian / Pengaturan
+    @{ from = 'hot-home-purchases'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushLeft' }
+    # Pembelian
+    @{ from = 'hot-purchases-back'; to = '01 Home - ikon Pembelian di header kiri'; fx = 'pushRight' }
+    @{ from = 'hot-purchases-new'; to = '03 Form Pembelian - baru'; fx = 'pushLeft' }
+    @{ from = 'hot-purchases-row'; to = '03 Form Pembelian - baru'; fx = 'pushLeft' }
+    # Form Pembelian
+    @{ from = 'hot-form-back'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushRight' }
+    @{ from = 'hot-form-picker'; to = '04 Sheet Pilih dari katalog'; fx = 'sheetUp' }
+    @{ from = 'hot-form-costs'; to = '05 Sheet biaya lain dan diskon'; fx = 'sheetUp' }
+    @{ from = 'hot-form-history'; to = '09 Sheet riwayat harga per pemasok'; fx = 'sheetUp' }
+    @{ from = 'hot-form-save'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushRight' }
+    # Sheet
+    @{ from = 'hot-picker-cancel'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    @{ from = 'hot-picker-confirm'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    @{ from = 'hot-cost-close'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    @{ from = 'hot-cost-apply'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    @{ from = 'hot-hist-x'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    @{ from = 'hot-hist-close'; to = '03 Form Pembelian - baru'; fx = 'sheetDown' }
+    # Pengaturan
+    @{ from = 'hot-settings-back'; to = '01 Home - ikon Pembelian di header kiri'; fx = 'pushRight' }
+    @{ from = 'hot-settings-purchases'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushLeft' }
+    # Katalog. Urutan penting: layar 11 harus masuk prototipe lebih dulu lewat
+    # hot-catalog-back, baru sheet 07/08 menyambung ke sana. Kalau dibalik,
+    # FigCraft menganggap 07/08 belum punya kabel dan memulai flow kedua.
+    @{ from = 'hot-catalog-back'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushRight' }
+    @{ from = 'hot-catalog-newproduct'; to = '07 Katalog - produk jualan'; fx = 'sheetUp' }
+    @{ from = 'hot-cat-sale-save'; to = '11 Katalog - label bahan di daftar'; fx = 'sheetDown' }
+    @{ from = 'hot-cat-sale-cancel'; to = '11 Katalog - label bahan di daftar'; fx = 'sheetDown' }
+    @{ from = 'hot-cat-mat-save'; to = '11 Katalog - label bahan di daftar'; fx = 'sheetDown' }
+    @{ from = 'hot-cat-mat-cancel'; to = '11 Katalog - label bahan di daftar'; fx = 'sheetDown' }
+    # Keadaan kosong/gagal
+    @{ from = 'hot-state-empty-cta'; to = '03 Form Pembelian - baru'; fx = 'pushLeft' }
+    @{ from = 'hot-state-period-cta'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'dissolve' }
+    @{ from = 'hot-state-retry'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'dissolve' }
+    @{ from = 'hot-state-catalog-cta'; to = '11 Katalog - label bahan di daftar'; fx = 'pushLeft' }
+    # Tablet
+    @{ from = 'hot-tablet-back'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushRight' }
+    @{ from = 'hot-tablet-save'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'pushRight' }
+    # Peta alur -> layar sebenarnya
+    @{ from = 'hot-flow-home'; to = '01 Home - ikon Pembelian di header kiri'; fx = 'dissolve' }
+    @{ from = 'hot-flow-purchases'; to = '02 Pembelian - daftar dan ringkasan'; fx = 'dissolve' }
+    @{ from = 'hot-flow-form'; to = '03 Form Pembelian - baru'; fx = 'dissolve' }
+    @{ from = 'hot-flow-picker'; to = '04 Sheet Pilih dari katalog'; fx = 'dissolve' }
+    @{ from = 'hot-flow-costs'; to = '05 Sheet biaya lain dan diskon'; fx = 'dissolve' }
+    @{ from = 'hot-flow-history'; to = '09 Sheet riwayat harga per pemasok'; fx = 'dissolve' }
+)
+
+$motion = @{
+    pushLeft   = @{ transition = @{ type = 'push'; direction = 'left' };  durationMs = 280 }
+    pushRight  = @{ transition = @{ type = 'push'; direction = 'right' }; durationMs = 260 }
+    sheetUp    = @{ transition = @{ type = 'moveIn'; direction = 'bottom' }; durationMs = 240 }
+    sheetDown  = @{ transition = @{ type = 'moveOut'; direction = 'bottom' }; durationMs = 220 }
+    dissolve   = @{ transition = @{ type = 'dissolve' }; durationMs = 200 }
+}
+
+$stage2cmds = New-Object System.Collections.Generic.List[object]
+foreach ($p in $proto) {
+    $src = Id-Of $p.from
+    $dst = Id-Of $p.to
+    $fx = $motion[$p.fx]
+    $stage2cmds.Add([pscustomobject]@{
+        label   = ('interaksi ' + $p.from)
+        command = 'proto.interaction.add'
+        params  = @{
+            id         = $src
+            trigger    = @{ type = 'onClick' }
+            action     = @{ type = 'navigate'; dest = $dst }
+            transition = $fx.transition
+            durationMs = $fx.durationMs
+            easing     = 'easeOut'
+        }
+    })
+}
+
+$homeId = Id-Of '01 Home - ikon Pembelian di header kiri'
+$stage2cmds.Add([pscustomobject]@{
+    label   = 'nama alur'
+    command = 'proto.flow.rename'
+    params  = @{
+        start       = $homeId
+        name        = 'Alur pembelian'
+        description = 'Home -> Pembelian -> Form -> Sheet -> Simpan. Setiap kotak di frame 13 juga bisa diketuk.'
+        formatted   = $false
+    }
+})
+
+if (-not $NoPrototypeHtml) {
+    $htmlDir = Split-Path -Parent $PrototypeHtml
+    if (-not (Test-Path $htmlDir)) { New-Item -ItemType Directory -Path $htmlDir -Force | Out-Null }
+    $stage2cmds.Add([pscustomobject]@{
+        label   = 'ekspor prototype HTML'
+        command = 'file.exportPrototypeHtml'
+        params  = @{ path = $PrototypeHtml }
+    })
+}
+
+$stage2 = Write-ScriptFile $stage2cmds 'figcraft-pembelian-2.jsonl'
+Invoke-Figcraft $stage2.path $stage2.labels @('--in', $stage1File, '--out', $Out)
+
 $file = Get-Item $Out
-Write-Host ("OK  {0}  {1:N0} KB" -f $file.Name, ($file.Length / 1KB))
-Write-Host ("skrip: {0}" -f $scriptPath)
+Write-Host ("OK  {0}  {1:N0} KB  ({2} interaksi)" -f $file.Name, ($file.Length / 1KB), $proto.Count)
+Write-Host ("skrip: {0}" -f $stage2.path)
+if (-not $NoPrototypeHtml -and (Test-Path $PrototypeHtml)) {
+    $html = Get-Item $PrototypeHtml
+    Write-Host ("prototipe HTML: {0}  {1:N0} KB" -f $html.Name, ($html.Length / 1KB))
+}
+
+# ------------------------------------------------------- tahap 3: cek prototipe
+# FigCraft memulai flow baru setiap kali sebuah kabel pertama menghubungkan dua
+# layar yang belum punya kabel. Urutan $proto disusun agar hanya ada satu flow;
+# pemeriksaan ini menangkap kalau urutan itu berubah tanpa disadari.
+$finalDump = Join-Path $tmpDir 'final.json'
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $FigcraftCli convert $Out $finalDump 2>&1 | Out-Null
+$code = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($code -ne 0 -or -not (Test-Path $finalDump)) { throw 'konversi hasil akhir ke JSON gagal' }
+
+$final = [System.IO.File]::ReadAllText($finalDump, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+$pageId = [int](@($final.pages)[0])
+$page = $final.nodes.PSObject.Properties | Where-Object { [int]$_.Value.id -eq $pageId } | ForEach-Object { $_.Value }
+if (-not $page) { throw ("halaman {0} tidak ada di dump" -f $pageId) }
+$flows = @($page.flows)
+$idToName = @{}
+foreach ($prop in $final.nodes.PSObject.Properties) {
+    if ($prop.Value.name) { $idToName[[string]$prop.Value.id] = [string]$prop.Value.name }
+}
+
+$problems = New-Object System.Collections.Generic.List[string]
+if ($flows.Count -ne 1) {
+    foreach ($f in $flows) {
+        $startName = if ($idToName.ContainsKey([string]$f.start)) { $idToName[[string]$f.start] } else { $f.start }
+        $problems.Add(("flow tambahan: '{0}' mulai di {1}" -f $f.name, $startName))
+    }
+}
+$startName = if ($idToName.ContainsKey([string]$flows[0].start)) { $idToName[[string]$flows[0].start] } else { '' }
+if ($startName -ne '01 Home - ikon Pembelian di header kiri') {
+    $problems.Add(("flow harus mulai di Home, bukan di '{0}'" -f $startName))
+}
+
+$hotspots = @($final.nodes.PSObject.Properties | Where-Object { $_.Value.name -like 'hot-*' } | ForEach-Object { $_.Value })
+foreach ($h in $hotspots) {
+    if (-not $h.interactions -or @($h.interactions).Count -eq 0) {
+        $problems.Add(("hotspot tanpa interaksi: {0}" -f $h.name))
+        continue
+    }
+    foreach ($it in @($h.interactions)) {
+        foreach ($a in @($it.actions)) {
+            if ($a.type -ne 'navigate') { continue }
+            $target = $final.nodes.PSObject.Properties | Where-Object { [int]$_.Value.id -eq [int]$a.dest }
+            if (-not $target) {
+                $problems.Add(("tujuan hilang: {0} -> {1}" -f $h.name, $a.dest))
+            } elseif ($target.Value.type -ne 'frame') {
+                $problems.Add(("tujuan bukan layar: {0} -> {1} ({2})" -f $h.name, $target.Value.name, $target.Value.type))
+            }
+        }
+    }
+}
+
+if ($problems.Count -eq 0) {
+    Write-Host ("prototipe: 1 flow '{0}', {1} hotspot aktif" -f $flows[0].name, $hotspots.Count)
+} else {
+    foreach ($p in $problems) { Write-Host ("  - " + $p) -ForegroundColor Yellow }
+    Write-Host ("{0} masalah prototipe" -f $problems.Count) -ForegroundColor Yellow
+    exit 1
+}
 
