@@ -78,6 +78,9 @@ Keputusan: **opsi A**, dengan pagar keselamatan di bagian 6.
   `INSERT`, `UPDATE`, atau migrasi.
 - Room sudah memakai WAL, sehingga pembaca tidak memblokir penulis.
   Set `PRAGMA busy_timeout = 5000`.
+  Catatan (2026-12-21): klaim "Room sudah memakai WAL" belum ditegakkan di kode -
+  `MonitorDatabase.create` tidak memasang `setJournalMode`, jadi ini mengandalkan
+  default Room. Lihat `docs/kotlin-rust-boundary.md` F-08.
 - Setiap pemanggilan laporan membuka koneksi sendiri di thread background
   (bukan main thread). `rusqlite::Connection` tidak `Sync`, jadi tidak dibagi
   antar thread.
