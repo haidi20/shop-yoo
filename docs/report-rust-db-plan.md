@@ -88,6 +88,18 @@ Keputusan: **opsi A**, dengan pagar keselamatan di bagian 6.
   ("perbarui aplikasi"), bukan laporan kosong atau salah.
 - Path DB diberikan Kotlin dari `context.getDatabasePath(...)`; tidak ada path
   yang ditulis di kode Rust.
+- **Cap rentang**: satu laporan hanya boleh memindai `MAX_RANGE_DAYS = 366`
+  hari (satu tahun kabisat). Picker di UI menolak rentang lebih panjang
+  sebelum panggilan FFI ("Rentang maksimal 1 tahun"), dan Rust tetap
+  memvalidasi `PeriodBounds` sebagai jaring pengaman untuk pemanggil yang
+  menyusun bounds sendiri (`ReportError::RangeTooLong`). Batas ini menjaga
+  laporan tetap "laporan", bukan ekspor seluruh riwayat.
+- **Pembatalan**: pembacaan berjalan blocking di dalam SQLite, jadi coroutine
+  cancellation tidak bisa menyentuhnya. Kotlin memegang `ReportCancelToken`
+  untuk panggilan yang sedang berjalan dan memanggil `cancel()` saat filter
+  berubah atau layar ditutup; Rust memeriksa flag itu di antara halaman dan
+  mengembalikan `ReportError::Cancelled`. Token hanya bisa dibatalkan, tidak
+  di-reset: setiap pembacaan baru membuat token baru.
 
 ## 7. Query tanpa SELECT all
 
@@ -125,6 +137,9 @@ Aturan:
   di SQL maupun di akumulator, sehingga baris yang dihitung sama dengan baris
   yang di-`WHERE`.
 - Ukuran halaman default 500 pesanan, dapat diubah Rust.
+- `MAX_PAGES` (200 000) berhenti dengan `ReportError::PageLimitReached`, bukan
+  `MalformedRow`: barisnya sehat, hanya walk-nya yang terlalu panjang, sehingga
+  UI tidak pernah bilang "data rusak" saat datanya baik-baik saja.
 - `has_more` diketahui dengan meminta `limit + 1` baris lalu memotong.
 - Cursor gabungan `(created_at, id)` mencegah baris terlewat atau dobel saat
   ada beberapa pesanan dengan timestamp sama.
@@ -159,6 +174,16 @@ impl ReportEngine {
         bounds: PeriodBounds,
         hidden_product_ids: Vec<String>,
     ) -> Result<ReportResult, ReportError>;
+
+    // Jalur yang dipakai layar Laporan: sama dengan di atas, tetapi bisa
+    // dihentikan di antara halaman lewat handle yang dipegang Kotlin.
+    fn summarize_from_db_bounds_cancellable(
+        &self,
+        db_path: String,
+        bounds: PeriodBounds,
+        hidden_product_ids: Vec<String>,
+        cancel: Arc<ReportCancelToken>,
+    ) -> Result<ReportResult, ReportError>;
 }
 ```
 
@@ -174,6 +199,15 @@ impl ReportEngine {
 - API lama (`summarizeTransactions`, `summarizeProducts`) tetap dipertahankan
   untuk test dan paritas, dan `summarize_from_db` tetap ada untuk pemanggil
   yang hanya punya `ReportPeriod`.
+- `ReportCancelToken` diekspor sebagai `uniffi::Object` dengan konstruktor
+  `new()`, `cancel()`, dan `is_cancelled()`; dua handle menunjuk flag atomic
+  yang sama. `summarize_from_db_bounds_cancellable` mengembalikan
+  `ReportError::Cancelled` (tidak pernah laporan setengah jadi) setelah paling
+  banyak satu halaman terbuang.
+- Satu panggilan `summarize_from_db_bounds*` sudah mengisi kedua tab. Bila
+  filter Transaksi dan Per Produk sama, Kotlin hanya memanggil sekali; bila
+  berbeda, tab kedua memakai token yang sama sehingga keduanya ikut berhenti
+  saat filter berubah.
 
 ## 10. Perubahan Rust
 
@@ -190,6 +224,8 @@ impl ReportEngine {
    penanda ada halaman berikutnya.
 4. Guard: batas iterasi untuk mencegah loop tak berujung.
 5. Error terstruktur: DB tidak ada, schema tidak didukung, DB terkunci, overflow.
+6. Validasi panjang rentang (`MAX_RANGE_DAYS`) sebelum baris pertama dibaca,
+   dan pengecekan `CancelToken` di setiap awal halaman.
 
 ## 11. Perubahan Kotlin
 
@@ -214,6 +250,14 @@ impl ReportEngine {
 - **DB terkunci saat penulisan**: busy_timeout 5 detik, lalu error yang bisa
   di-retry.
 - **Schema lebih baru dari aplikasi**: error "perbarui aplikasi".
+- **Rentang terlalu panjang**: picker menolak > 366 hari; bila tetap sampai ke
+  Rust, `RangeTooLong { days, max_days }` dan UI menyarankan memperkecil
+  rentang, bukan menampilkan laporan kosong.
+- **Filter berubah saat laporan masih dihitung**: token lama dibatalkan,
+  pembacaan berhenti di batas halaman, hasilnya `Cancelled` dan tidak pernah
+  ditampilkan; layar mempertahankan hasil terakhir sampai hasil baru siap.
+- **Walk terlalu panjang**: `PageLimitReached { pages }` dengan pesan
+  "Terlalu banyak pesanan, perkecil rentangnya" (bukan "data rusak").
 
 ## 13. Target performa dan memory
 

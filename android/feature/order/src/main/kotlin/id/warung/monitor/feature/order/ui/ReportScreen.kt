@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.REPORT_MAX_RANGE_DAYS
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
@@ -301,6 +302,9 @@ private fun ReportLoadBanner(
         is ReportLoadState.Unavailable ->
             Triple(REPORT_UNAVAILABLE_TITLE, state.reason, false)
         is ReportLoadState.Ready -> return
+        // A cancelled read never reaches the screen: the route keeps the last
+        // answer while the newer period is computed.
+        ReportLoadState.Cancelled -> return
     }
     Column(
         modifier = Modifier
@@ -369,6 +373,9 @@ private fun ReportFilterRow(
     tagPrefix: String,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
+    // A rejected range keeps the dialog open and says why; silently dropping
+    // the tap looked like the picker was broken.
+    var rangeError by rememberSaveable { mutableStateOf<String?>(null) }
     val options = listOf(
         ReportPreset.Today to "Hari ini",
         ReportPreset.Week to "Minggu ini",
@@ -425,7 +432,10 @@ private fun ReportFilterRow(
             initialSelectedEndDateMillis = initialEnd,
         )
         DatePickerDialog(
-            onDismissRequest = { picking = false },
+            onDismissRequest = {
+                picking = false
+                rangeError = null
+            },
             confirmButton = {
                 TextButton(
                     enabled = picker.selectedStartDateMillis != null &&
@@ -435,15 +445,22 @@ private fun ReportFilterRow(
                         val start = picker.selectedStartDateMillis
                         val end = picker.selectedEndDateMillis
                         if (start != null && end != null) {
-                            onChange(
-                                state.copy(
-                                    preset = ReportPreset.Range,
-                                    start = epochDay(start),
-                                    end = epochDay(end),
-                                ),
-                            )
+                            val startDay = epochDay(start)
+                            val endDay = epochDay(end)
+                            if (rangeTooLong(startDay, endDay)) {
+                                rangeError = "Rentang maksimal 1 tahun"
+                            } else {
+                                onChange(
+                                    state.copy(
+                                        preset = ReportPreset.Range,
+                                        start = startDay,
+                                        end = endDay,
+                                    ),
+                                )
+                                rangeError = null
+                                picking = false
+                            }
                         }
-                        picking = false
                     },
                 ) {
                     // Name the exact days in the button: the chip label is
@@ -461,19 +478,43 @@ private fun ReportFilterRow(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { picking = false },
+                    onClick = {
+                        picking = false
+                        rangeError = null
+                    },
                     modifier = Modifier.testTag("report-range-cancel"),
                 ) { Text("Batal") }
             },
         ) {
-            DateRangePicker(
-                state = picker,
-                modifier = Modifier.testTag("report-range-picker"),
-                showModeToggle = false,
-            )
+            Column {
+                DateRangePicker(
+                    state = picker,
+                    modifier = Modifier.testTag("report-range-picker"),
+                    showModeToggle = false,
+                )
+                rangeError?.let { message ->
+                    Text(
+                        text = message,
+                        color = colors.accent,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                            .testTag("report-range-error"),
+                    )
+                }
+            }
         }
     }
 }
+
+/**
+ * Whether an inclusive day range is longer than the report cap.
+ *
+ * The count is inclusive (`1 Jan`..`1 Jan` is one day), so a leap year of
+ * 366 days is allowed and 367 is refused, matching the Rust backstop.
+ */
+internal fun rangeTooLong(start: LocalDate, end: LocalDate): Boolean =
+    if (end.isBefore(start)) false else start.datesUntil(end).count() + 1 > REPORT_MAX_RANGE_DAYS
 
 /** Local day of a UTC-midnight millis value, as the Material picker returns it. */
 private fun epochDay(utcMidnightMillis: Long): LocalDate =

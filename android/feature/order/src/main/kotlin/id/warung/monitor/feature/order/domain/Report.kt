@@ -10,6 +10,15 @@ package id.warung.monitor.feature.order.domain
  */
 enum class ReportPreset { Today, Week, Month, Range }
 
+/**
+ * Longest `Range` the picker accepts, in days, inclusive.
+ *
+ * Matches `report-engine`'s `MAX_RANGE_DAYS`: a leap year. A longer window
+ * turns a report into a full export, so the picker refuses it before Rust
+ * has to.
+ */
+const val REPORT_MAX_RANGE_DAYS: Long = 366
+
 /** One period request, judged in the store's zone. */
 data class ReportPeriod(
     val preset: ReportPreset,
@@ -123,6 +132,30 @@ class ReportFailure(
 ) : Exception(message, cause)
 
 /**
+ * A read stopped because its [ReportCancelHandle] was cancelled.
+ *
+ * Kept apart from [ReportFailure]: the cashier asked for a newer period, so
+ * the screen must drop this answer instead of showing "laporan dibatalkan" as
+ * an error.
+ */
+class ReportCancelled(
+    message: String = "Perhitungan laporan dibatalkan",
+) : Exception(message)
+
+/**
+ * Handle that stops a report read between two database pages.
+ *
+ * The engine call blocks inside SQLite and has no suspension point, so a
+ * coroutine cancellation cannot reach it. The screen keeps this handle for the
+ * call in flight and cancels it when the filter changes or the screen closes.
+ * A handle is only ever cancelled, never reused; the next read asks for a new
+ * one through [ReportEngine.newCancelHandle].
+ */
+interface ReportCancelHandle {
+    fun cancel()
+}
+
+/**
  * Report maths, implemented by the Rust engine in the app module.
  *
  * Calls may be expensive: implementations must run them off the main thread.
@@ -155,4 +188,29 @@ interface ReportEngine {
         bounds: PeriodBounds,
         hiddenProductIds: Set<String>,
     ): ReportResult
+
+    /**
+     * Creates a handle for the next read.
+     *
+     * The default is a no-op handle so a test double that does not model
+     * cancellation keeps working; the Rust engine returns a real flag.
+     */
+    fun newCancelHandle(): ReportCancelHandle = object : ReportCancelHandle {
+        override fun cancel() = Unit
+    }
+
+    /**
+     * Same result as [summarizeFromDbBounds], but stops between pages once
+     * [cancel] is cancelled.
+     *
+     * A cancelled read throws [ReportFailure]; it never returns half a period.
+     * The default ignores cancellation, which is what an engine without a
+     * native reader can do; the Rust engine overrides it.
+     */
+    fun summarizeFromDbBoundsCancellable(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+        cancel: ReportCancelHandle,
+    ): ReportResult = summarizeFromDbBounds(dbPath, bounds, hiddenProductIds)
 }

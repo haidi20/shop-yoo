@@ -9,6 +9,7 @@
 //! of FFI annotations; conversions live at the bottom of this file.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 use report_engine as engine;
 
@@ -30,6 +31,17 @@ pub enum ReportError {
         /// Short explanation, e.g. `start is after end`.
         reason: String,
     },
+    /// The window is longer than the app allows in one report.
+    #[error("report range covers {days} days, more than the {max_days} allowed")]
+    RangeTooLong {
+        /// Length of the rejected window, in days.
+        days: i64,
+        /// Longest window this build accepts.
+        max_days: i64,
+    },
+    /// The reader was stopped by its cancel token between two pages.
+    #[error("report read was cancelled")]
+    Cancelled,
     /// A sum no longer fits in `i64`/`u64`.
     #[error("report total overflowed")]
     Overflow,
@@ -48,6 +60,12 @@ pub enum ReportError {
     /// A stored value could not be read as the expected type.
     #[error("report database row is malformed")]
     MalformedRow,
+    /// The reader hit its page budget before the period ended.
+    #[error("report reader stopped after {pages} pages")]
+    PageLimitReached {
+        /// Page budget the reader was given.
+        pages: u32,
+    },
 }
 
 impl ReportError {
@@ -56,12 +74,15 @@ impl ReportError {
         match self {
             Self::InvalidZone { .. } => "Zona waktu tidak dikenal",
             Self::InvalidRange { .. } => "Rentang tanggal tidak valid",
+            Self::RangeTooLong { .. } => "Rentang terlalu panjang, perkecil rentangnya",
+            Self::Cancelled => "Perhitungan laporan dibatalkan",
             Self::Overflow => "Angka laporan terlalu besar",
             Self::Internal => "Terjadi kesalahan internal",
             Self::DatabaseUnavailable => "Data pesanan tidak bisa dibaca",
             Self::UnsupportedSchema => "Perbarui aplikasi",
             Self::DatabaseBusy => "Data sedang dipakai, coba lagi",
             Self::MalformedRow => "Data pesanan rusak",
+            Self::PageLimitReached { .. } => "Terlalu banyak pesanan, perkecil rentangnya",
         }
     }
 }
@@ -249,6 +270,44 @@ pub fn report_period_bounds(period: ReportPeriod) -> Result<PeriodBounds, Report
     guard(|| Ok(engine::period_bounds(&period.into())?.into()))
 }
 
+/// Handle that lets Kotlin stop a running report between pages.
+///
+/// A report call blocks inside SQLite with no suspension point, so a
+/// coroutine cancellation cannot reach it. Kotlin keeps this handle for the
+/// call in flight and calls [`ReportCancelToken::cancel`] when the user
+/// changes the filter or leaves the screen; the read then returns
+/// [`ReportError::Cancelled`] after at most one page.
+///
+/// The handle is only ever cancelled, never reset: a new report creates a new
+/// token.
+#[derive(Debug, Clone, uniffi::Object)]
+pub struct ReportCancelToken {
+    inner: engine::CancelToken,
+}
+
+#[uniffi::export]
+impl ReportCancelToken {
+    /// Creates a token that is not cancelled.
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: engine::CancelToken::new(),
+        })
+    }
+
+    /// Asks the running report to stop at its next page boundary.
+    ///
+    /// Calling it twice, or calling it when no report runs, changes nothing.
+    pub fn cancel(&self) {
+        self.inner.cancel();
+    }
+
+    /// Whether [`ReportCancelToken::cancel`] has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.is_cancelled()
+    }
+}
+
 /// Totals for the Transactions tab.
 #[uniffi::export]
 pub fn summarize_transactions(
@@ -324,16 +383,49 @@ pub fn summarize_from_db_bounds(
     })
 }
 
+/// Both tabs for a window Kotlin resolved, stoppable between pages.
+///
+/// Same result as [`summarize_from_db_bounds`]; `cancel` is only consulted
+/// between pages. A cancelled read returns [`ReportError::Cancelled`] instead
+/// of a partial report, so the UI never shows half a period.
+#[uniffi::export]
+pub fn summarize_from_db_bounds_cancellable(
+    db_path: String,
+    bounds: PeriodBounds,
+    hidden_product_ids: Vec<String>,
+    cancel: Arc<ReportCancelToken>,
+) -> Result<ReportResult, ReportError> {
+    guard(|| {
+        let result = engine::summarize_from_db_cancellable(
+            std::path::Path::new(&db_path),
+            &bounds.into(),
+            &hidden_product_ids,
+            engine::MAX_PAGES,
+            &cancel.inner,
+        )?;
+        Ok(ReportResult {
+            transactions: result.transactions.into(),
+            products: result.products.into(),
+            scanned_orders: result.scanned_orders,
+        })
+    })
+}
+
 impl From<engine::ReportError> for ReportError {
     fn from(error: engine::ReportError) -> Self {
         match error {
             engine::ReportError::InvalidZone { zone } => Self::InvalidZone { zone },
             engine::ReportError::InvalidRange { reason } => Self::InvalidRange { reason },
+            engine::ReportError::RangeTooLong { days, max_days } => {
+                Self::RangeTooLong { days, max_days }
+            }
+            engine::ReportError::Cancelled => Self::Cancelled,
             engine::ReportError::Overflow => Self::Overflow,
             engine::ReportError::DatabaseUnavailable => Self::DatabaseUnavailable,
             engine::ReportError::UnsupportedSchema { .. } => Self::UnsupportedSchema,
             engine::ReportError::DatabaseBusy => Self::DatabaseBusy,
             engine::ReportError::MalformedRow { .. } => Self::MalformedRow,
+            engine::ReportError::PageLimitReached { pages } => Self::PageLimitReached { pages },
         }
     }
 }
@@ -520,5 +612,37 @@ mod tests {
         let products = summarize_products(today(), vec![order]).unwrap();
         assert_eq!(products.total_qty, 2);
         assert_eq!(products.revenue, 160_000);
+    }
+
+    #[test]
+    fn a_cancel_token_can_be_cancelled_once_and_stays_cancelled() {
+        let token = ReportCancelToken::new();
+        assert!(!token.is_cancelled());
+        token.cancel();
+        assert!(token.is_cancelled());
+        // A clone shares the flag, so cancelling through one handle stops the
+        // read started through another.
+        token.clone().cancel();
+        assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn the_new_errors_carry_a_message_the_ui_can_show() {
+        for (error, expected) in [
+            (
+                ReportError::RangeTooLong {
+                    days: 400,
+                    max_days: 366,
+                },
+                "Rentang terlalu panjang, perkecil rentangnya",
+            ),
+            (
+                ReportError::PageLimitReached { pages: 200_000 },
+                "Terlalu banyak pesanan, perkecil rentangnya",
+            ),
+            (ReportError::Cancelled, "Perhitungan laporan dibatalkan"),
+        ] {
+            assert_eq!(error.user_message(), expected);
+        }
     }
 }

@@ -97,6 +97,9 @@ fun FfiTransferError.userMessage(): String = when (this) {
     is FfiTransferError.MalformedRow -> "Data warung rusak"
     is FfiTransferError.InvalidState -> "Urutan proses import salah"
     is FfiTransferError.OutputUnavailable -> "Lokasi simpan tidak bisa dibuka"
+    is FfiTransferError.RangeTooLong -> "Rentang terlalu panjang, perkecil rentangnya"
+    is FfiTransferError.PageLimitReached -> "Terlalu banyak pesanan, perkecil rentangnya"
+    is FfiTransferError.Cancelled -> "Proses dibatalkan"
     is FfiTransferError.Internal -> "Terjadi kesalahan internal"
 }
 

@@ -76,10 +76,10 @@ fn all_period(zone: &str) -> ReportPeriod {
     ReportPeriod {
         preset: ReportPreset::Range,
         start_epoch_day: Some(report_engine::date_to_epoch_day(
-            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).expect("date"),
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("date"),
         )),
         end_epoch_day: Some(report_engine::date_to_epoch_day(
-            chrono::NaiveDate::from_ymd_opt(2030, 12, 31).expect("date"),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("date"),
         )),
         zone_id: zone.to_string(),
         now_millis: NOW,
@@ -431,7 +431,10 @@ fn summary_stays_under_the_memory_budget_across_pages() {
         summarize_from_db_with_page_budget(&fixture.path, &all_period("UTC"), &[], 1)
             .expect_err("one page must trip the guard")
     });
-    assert!(matches!(guard_error, ReportError::MalformedRow { .. }));
+    assert!(matches!(
+        guard_error,
+        ReportError::PageLimitReached { pages: 1 }
+    ));
 
     let (summary, peak, elapsed) =
         measured(|| summarize_from_db(&fixture.path, &all_period("UTC"), &[]).expect("summary"));
@@ -575,7 +578,7 @@ fn the_page_guard_terminates_instead_of_looping() {
 
     let error = summarize_from_db_with_page_budget(&fixture.path, &all_period("UTC"), &[], 1)
         .expect_err("one page budget must stop");
-    assert!(matches!(error, ReportError::MalformedRow { .. }));
+    assert!(matches!(error, ReportError::PageLimitReached { pages: 1 }));
     assert_eq!(MAX_PAGES, 200_000);
 }
 

@@ -20,6 +20,20 @@ pub enum ReportError {
         /// Short explanation, e.g. `start is after end`.
         reason: String,
     },
+    /// The window is longer than the report may scan in one call.
+    ///
+    /// The app caps the picker at the same length, so this only fires for a
+    /// caller that built bounds by hand.
+    #[error("report range covers {days} days, more than the {max_days} allowed")]
+    RangeTooLong {
+        /// Length of the rejected window, in days.
+        days: i64,
+        /// Longest window this build accepts.
+        max_days: i64,
+    },
+    /// The reader was stopped by its cancel token between two pages.
+    #[error("report read was cancelled")]
+    Cancelled,
     /// A sum no longer fits in `i64`/`u64`.
     #[error("report total overflowed")]
     Overflow,
@@ -45,6 +59,15 @@ pub enum ReportError {
         /// Short explanation, e.g. `qty is negative`.
         reason: String,
     },
+    /// The page cursor stopped advancing, so the reader stopped on purpose.
+    ///
+    /// Not "malformed": the rows are fine, the walk is not. Kept apart so the
+    /// UI never tells a cashier their data is corrupt when it is not.
+    #[error("report reader stopped after {pages} pages")]
+    PageLimitReached {
+        /// Page budget the reader was given.
+        pages: u32,
+    },
 }
 
 impl ReportError {
@@ -53,11 +76,14 @@ impl ReportError {
         match self {
             Self::InvalidZone { .. } => "Zona waktu tidak dikenal",
             Self::InvalidRange { .. } => "Rentang tanggal tidak valid",
+            Self::RangeTooLong { .. } => "Rentang terlalu panjang, perkecil rentangnya",
+            Self::Cancelled => "Perhitungan laporan dibatalkan",
             Self::Overflow => "Angka laporan terlalu besar",
             Self::DatabaseUnavailable => "Data pesanan tidak bisa dibaca",
             Self::UnsupportedSchema { .. } => "Perbarui aplikasi",
             Self::DatabaseBusy => "Data sedang dipakai, coba lagi",
             Self::MalformedRow { .. } => "Data pesanan rusak",
+            Self::PageLimitReached { .. } => "Terlalu banyak pesanan, perkecil rentangnya",
         }
     }
 }

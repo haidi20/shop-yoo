@@ -62,6 +62,23 @@ pub enum TransferError {
     /// A write target could not be opened.
     #[error("transfer output is not writable")]
     OutputUnavailable,
+    /// The requested window is longer than one transfer may carry.
+    #[error("transfer range covers {days} days, more than the {max_days} allowed")]
+    RangeTooLong {
+        /// Length of the rejected window, in days.
+        days: i64,
+        /// Longest window this build accepts.
+        max_days: i64,
+    },
+    /// The reader hit its page budget before the window ended.
+    #[error("transfer reader stopped after {pages} pages")]
+    PageLimitReached {
+        /// Page budget the reader was given.
+        pages: u32,
+    },
+    /// The read was stopped by its cancel token.
+    #[error("transfer read was cancelled")]
+    Cancelled,
 }
 
 impl TransferError {
@@ -80,6 +97,9 @@ impl TransferError {
             Self::MalformedRow { .. } => "Data warung rusak",
             Self::InvalidState { .. } => "Urutan proses import salah",
             Self::OutputUnavailable => "Lokasi simpan tidak bisa dibuka",
+            Self::RangeTooLong { .. } => "Rentang terlalu panjang, perkecil rentangnya",
+            Self::PageLimitReached { .. } => "Terlalu banyak pesanan, perkecil rentangnya",
+            Self::Cancelled => "Proses dibatalkan",
         }
     }
 }
@@ -93,6 +113,13 @@ impl From<crate::error::ReportError> for TransferError {
                 Self::UnsupportedSchema { found }
             }
             crate::error::ReportError::MalformedRow { reason } => Self::MalformedRow { reason },
+            crate::error::ReportError::RangeTooLong { days, max_days } => {
+                Self::RangeTooLong { days, max_days }
+            }
+            crate::error::ReportError::PageLimitReached { pages } => {
+                Self::PageLimitReached { pages }
+            }
+            crate::error::ReportError::Cancelled => Self::Cancelled,
             crate::error::ReportError::InvalidZone { .. }
             | crate::error::ReportError::InvalidRange { .. }
             | crate::error::ReportError::Overflow => Self::MalformedRow {

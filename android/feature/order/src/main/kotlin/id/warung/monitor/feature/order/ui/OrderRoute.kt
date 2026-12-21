@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,6 +119,9 @@ fun OrderRoute(
     var reportState by remember { mutableStateOf<ReportLoadState>(ReportLoadState.Loading) }
     // Bumped by "Coba lagi" to rerun the read even when nothing else changed.
     var reportRetry by remember { mutableStateOf(0) }
+    // Handle of the read in flight. A new filter cancels it so a slow pass on
+    // a long period cannot overwrite the newer answer when it finally returns.
+    val reportCancel = remember { ReportCancelHandleHolder() }
     val context = LocalContext.current
     var exportOpen by remember { mutableStateOf(false) }
     var exportState by remember { mutableStateOf<ExportSheetState>(ExportSheetState.Idle) }
@@ -150,7 +154,16 @@ fun OrderRoute(
         hiddenProductIds,
         reportRetry,
     ) {
-        if (destination != OrderDestination.Report.name) return@LaunchedEffect
+        if (destination != OrderDestination.Report.name) {
+            // Leaving the screen stops the pass so the native reader is not
+            // left walking pages in the background.
+            reportCancel.cancelCurrent()
+            return@LaunchedEffect
+        }
+        // Stop the previous pass before starting the next one; the engine
+        // checks the flag between pages, so at most one page is wasted.
+        val handle = reportRepository?.newCancelHandle()
+        reportCancel.replace(handle)
         // Keep the last report on screen while the new period is computed:
         // swapping it for Loading made the content blink on every filter tap.
         reportState = reportState.resultOrNull
@@ -158,13 +171,22 @@ fun OrderRoute(
             ?: ReportLoadState.Loading
         // Both tabs share one database pass per tab; the Transactions filter
         // is applied first because it is the default tab.
-        reportState = loadReport(
+        val next = loadReport(
             repository = reportRepository,
             dbPath = reportDbPath,
             transactionsPeriod = transactionsPeriod.toPeriod(store.timeZone.zoneId),
             productsPeriod = productsPeriod.toPeriod(store.timeZone.zoneId),
             hiddenProductIds = hiddenProductIds,
+            cancel = handle,
         )
+        // A cancelled read is already owned by the newer effect; keep the
+        // screen as it is instead of flashing "dibatalkan" or an empty period.
+        if (next != ReportLoadState.Cancelled) reportState = next
+    }
+    // The composable can leave without another effect run (e.g. the whole
+    // route is popped), so cancel on dispose as well.
+    DisposableEffect(Unit) {
+        onDispose { reportCancel.cancelCurrent() }
     }
 
     // Settings edits are debounced: every keystroke, switch or zone change

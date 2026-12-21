@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use report_engine::{
-    summarize_from_db, summarize_from_db_bounds, summarize_products, summarize_transactions,
-    PeriodBounds, ReportError, ReportItemInput, ReportOrderInput, ReportPeriod, ReportPreset,
+    summarize_from_db, summarize_from_db_bounds, summarize_from_db_cancellable, summarize_products,
+    summarize_transactions, CancelToken, PeriodBounds, ReportError, ReportItemInput,
+    ReportOrderInput, ReportPeriod, ReportPreset, MAX_PAGES, MAX_RANGE_DAYS,
 };
 use rusqlite::Connection;
 
@@ -262,6 +263,77 @@ fn an_empty_or_inverted_caller_window_reads_nothing_instead_of_everything() {
         assert_eq!(result.transactions.order_count, 0);
         assert_eq!(result.products.total_qty, 0);
     }
+}
+
+const DAY_MS: i64 = 86_400_000;
+
+/// A window of `days` whole UTC days covering `NOW`: it starts at the midnight
+/// before `NOW - days` and ends at the midnight after `NOW`.
+fn window_of_days(days: i64) -> PeriodBounds {
+    let today = NOW - NOW.rem_euclid(DAY_MS);
+    PeriodBounds {
+        start_millis: today + DAY_MS - days * DAY_MS,
+        end_millis: today + DAY_MS,
+        zone_id: "UTC".to_string(),
+    }
+}
+
+#[test]
+fn a_window_longer_than_the_cap_is_rejected_before_any_row_is_read() {
+    let fixture = Fixture::new("range-cap");
+    let connection = fixture.create(VERSION);
+    seed(&connection);
+    drop(connection);
+
+    let too_long = summarize_from_db_bounds(&fixture.path, &window_of_days(400), &[])
+        .expect_err("400 days must be rejected");
+    assert_eq!(
+        too_long,
+        ReportError::RangeTooLong {
+            days: 400,
+            max_days: MAX_RANGE_DAYS,
+        }
+    );
+    assert_eq!(
+        too_long.user_message(),
+        "Rentang terlalu panjang, perkecil rentangnya"
+    );
+
+    // A leap-year picker range (366 inclusive days) is exactly the limit.
+    assert_eq!(MAX_RANGE_DAYS, 366);
+    let at_limit = summarize_from_db_bounds(&fixture.path, &window_of_days(366), &[])
+        .expect("366 days must still be readable");
+    assert_eq!(
+        at_limit.scanned_orders, 3,
+        "seed has 2 recent and 1 old order"
+    );
+
+    assert!(matches!(
+        summarize_from_db_bounds(&fixture.path, &window_of_days(367), &[]).unwrap_err(),
+        ReportError::RangeTooLong { days: 367, .. }
+    ));
+}
+
+#[test]
+fn a_cancelled_token_stops_the_read_without_returning_a_partial_report() {
+    let fixture = Fixture::new("cancel");
+    let connection = fixture.create(VERSION);
+    seed(&connection);
+    drop(connection);
+    let bounds = window_of_days(30);
+
+    let token = CancelToken::new();
+    token.cancel();
+    assert_eq!(
+        summarize_from_db_cancellable(&fixture.path, &bounds, &[], MAX_PAGES, &token).unwrap_err(),
+        ReportError::Cancelled
+    );
+
+    let fresh = CancelToken::new();
+    let result = summarize_from_db_cancellable(&fixture.path, &bounds, &[], MAX_PAGES, &fresh)
+        .expect("an uncancelled token reads normally");
+    assert_eq!(result.transactions.order_count, 2);
+    assert!(!fresh.is_cancelled(), "the reader never cancels on its own");
 }
 
 fn item(product_id: &str, name: &str, price: i64, qty: u32) -> ReportItemInput {

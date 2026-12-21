@@ -216,7 +216,8 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
   puluhan ribu item.
 - **Guard terminasi**: cursor rusak / query yang selalu mengembalikan baris
   harus berhenti lewat `MAX_PAGES` dengan error, dan test tidak boleh
-  menggantung.
+  menggantung. Error itu `PageLimitReached { pages }`, bukan
+  `MalformedRow` - barisnya tidak rusak, hanya walk-nya yang terlalu panjang.
 
 ### 11.5 Banyak produk tersembunyi
 
@@ -227,10 +228,16 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
 
 ### 11.6 Cancellation
 
-- Rencana menyebut `cancellation_stops_fetching`, tetapi kode belum punya
-  hook cancel sama sekali. Perlu ditentukan dulu kontraknya (token/flag di
-  loop halaman) baru test-nya: drop di tengah proses tidak boleh menjalankan
-  query halaman berikutnya.
+- Kontrak sudah ada: `ReportCancelToken` (`uniffi::Object`) dipegang Kotlin,
+  Rust memeriksa flag di awal setiap halaman lewat
+  `summarize_from_db_bounds_cancellable`. Token hanya dibatalkan, tidak
+  di-reset; pembacaan berikutnya memakai token baru.
+- Bukti: `a_cancelled_token_stops_the_read_without_returning_a_partial_report`
+  (token dibatalkan sebelum panggilan -> `ReportError::Cancelled`; token baru
+  membaca normal dan tidak pernah membatalkan dirinya sendiri) dan
+  `a_cancel_token_can_be_cancelled_once_and_stays_cancelled` di `core-ffi`.
+- Sisa verifikasi: pembatalan saat halaman pertama sedang berjalan (butuh
+  fixture lambat) diukur manual, bukan gate harian.
 
 ### 11.7 Paritas periode
 
@@ -284,8 +291,8 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
   11.2 (query plan/index), 11.4 (korup, overflow, malformed), 11.7 (paritas).
 - **P1**: 11.3 (WAL, busy timeout, dua reader), 11.5 (hidden besar),
   11.11 (kontrak schema), 11.10 (harness + regresi statis).
-- **P2**: 11.6 (cancellation, butuh kontrak dulu), 11.8 (32-bit),
-  11.9 (perangkat).
+- **P2**: 11.8 (32-bit), 11.9 (perangkat). 11.6 (cancellation) sudah dikerjakan
+  di Tier 0.
 
 ### 11.14 Hasil pengukuran tambahan (diisi setelah dijalankan)
 
@@ -294,7 +301,7 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
 | S6 | 3,21 MB (tanpa hidden) / 4,85 MB (50 ribu hidden) | 3,22 dtk / 3,12 dtk | pakai index | 1 juta order, 100 ribu produk; hidden hanya mempengaruhi tab produk, transaksi identik |
 | S7 | 0,30 MB (ber-index) / 0,33 MB (tanpa index) | 0,67 dtk / 55,70 dtk | tanpa index: `SCAN orders` + `USE TEMP B-TREE FOR ORDER BY` | 200 ribu order; hasil sama, tanpa index ~83x lebih lambat |
 | S8 | - | reader 3 pass < 1 dtk | pakai index | WAL 1.211.312 byte selama penulisan, 0 byte setelah `wal_checkpoint(TRUNCATE)`; reader tetap 150.000 order karena commit penulis ditahan sampai reader selesai |
-| S9 | - | < 1 dtk | pakai index | DB terpotong/sampah -> `MalformedRow` (bukan panic); total `i64::MAX` -> `Overflow`; qty negatif -> `MalformedRow`; item orphan diabaikan; 10 ribu item satu order OK; guard `MAX_PAGES` berhenti dengan error |
+| S9 | - | < 1 dtk | pakai index | DB terpotong/sampah -> `MalformedRow` (bukan panic); total `i64::MAX` -> `Overflow`; qty negatif -> `MalformedRow`; item orphan diabaikan; 10 ribu item satu order OK; guard `MAX_PAGES` berhenti dengan `PageLimitReached` |
 | S10 | belum diverifikasi | | | ABI 32-bit `armeabi-v7a` belum dijalankan di perangkat/emulator 32-bit |
 
 Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
@@ -307,7 +314,7 @@ Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 | 11.3 WAL, busy timeout, dua reader | Selesai | `wal_grows_during_reads_and_checkpoints_afterwards` (S8), `busy_timeout_returns_database_busy_after_waiting` (menunggu >= 4 dtk lalu `DatabaseBusy`, total 7,36 dtk), `two_readers_in_parallel_agree` |
 | 11.4 integritas dan error terstruktur | Selesai | `corrupt_and_truncated_databases_are_structured_errors`, `overflowing_totals_are_reported_not_wrapped`, `malformed_rows_and_orphan_items_are_handled`, `the_page_guard_terminates_instead_of_looping` |
 | 11.5 hidden besar | Selesai | `many_hidden_products_only_affect_the_products_tab` (S6) |
-| 11.6 cancellation | Belum ada kontrak | `read_report` belum menerima token pembatalan; tidak ada test |
+| 11.6 cancellation | Selesai (Tier 0) | `ReportCancelToken` + `summarize_from_db_bounds_cancellable`; test `a_cancelled_token_stops_the_read_without_returning_a_partial_report`, `a_cancel_token_can_be_cancelled_once_and_stays_cancelled` |
 | 11.7 paritas periode | Selesai | `period_parity_at_day_month_and_dst_boundaries` (DST `America/New_York` Maret 2026, order di `start-1`, `start`, `end-1`, `end`, invalid zone -> `InvalidZone`) |
 | 11.8 ABI 32-bit | Belum diverifikasi | S10 tidak dijalankan |
 | 11.9 perangkat (PSS/RSS) | Sebagian (emulator) | 2026-12-19 di emulator x86_64 API 34, RAM 2 GB: PSS 136.921 kB / RSS 227.188 kB setelah import/export 15 baris; uji beban jutaan baris di perangkat belum |

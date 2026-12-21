@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::aggregate::{ProductsAccumulator, TransactionsAccumulator};
+use crate::cancel::CancelToken;
 use crate::error::ReportError;
 use crate::model::{
     PeriodBounds, ProductReport, ReportItemInput, ReportOrderInput, ReportPeriod, TransactionReport,
@@ -24,6 +25,12 @@ pub const MAX_SCHEMA: i32 = 17;
 pub const PAGE_SIZE: i64 = 500;
 /// Upper bound on pages, so a corrupt cursor can never loop forever.
 pub const MAX_PAGES: u32 = 200_000;
+/// Longest window one report may scan, in days.
+///
+/// A year of daily orders is already ~150 pages at 500 rows/page; beyond this
+/// the read stops being "a report" and becomes a full-table export. The picker
+/// caps the same length, so this is the backstop for a hand-built window.
+pub const MAX_RANGE_DAYS: i64 = 366;
 /// SQLite page cache cap, so the OS file cache does not hide our own memory.
 const CACHE_KIB: i64 = 2_000;
 /// How long a reader waits for Room's writer before failing with busy.
@@ -130,8 +137,30 @@ pub fn summarize_from_db_bounds_with_page_budget(
     hidden_product_ids: &[String],
     page_budget: u32,
 ) -> Result<ReportResult, ReportError> {
+    summarize_from_db_cancellable(
+        db_path,
+        bounds,
+        hidden_product_ids,
+        page_budget,
+        &CancelToken::new(),
+    )
+}
+
+/// Same as [`summarize_from_db_bounds`], stopping between pages when
+/// `cancel` is set.
+///
+/// The FFI call is blocking, so a coroutine cancellation cannot reach it;
+/// Kotlin cancels the token instead, and the read returns
+/// [`ReportError::Cancelled`] after at most one page.
+pub fn summarize_from_db_cancellable(
+    db_path: &Path,
+    bounds: &PeriodBounds,
+    hidden_product_ids: &[String],
+    page_budget: u32,
+    cancel: &CancelToken,
+) -> Result<ReportResult, ReportError> {
     let connection = open_read_only(db_path)?;
-    read_report(&connection, bounds, hidden_product_ids, page_budget)
+    read_report(&connection, bounds, hidden_product_ids, page_budget, cancel)
 }
 
 /// Opens an existing database without ever creating or migrating it.
@@ -176,7 +205,9 @@ fn read_report(
     bounds: &PeriodBounds,
     hidden_product_ids: &[String],
     page_budget: u32,
+    cancel: &CancelToken,
 ) -> Result<ReportResult, ReportError> {
+    check_range(bounds)?;
     // One hash set per call: the filter is O(1) per item, not O(hidden).
     let hidden: std::collections::HashSet<&str> =
         hidden_product_ids.iter().map(String::as_str).collect();
@@ -191,9 +222,10 @@ fn read_report(
     loop {
         pages += 1;
         if pages > page_budget {
-            return Err(ReportError::MalformedRow {
-                reason: "pagination did not terminate".to_string(),
-            });
+            return Err(ReportError::PageLimitReached { pages: page_budget });
+        }
+        if cancel.is_cancelled() {
+            return Err(ReportError::Cancelled);
         }
         let page = read_page(connection, bounds.start_millis, bounds.end_millis, cursor)?;
         let Some((last, count)) = page
@@ -221,6 +253,28 @@ fn read_report(
 }
 
 /// One keyset page, newest first, with its items loaded by `IN (...)`.
+/// Rejects a window longer than [`MAX_RANGE_DAYS`] before any row is read.
+///
+/// The bound is half-open, so one picked day is `86_400_000` ms of span and a
+/// leap-year picker range is `366` such spans. Days are rounded to the nearest
+/// whole day so a local day that is 23 or 25 hours long at a DST change still
+/// counts as one day instead of being rejected by a rounding edge.
+fn check_range(bounds: &PeriodBounds) -> Result<(), ReportError> {
+    let span = bounds.end_millis.saturating_sub(bounds.start_millis);
+    if span <= 0 {
+        // Empty or inverted windows read nothing; not a length error.
+        return Ok(());
+    }
+    let days = (span + 43_200_000) / 86_400_000;
+    if days > MAX_RANGE_DAYS {
+        return Err(ReportError::RangeTooLong {
+            days,
+            max_days: MAX_RANGE_DAYS,
+        });
+    }
+    Ok(())
+}
+
 fn read_page(
     connection: &Connection,
     start_millis: i64,

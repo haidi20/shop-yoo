@@ -9,6 +9,7 @@
 //! deterministic and the same code runs on host and Android.
 
 mod aggregate;
+mod cancel;
 mod db;
 mod error;
 mod model;
@@ -18,11 +19,13 @@ pub mod transfer;
 pub use aggregate::{
     summarize_products, summarize_transactions, ProductsAccumulator, TransactionsAccumulator,
 };
+pub use cancel::CancelToken;
 pub use db::{
     items_sql, summarize_from_db, summarize_from_db_bounds,
-    summarize_from_db_bounds_with_page_budget, summarize_from_db_with_page_budget, ReportResult,
-    ITEM_COLUMNS, MAX_PAGES, MAX_SCHEMA, MIN_SCHEMA, ORDERS_PAGE_SQL, ORDER_COLUMNS, PAGE_SIZE,
-    PRODUCT_GROUP_LIMIT, TRANSACTION_ROW_LIMIT,
+    summarize_from_db_bounds_with_page_budget, summarize_from_db_cancellable,
+    summarize_from_db_with_page_budget, ReportResult, ITEM_COLUMNS, MAX_PAGES, MAX_RANGE_DAYS,
+    MAX_SCHEMA, MIN_SCHEMA, ORDERS_PAGE_SQL, ORDER_COLUMNS, PAGE_SIZE, PRODUCT_GROUP_LIMIT,
+    TRANSACTION_ROW_LIMIT,
 };
 pub use error::ReportError;
 pub use model::{

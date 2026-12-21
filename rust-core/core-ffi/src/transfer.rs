@@ -71,6 +71,23 @@ pub enum TransferError {
     /// A write target could not be opened.
     #[error("transfer output is not writable")]
     OutputUnavailable,
+    /// The requested window is longer than one transfer may carry.
+    #[error("transfer range covers {days} days, more than the {max_days} allowed")]
+    RangeTooLong {
+        /// Length of the rejected window, in days.
+        days: i64,
+        /// Longest window this build accepts.
+        max_days: i64,
+    },
+    /// The reader hit its page budget before the window ended.
+    #[error("transfer reader stopped after {pages} pages")]
+    PageLimitReached {
+        /// Page budget the reader was given.
+        pages: u32,
+    },
+    /// The read was stopped by its cancel token.
+    #[error("transfer read was cancelled")]
+    Cancelled,
     /// A native panic was caught at the FFI boundary.
     #[error("internal transfer error")]
     Internal,
@@ -92,6 +109,9 @@ impl TransferError {
             Self::MalformedRow { .. } => "Data warung rusak",
             Self::InvalidState { .. } => "Urutan proses import salah",
             Self::OutputUnavailable => "Lokasi simpan tidak bisa dibuka",
+            Self::RangeTooLong { .. } => "Rentang terlalu panjang, perkecil rentangnya",
+            Self::PageLimitReached { .. } => "Terlalu banyak pesanan, perkecil rentangnya",
+            Self::Cancelled => "Proses dibatalkan",
             Self::Internal => "Terjadi kesalahan internal",
         }
     }
@@ -946,6 +966,11 @@ impl From<engine::TransferError> for TransferError {
             engine::TransferError::MalformedRow { reason } => Self::MalformedRow { reason },
             engine::TransferError::InvalidState { reason } => Self::InvalidState { reason },
             engine::TransferError::OutputUnavailable => Self::OutputUnavailable,
+            engine::TransferError::RangeTooLong { days, max_days } => {
+                Self::RangeTooLong { days, max_days }
+            }
+            engine::TransferError::PageLimitReached { pages } => Self::PageLimitReached { pages },
+            engine::TransferError::Cancelled => Self::Cancelled,
         }
     }
 }
@@ -968,6 +993,9 @@ impl From<ReportError> for TransferError {
             ReportError::Overflow => Self::MalformedRow {
                 reason: "total overflowed".to_string(),
             },
+            ReportError::RangeTooLong { days, max_days } => Self::RangeTooLong { days, max_days },
+            ReportError::PageLimitReached { pages } => Self::PageLimitReached { pages },
+            ReportError::Cancelled => Self::Cancelled,
         }
     }
 }

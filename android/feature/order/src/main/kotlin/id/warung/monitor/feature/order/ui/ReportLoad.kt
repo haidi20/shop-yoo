@@ -1,10 +1,35 @@
 package id.warung.monitor.feature.order.ui
 
 import id.warung.monitor.feature.order.data.ReportRepository
+import id.warung.monitor.feature.order.domain.ReportCancelHandle
+import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.toUserMessage
 import kotlinx.coroutines.CancellationException
+
+/**
+ * Holds the cancel handle of the report read in flight.
+ *
+ * [replace] cancels the handle it held: a read that is still walking pages
+ * after the filter changed must not keep the database busy or land on screen.
+ * A handle is used once, so the newer read always gets a fresh one.
+ */
+class ReportCancelHandleHolder {
+    private var current: ReportCancelHandle? = null
+
+    /** Cancels the previous read, then keeps [next] for the read starting now. */
+    fun replace(next: ReportCancelHandle?) {
+        current?.cancel()
+        current = next
+    }
+
+    /** Cancels the read in flight; called when the screen closes. */
+    fun cancelCurrent() {
+        current?.cancel()
+        current = null
+    }
+}
 
 /**
  * What the Report screen knows right now.
@@ -25,6 +50,12 @@ sealed interface ReportLoadState {
     data class Refreshing(val result: ReportResult) : ReportLoadState
     data class Failed(val message: String) : ReportLoadState
     data class Unavailable(val reason: String) : ReportLoadState
+    /**
+     * The read was stopped because the cashier moved to another period.
+     *
+     * Not a failure: the newer read is already running and owns the screen.
+     */
+    data object Cancelled : ReportLoadState
 }
 
 /** The last computed report, if one is on screen, whichever state holds it. */
@@ -56,6 +87,7 @@ internal suspend fun loadReport(
     transactionsPeriod: ReportPeriod,
     productsPeriod: ReportPeriod,
     hiddenProductIds: Set<String>,
+    cancel: ReportCancelHandle? = null,
 ): ReportLoadState {
     if (repository == null) return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
     if (dbPath == null) return ReportLoadState.Unavailable(REPORT_NO_DB_REASON)
@@ -64,17 +96,36 @@ internal suspend fun loadReport(
         // verbatim: Rust never re-derives the `WHERE` from a period.
         val transactionsBounds = repository.periodBounds(transactionsPeriod)
             ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
-        val result = repository
-            .summarizeFromDbBounds(dbPath, transactionsBounds, hiddenProductIds)
-            ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
+        // A handle is made per read: the engine only ever cancels a token, it
+        // never resets one, so a reused token would abort the next call too.
+        val handle = cancel ?: repository.newCancelHandle()
+        val result = if (handle == null) {
+            repository.summarizeFromDbBounds(dbPath, transactionsBounds, hiddenProductIds)
+        } else {
+            repository.summarizeFromDbBoundsCancellable(
+                dbPath,
+                transactionsBounds,
+                hiddenProductIds,
+                handle,
+            )
+        } ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
         val products = if (productsPeriod == transactionsPeriod) {
             result.products
         } else {
             val productsBounds = repository.periodBounds(productsPeriod)
             if (productsBounds == null) {
                 result.products
-            } else {
+            } else if (handle == null) {
                 repository.summarizeFromDbBounds(dbPath, productsBounds, hiddenProductIds)
+                    ?.products
+                    ?: result.products
+            } else {
+                repository.summarizeFromDbBoundsCancellable(
+                    dbPath,
+                    productsBounds,
+                    hiddenProductIds,
+                    handle,
+                )
                     ?.products
                     ?: result.products
             }
@@ -82,6 +133,8 @@ internal suspend fun loadReport(
         ReportLoadState.Ready(result.copy(products = products))
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (cancelled: ReportCancelled) {
+        ReportLoadState.Cancelled
     } catch (error: Exception) {
         ReportLoadState.Failed(error.toUserMessage("Laporan gagal dihitung"))
     }

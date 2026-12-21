@@ -3,6 +3,8 @@ package id.warung.monitor.feature.order.ui
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.ReportCancelHandle
+import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportFailure
 import id.warung.monitor.feature.order.domain.ReportOrderInput
@@ -197,5 +199,57 @@ class ReportLoadTest {
         )
 
         assertEquals(ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON), state)
+    }
+
+    @Test
+    fun a_cancelled_read_is_not_shown_as_a_failure_or_an_empty_period() = runTest {
+        val engine = object : ReportEngine by FakeEngine({ emptyResult() }) {
+            override fun newCancelHandle(): ReportCancelHandle = object : ReportCancelHandle {
+                override fun cancel() = Unit
+            }
+
+            override fun summarizeFromDbBoundsCancellable(
+                dbPath: String,
+                bounds: PeriodBounds,
+                hiddenProductIds: Set<String>,
+                cancel: ReportCancelHandle,
+            ): ReportResult = throw ReportCancelled()
+        }
+
+        assertEquals(ReportLoadState.Cancelled, load(engine))
+    }
+
+    @Test
+    fun one_pass_serves_both_tabs_when_their_periods_match() = runTest {
+        val engine = FakeEngine { emptyResult(1) }
+
+        load(engine, productsPeriod = period)
+
+        assertEquals(1, engine.calls)
+    }
+
+    @Test
+    fun a_new_filter_cancels_the_previous_read_handle() = runTest {
+        var cancelled = 0
+        val first = object : ReportCancelHandle {
+            override fun cancel() {
+                cancelled += 1
+            }
+        }
+        val second = object : ReportCancelHandle {
+            override fun cancel() {
+                cancelled += 10
+            }
+        }
+        val holder = ReportCancelHandleHolder()
+
+        holder.replace(first)
+        holder.replace(second)
+        assertEquals("starting a read cancels the old one", 1, cancelled)
+
+        holder.cancelCurrent()
+        assertEquals("closing the screen cancels the read in flight", 11, cancelled)
+        holder.cancelCurrent()
+        assertEquals("cancelling twice must not double count", 11, cancelled)
     }
 }

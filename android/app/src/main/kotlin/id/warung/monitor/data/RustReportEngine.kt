@@ -3,6 +3,7 @@ package id.warung.monitor.data
 import id.warung.monitor.core.DailyTotal as FfiDailyTotal
 import id.warung.monitor.core.ProductReport as FfiProductReport
 import id.warung.monitor.core.ProductSales as FfiProductSales
+import id.warung.monitor.core.ReportCancelToken as FfiReportCancelToken
 import id.warung.monitor.core.ReportException as FfiReportError
 import id.warung.monitor.core.ReportItemInput as FfiItemInput
 import id.warung.monitor.core.ReportOrderInput as FfiOrderInput
@@ -14,12 +15,15 @@ import id.warung.monitor.core.TransactionReport as FfiTransactionReport
 import id.warung.monitor.core.reportPeriodBounds
 import id.warung.monitor.core.summarizeFromDb
 import id.warung.monitor.core.summarizeFromDbBounds
+import id.warung.monitor.core.summarizeFromDbBoundsCancellable
 import id.warung.monitor.core.summarizeProducts
 import id.warung.monitor.core.summarizeTransactions
 import id.warung.monitor.feature.order.domain.DailyTotal
 import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.ProductSales
+import id.warung.monitor.feature.order.domain.ReportCancelHandle
+import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportFailure
 import id.warung.monitor.feature.order.domain.ReportItemInput
@@ -82,6 +86,30 @@ class RustReportEngine : ReportEngine {
             hiddenProductIds = hiddenProductIds.toList(),
         ).toDomain()
     }
+
+    override fun newCancelHandle(): ReportCancelHandle =
+        RustCancelHandle(FfiReportCancelToken())
+
+    override fun summarizeFromDbBoundsCancellable(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+        cancel: ReportCancelHandle,
+    ): ReportResult = reportCall {
+        summarizeFromDbBoundsCancellable(
+            dbPath = dbPath,
+            bounds = bounds.toFfi(),
+            hiddenProductIds = hiddenProductIds.toList(),
+            cancel = (cancel as RustCancelHandle).token,
+        ).toDomain()
+    }
+}
+
+/** [ReportCancelHandle] over the generated token object. */
+private class RustCancelHandle(val token: FfiReportCancelToken) : ReportCancelHandle {
+    override fun cancel() {
+        token.cancel()
+    }
 }
 
 /**
@@ -90,6 +118,8 @@ class RustReportEngine : ReportEngine {
  */
 private inline fun <T> reportCall(block: () -> T): T = try {
     block()
+} catch (error: FfiReportError.Cancelled) {
+    throw ReportCancelled()
 } catch (error: FfiReportError) {
     throw ReportFailure(error.userMessage(), error)
 } catch (error: Throwable) {
@@ -100,12 +130,15 @@ private inline fun <T> reportCall(block: () -> T): T = try {
 fun FfiReportError.userMessage(): String = when (this) {
     is FfiReportError.InvalidZone -> "Zona waktu tidak dikenal"
     is FfiReportError.InvalidRange -> "Rentang tanggal tidak valid"
+    is FfiReportError.RangeTooLong -> "Rentang terlalu panjang, perkecil rentangnya"
+    is FfiReportError.Cancelled -> "Perhitungan laporan dibatalkan"
     is FfiReportError.Overflow -> "Angka laporan terlalu besar"
     is FfiReportError.Internal -> "Terjadi kesalahan internal"
     is FfiReportError.DatabaseUnavailable -> "Data pesanan tidak bisa dibaca"
     is FfiReportError.UnsupportedSchema -> "Perbarui aplikasi"
     is FfiReportError.DatabaseBusy -> "Data sedang dipakai, coba lagi"
     is FfiReportError.MalformedRow -> "Data pesanan rusak"
+    is FfiReportError.PageLimitReached -> "Terlalu banyak pesanan, perkecil rentangnya"
 }
 
 internal fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
