@@ -329,6 +329,18 @@ Catatan penting:
 - 1e9 order per laporan memang tidak mungkin by design: `MAX_RANGE_DAYS` 366
   dan `MAX_PAGES` x `PAGE_SIZE` = 1e8 order. Lihat §5 dokumen simulasi.
 
+Log mentah setiap eksekusi - termasuk yang gagal, yang dibatalkan, dan yang
+gagal karena masalah lingkungan - ada di `docs/report-scale-simulation.md` §10.
+Ringkasnya:
+
+| Eksekusi | Hasil |
+| --- | --- |
+| Host DB nyata 100 rb / 1 jt / 5 jt | lolos semua |
+| Host replay virtual 10 jt | gagal 1x (bug fixture `created_at == NOW`), lolos setelah diperbaiki |
+| Host replay virtual 1e9 | tidak selesai 2x (restart sesi), tanpa angka |
+| Perangkat 200 rb | gagal (bug fixture di `end_millis`), `scanned` 199.999 |
+| Perangkat 100 rb | lolos |
+
 Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 `cargo test --release -p report-engine --test hard -- --ignored --exact --nocapture --test-threads=1`):
 

@@ -236,3 +236,118 @@ perangkat mana pun.
 | Aman di HP 4 GB | Terbukti tidak langsung | emulator 2 GB, delta RSS 1,5 MB (§2.3); HP 4 GB fisik belum |
 | CPU terukur | Terbukti | 4,4 µs/order host, 7,4 µs/order perangkat (§2.1, §2.3) |
 | 1e9 order dalam satu laporan | Tidak mungkin by design | `MAX_RANGE_DAYS` 366 dan `MAX_PAGES` 1e8 (§5) |
+
+## 10. Log hasil testing (mentah)
+
+Bagian ini mencatat **setiap** eksekusi, termasuk yang gagal, yang dibatalkan,
+dan yang gagal karena masalah lingkungan. Angka di §2 disalin dari sini. Semua
+dijalankan 2026-12-21 di host Windows (Ryzen 7 4800HS, 16 logical CPU) dan
+emulator `sdk_gphone64_x86_64` API 34, RAM 2 GB.
+
+### 10.1 Gate Rust
+
+| Perintah | Hasil |
+| --- | --- |
+| `cargo fmt --all -- --check` | lolos (exit 0) |
+| `cargo clippy -p report-engine --all-targets -j 2 -- -D warnings` | lolos setelah 2 temuan diperbaiki (§10.5) |
+| `cargo test -p report-engine --release --test scale --no-run` | gagal 1x (bind `usize`), lalu lolos |
+| `cargo test -p report-engine --release --test scale` | `ok. 1 passed; 0 failed; 2 ignored` |
+
+Output test cepat:
+
+```
+running 3 tests
+test one_billion_orders_stay_under_500_mb ... ignored, millions of pages; run manually
+test real_database_run_stays_under_budget ... ignored, builds a multi-GB fixture on disk; run manually
+test four_gb_phone_has_room_for_the_report ... ok
+4 GB phone: report budget 20 MB, hard cap 500 MB, device 4096 MB
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+### 10.2 Host, DB SQLite nyata
+
+Perintah (diulang dengan `REPORT_SCALE_ORDERS` berbeda):
+
+```powershell
+$env:REPORT_SCALE_ORDERS = "1000000"
+cargo test -p report-engine --release --test scale real_database -- --ignored --nocapture --test-threads=1
+```
+
+| # | `REPORT_SCALE_ORDERS` | Hasil | Output |
+| --- | --- | --- | --- |
+| 1 | 100.000 | lolos | `real-db: orders=100000 pages=200 file_mb=25.1 wall_s=0.56 cpu_s=0.53 cpu_per_order_ns=5312 peak_mb=0.36 early_live_mb=0.00 late_live_mb=0.00 orders_per_s=179386 cores_used=0.95 scanned=100000 product_rows=200` |
+| 2 | 1.000.000 | lolos | `real-db: orders=1000000 pages=2000 file_mb=254.7 wall_s=4.46 cpu_s=4.36 cpu_per_order_ns=4359 peak_mb=0.36 ... orders_per_s=224015 cores_used=0.98 scanned=1000000 product_rows=200` |
+| 3 | 5.000.000 | lolos | `real-db: orders=5000000 pages=10000 file_mb=1294.2 wall_s=22.61 cpu_s=22.28 cpu_per_order_ns=4456 peak_mb=0.36 ... orders_per_s=221143 cores_used=0.99 scanned=5000000 product_rows=200` |
+
+Total wall termasuk pembuatan fixture: 1,62 dtk / 17,87 dtk / 82,89 dtk.
+
+### 10.3 Host, replay virtual
+
+| # | `REPORT_SCALE_BILLION` | Hasil | Catatan |
+| --- | --- | --- | --- |
+| 1 | 10.000.000 | **gagal** | `scanned=9972602` dari 10.000.000; panik di `assert_eq!(scanned, orders)`. Penyebab: baris dengan `created_at == NOW` jatuh di luar jendela half-open. Bug fixture, bukan reader |
+| 2 | 10.000.000 | lolos | `wall_s=13.75 cpu_s=13.23 cpu_per_order_ns=1323 peak_mb=0.29 early_live_mb=0.10 late_live_mb=0.10 orders_per_s=727009 cores_used=0.96 scanned=10000000 product_rows=200` |
+| 3 | 1.000.000.000 | **tidak selesai** | Proses terhenti karena restart sesi pada menit ±24. Log terakhir hanya `test one_billion_orders_stay_under_500_mb ...`. Tidak ada angka yang bisa dikutip |
+| 4 | 1.000.000.000 | **tidak selesai** | Percobaan kedua, terhenti lagi karena restart sesi. Sama, tanpa angka |
+
+Proyeksi dari run #2: `1e9 orders on this core would take 22.9 min wall, 22.1 min CPU`.
+
+### 10.4 Perangkat
+
+Perintah:
+
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest `
+  -Pandroid.testInstrumentationRunnerArguments.class=id.warung.monitor.order.ReportScaleDeviceTest `
+  -Pandroid.testInstrumentationRunnerArguments.scaleOrders=100000
+```
+
+| # | `scaleOrders` | Hasil | Catatan |
+| --- | --- | --- | --- |
+| 1 | 200.000 | **gagal** (736,3 dtk) | `reader scanned every order expected:<200000> but was:<199999>`. Bug fixture: baris terakhir dibuat tepat di `end_millis`, padahal jendela half-open |
+| 2 | 100.000 | **lolos** | Angka lengkap di bawah |
+| 3 | 100.000 | **tidak selesai** | Gradle gagal sebelum test jalan karena lock file hasil run sebelumnya (§10.6) |
+
+Output run yang lolos (logcat, tag `ReportScaleDevice`):
+
+```
+device: orders=100000 items_per_order=3 file_mb=23.5 rss_before_mb=246.9
+cold: rss_before_mb=246.9 rss_after_mb=248.3 hwm_mb=249.3 delta_mb=1.5 wall_ms=28292 cpu_ms=9730 scanned=100000 orders=100000 revenue=1300000000
+warm: rss_before_mb=248.3 rss_after_mb=248.4 hwm_mb=249.3 delta_mb=0.0 wall_ms=755 cpu_ms=740 scanned=100000 orders=100000 revenue=1300000000
+device-cpu: cold=97300 ns/order, warm=7400 ns/order
+```
+
+Assertion yang lolos di run ini: `scanned == 100000`, `order_count == 100000`,
+peak proses < 500 MB, delta RSS hangat < 500 MB.
+
+### 10.5 Kegagalan kompilasi yang ditemukan dan diperbaiki
+
+Semua ini terjadi di sesi yang sama, bukan temuan lama:
+
+| # | Gejala | Sebab | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | `the trait ToSql is not implemented for usize` | `position` (usize) di-bind ke `rusqlite::params!` | cast ke `i64` |
+| 2 | `warning: this assertion has a constant value` x2 | `assert!` atas konstanta; clippy `-D warnings` menolaknya | dibungkus `const { assert!(...) }` |
+| 3 | `Unresolved reference 'arguments'` | `InstrumentationRegistry` bukan properti instance | `InstrumentationRegistry.getArguments()` |
+| 4 | `actual type is 'ULong', but 'Long' was expected` | `orderCount`/`scannedOrders` UniFFI bertipe `UInt`/`ULong` | `.toInt()` / `.toLong()` |
+| 5 | `Outer class ... cannot be used as receiver` | helper `report()` di dalam kelas non-inner dipanggil dari `data class` bersarang | helper dipindah ke top-level |
+
+### 10.6 Kegagalan lingkungan (bukan bug kode)
+
+1. **Gradle `resultsDir` tidak terbaca** -
+   `Failed to create MD5 hash for file '...\utp.0.log.lck'`. Sisa lock dari run
+   yang dibunuh. Test tidak jalan sama sekali; tidak ada hasil yang hilang.
+2. **Dua run 1e9 terhenti** oleh restart sesi T3 pada menit ±24, bukan oleh
+   assertion, `ABORT` cap, maupun panic Rust.
+3. **Satu log nyasar** tertulis ke `rust-core/TEMPscale-1e9.log` karena
+   ekspansi `$env:TEMP` di dalam `cmd /c`. File sudah dihapus dan tidak ikut
+   commit.
+
+### 10.7 Yang tidak diukur sama sekali
+
+- RSS/PSS host (yang dicatat hanya heap allocator Rust).
+- PSS perangkat untuk beban ini (hanya RSS dan VmHWM).
+- ABI `armeabi-v7a`.
+- Soak berjam-jam.
+- HP 4 GB fisik.
+- Grafik/trace CPU per fase (hanya total user+system).
