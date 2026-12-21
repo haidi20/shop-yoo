@@ -303,7 +303,7 @@ $c += Rect 'cal-line' 30 107 16 1 $sec
 $c += Txt '21/12/2026' 58 100 150 14 $pri 600 'left' 'date-value'
 $c += Txt 'hari ini' 274 103 54 11 $sec 400 'right' 'date-hint'
 
-$c += Label 'Pemasok (opsional)' 16 146
+$c += Label 'Pemasok *' 16 146
 $c += Rect 'supplier-box' 16 162 328 48 $input 10
 $c += Txt 'Toko Sinar' 30 176 220 14 $pri 600 'left' 'supplier-value'
 $c += Vec 'supplier-chev' 316 180 'M 0 0 L 5 5 L 10 0' $sec 1.6
@@ -881,7 +881,7 @@ $decisions = @(
     'Barang pembelian hanya produk katalog: tidak ada input nama bebas.',
     'Sheet pemilih: multi-pilih, pencarian, urutan position katalog.',
     'Baris yang sudah masuk daftar diberi label sudah di daftar.',
-    'Isi otomatis harga 3 lapis: pemasok sama, pemasok lain, tanpa pemasok.',
+    'Pemasok wajib diisi; isi otomatis harga tetap 3 lapis (lapis tanpa pemasok hanya data lama).',
     'Harga jual katalog tidak pernah dipakai sebagai harga kulakan.',
     'Form katalog: Satuan beli + switch Tampilkan di form order (default ON).',
     'Bahan boleh tanpa harga jual; daftar menampilkan - bukan Rp 0.',

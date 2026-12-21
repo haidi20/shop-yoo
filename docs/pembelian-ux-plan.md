@@ -76,7 +76,8 @@ user tahu isinya bebas. Identifier kode memakai bahasa Inggris sesuai konvensi
 repo: `supplier_name`, `recentSuppliers()`.
 
 Keputusan (2026-12-21): label UI memakai **Pemasok**; "Distributor" dan
-"Vendor" ditolak sebagai label.
+"Vendor" ditolak sebagai label. **Pemasok wajib diisi** pada setiap pembelian
+baru; data lama yang pemasoknya kosong tetap dibaca dan ditampilkan.
 
 ## 1. Ringkasan keputusan
 
@@ -92,7 +93,7 @@ Keputusan (2026-12-21): label UI memakai **Pemasok**; "Distributor" dan
 | Tab ketiga di Laporan | **Tidak** di v1; dicatat sebagai opsi fase 2 |
 | Utang | Nominal dibayar + status turunan (Lunas / Sebagian / Belum bayar) |
 | Stok | **Tidak** ada pelacakan stok di v1 (dicatat sebagai risiko/opsi fase 2) |
-| Pemasok | Teks bebas di tiap pembelian (snapshot) + saran dari riwayat, tanpa tabel master |
+| Pemasok | **Wajib diisi** di tiap pembelian baru; teks bebas (snapshot) + saran dari riwayat, tanpa tabel master. Data lama tanpa pemasok tetap dibaca |
 | Sumber barang | **Hanya produk dari katalog**; tidak ada input nama barang bebas di form pembelian |
 | Pemilih barang | Sheet **`Pilih dari katalog`**: pencarian, multi-pilih, empty state + `Buka Katalog`; tidak ada tombol buat produk di dalam sheet (§6.3a) |
 | Kolom katalog baru | `visible_in_order` (default 1) untuk menyembunyikan bahan dari form order, `purchase_unit` (default `pcs`) untuk satuan awal (§8.1a, §6.3b) |
@@ -112,7 +113,7 @@ satu atau banyak baris barang:
 
 ```
 Pembelian
-  pemasok (opsional, teks bebas)
+  pemasok (wajib, teks bebas, minimal 1 karakter setelah trim)
   tanggal belanja
   baris barang: produk katalog, satuan, qty, harga satuan, subtotal
   biaya lain (ongkir) dan diskon (opsional)
@@ -140,8 +141,16 @@ gula di Toko Sinar bisa `17.000/kg`, sedangkan di Pasar Pagi `16.000/kg` atau
 dibayar pada pembelian itu** (snapshot), beserta pemasoknya. Tidak ada tabel
 harga master yang menimpa riwayat.
 
-Pembelian tanpa pemasok (pemasok dikosongkan) tetap boleh; harganya masuk
-kelompok "tanpa pemasok" dan tidak dipakai sebagai acuan pemasok mana pun.
+**Pemasok wajib diisi.** Form menolak menyimpan bila field pemasok kosong
+setelah trim, karena field ini yang membuat riwayat harga per pemasok punya
+arti. Tanpa nama pemasok, harga sebuah barang tidak bisa dijelaskan berasal
+dari mana saat user memeriksa utang lama.
+
+Pengecualian hanya untuk **data lama** (pembelian yang tersimpan sebelum
+aturan ini berlaku): baris itu tetap dibaca, ditampilkan dengan label
+`(Tanpa pemasok)`, dan harganya tetap masuk kelompok "tanpa pemasok" supaya
+tidak menyebar ke pemasok lain. Begitu pembelian lama itu diubah dan disimpan
+ulang, pemasok wajib diisi pada baris tersebut.
 
 ### 2.2 Yang **bukan** fitur ini
 
@@ -191,9 +200,10 @@ Tiga aturan yang mengikat:
 2. **Harga terakhir dipakai sebagai isi otomatis, bukan sebagai kunci.**
    Saat user mencatat barang yang sudah pernah dibeli, field harga terisi
    otomatis dari harga terakhir, dan user tetap boleh mengubahnya (§6.5).
-3. **Pemasok kosong adalah kelompok sendiri.** Pembelian tanpa pemasok tidak
-   dipakai sebagai acuan untuk pemasok mana pun, supaya harga tanpa keterangan
-   tidak menyebar ke semua pemasok.
+3. **Pemasok kosong hanya sisa data lama.** Semua pembelian baru wajib
+   berpemasok. Baris lama yang pemasoknya kosong tetap menjadi kelompok sendiri
+   dan tidak dipakai sebagai acuan untuk pemasok mana pun, supaya harga tanpa
+   keterangan tidak menyebar ke semua pemasok.
 
 Tujuan UX-nya: mencatat belanja berulang jadi cepat (harga sudah terisi) tanpa
 kehilangan fakta bahwa tiap pemasok punya harga sendiri.
@@ -310,7 +320,9 @@ Simpan asal layar di `purchaseReturn` (`rememberSaveable`), sama seperti pola
 3. Tap tombol **`+ Pembelian`**.
 4. Form terbuka dengan tanggal = hari ini dan daftar barang masih kosong
    (belum ada baris).
-5. Isi **Pemasok** (opsional, ada saran dari riwayat).
+5. Isi **Pemasok** (wajib, ada saran dari riwayat). Field ditandai `*`; bila
+   dikosongkan, **Simpan** menolak dan menampilkan `Pemasok wajib diisi` di
+   bawah field.
 6. Tambah barang: tap **`+ Pilih dari katalog`**, centang satu atau beberapa
    produk, lalu isi qty. Nama dan satuan ikut produk katalog; **harga terakhir
    untuk pemasok itu terisi otomatis** (detail §6.5) dan user boleh
@@ -342,6 +354,10 @@ Aturan:
   transaksional; simpan harus eksplisit.
 - Kalau layar ditinggalkan saat `Editing` dengan isian tidak kosong, tampilkan
   dialog **"Buang pembelian ini?"** dengan tombol `Buang` / `Lanjut isi`.
+- Urutan validasi saat **Simpan**: (1) pemasok wajib, (2) minimal satu barang,
+   (3) qty/harga tiap baris valid, (4) diskon <= subtotal + ongkir. Validasi
+   berhenti di kesalahan pertama yang ditemukan; field yang salah mendapat
+   fokus dan pesan `Pemasok wajib diisi` tampil **di bawah field pemasok**.
 - Mengisi harga otomatis (§6.5) bukan perubahan data; ia hanya mengisi field
   yang masih kosong lalu menandai sumbernya. Tidak membuat dialog konfirmasi.
 
@@ -403,8 +419,10 @@ Aturan tampilan:
   ikut periode, utang bulan lalu akan tampak hilang padahal masih harus dibayar.
   Kartu "Total belanja" dan "Sudah dibayar" tetap mengikuti chip periode.
 - Baris daftar: tanggal ringkas (`dd/MM`), nama pemasok (fallback
-  "Tanpa pemasok"), ringkasan item (maks 2 nama, sisanya "+N item"), total, dan
-  badge status.
+  "Tanpa pemasok" **hanya untuk data lama** yang tersimpan sebelum pemasok
+  wajib), ringkasan item (maks 2 nama, sisanya "+N item"), total, dan badge
+  status. Pembelian baru tidak mungkin menampilkan fallback ini karena form
+  menolak pemasok kosong.
 - Badge status: `Lunas` (accent hijau), `Sebagian` (kuning), `Belum bayar`
   (merah lembut). Warna tidak boleh jadi satu-satunya penanda; teks status
   selalu ikut.
@@ -434,8 +452,9 @@ kebutuhannya berbeda. Pola ini sudah dipakai di layar Laporan.
 | Tanggal                                      |
 | [ 21/12/2026 ]      hari ini                 |
 |                                              |
-| Pemasok (opsional)                           |
+| Pemasok *                                    |
 | [ Toko Sinar, Pasar Pagi ]   saran: v        |
+| Pemasok wajib diisi                          |
 +----------------------------------------------+
 | Barang                                       |
 |   +--------------------------------------+   |
@@ -472,6 +491,14 @@ Aturan form:
 - Urutan field: identitas (tanggal, pemasok), barang, biaya lain, total,
   pembayaran, simpan. Total tidak ditaruh di atas barang karena angkanya belum
   lengkap saat user mengisi.
+- **Pemasok adalah field wajib pertama yang harus diisi.** Ia sengaja
+  diletakkan sebelum daftar barang karena nama pemasok menentukan harga mana
+  yang akan diisi otomatis; mengisi barang lebih dulu lalu mengganti pemasok
+  membuat harga terisi ulang dan membingungkan.
+- Label memakai tanda `*` setelah teks (`Pemasok *`) plus hint `wajib` lewat
+  `semantics` supaya TalkBack membacakannya. Pesan `Pemasok wajib diisi` hanya
+  muncul setelah user menekan **Simpan** atau setelah field pernah disentuh
+  lalu dikosongkan - jangan menyala saat form baru dibuka.
 - Baris barang adalah kartu, bukan tabel, supaya tidak perlu scroll horizontal
   di layar 5".
 - Tiap baris punya tombol hapus berlabel teks "Hapus" (bukan hanya ikon tempat
@@ -841,11 +868,16 @@ berikut dan berhenti di lapis pertama yang ketemu. Kunci pencarian adalah
 | --- | --- | --- | --- |
 | 1 | **Pemasok yang sedang dipilih** | pemasok terisi dan ada riwayat produk ini di satuan ini pada pemasok itu | `(i) terakhir 10/12 di Pasar Pagi` |
 | 2 | **Pemasok lain** | pemasok terisi, tapi riwayat hanya ada di pemasok lain | `(i) pemasok lain 11/12 Toko Sinar` |
-| 3 | **Tanpa pemasok** | belum ada riwayat berpemasok, atau pemasok dikosongkan | `(i) tanpa pemasok 09/12` |
+| 3 | **Tanpa pemasok (data lama)** | belum ada riwayat berpemasok sama sekali; hanya berasal dari pembelian lama yang pemasoknya kosong | `(i) tanpa pemasok 09/12` |
 
 Harga jual di `catalog_products.price` **tidak pernah** dipakai sebagai lapis
 harga. Angka itu harga jual ke pelanggan; memakainya sebagai harga kulakan akan
 mengisi field dengan angka yang salah dan terlihat sah.
+
+Lapis 3 tidak akan pernah berasal dari pembelian **baru**, karena pemasok wajib
+diisi. Ia dipertahankan hanya supaya barang yang riwayatnya cuma ada di
+pembelian lama (sebelum aturan wajib pemasok) tetap mendapat isi otomatis,
+bukan field kosong tanpa penjelasan.
 
 Kalau lapis 2 yang dipakai, harga tetap masuk ke field dan user **boleh
 langsung mengubahnya**. Yang tersimpan nanti adalah harga hasil ketikan user
@@ -858,6 +890,7 @@ untuk pemasok yang dipilih sekarang, bukan harga milik pemasok lain.
 | Baris baru masuk dari sheet katalog | isi harga bila field harga masih kosong (debounce 400 ms agar tidak memblokir sheet) |
 | Satuan diubah setelah baris ada | cari ulang hanya bila field harga masih kosong atau masih nilai hasil isi otomatis |
 | Pemasok diisi/diubah sebelum harga pernah diketik | cari ulang sesuai pemasok baru |
+| Pemasok wajib sudah terisi saat barang ditambahkan | isi otomatis langsung memakai lapis 1/2/3 sesuai ketersediaan riwayat |
 | Pemasok diubah setelah user mengetik harga sendiri | **tidak** menimpa; tampilkan saran kecil `Pakai harga Pasar Pagi: 16.000` yang bisa diketuk |
 | Beberapa baris ditambahkan sekaligus | tiap baris memakai hasil pencariannya sendiri, dijalankan sekali per baris setelah sheet tertutup |
 | Baris diubah dari riwayat pembelian lama | jangan isi otomatis; pertahankan harga tersimpan di baris itu |
@@ -985,8 +1018,8 @@ join yang bisa berubah):
 ```sql
 CREATE TABLE purchases (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-    supplier_name TEXT NOT NULL,
-    supplier_key TEXT NOT NULL,         -- hasil normalisasi supplier_name
+    supplier_name TEXT NOT NULL,        -- wajib untuk baris baru; '' hanya data lama
+    supplier_key TEXT NOT NULL,         -- hasil normalisasi supplier_name; '' hanya data lama
     purchased_at INTEGER NOT NULL,      -- epoch millis UTC
     items_total INTEGER NOT NULL,       -- jumlah subtotal baris
     shipping_idr INTEGER NOT NULL,
@@ -1029,9 +1062,9 @@ nota lama.
 
 Kenapa hanya `supplier_key` yang jadi kolom turunan:
 
-- Pemasok tetap teks bebas, jadi `Toko Sinar`, `toko  sinar`, dan `toko-sinar`
-  harus dianggap sama. Normalisasi dilakukan **sekali saat simpan**, bukan
-  dihitung ulang di setiap query.
+- Pemasok tetap teks bebas (tetapi **wajib diisi**), jadi `Toko Sinar`,
+  `toko  sinar`, dan `toko-sinar` harus dianggap sama. Normalisasi dilakukan
+  **sekali saat simpan**, bukan dihitung ulang di setiap query.
 - Kunci disimpan sebagai teks jadi SQLite bisa memakai index; tidak ada
   `LOWER()`/`TRIM()` di klausa `WHERE` yang membatalkan index.
 - Kunci **ditulis oleh Kotlin** (satu-satunya penulis DB) memakai fungsi murni
@@ -1040,6 +1073,19 @@ Kenapa hanya `supplier_key` yang jadi kolom turunan:
 - Barang tidak butuh kunci teks karena sudah punya `product_id` dari katalog.
   Pasangan `(product_id, unit)` di-index langsung, jadi pencocokan harga tidak
   lagi bergantung pada ejaan nama.
+
+Aturan wajib pemasok di sisi tulis:
+
+- `PurchaseDraft.toEntity` dan `PurchaseRepository.save` menolak
+  `supplier_name` yang kosong setelah `trim()` (lempar `IllegalArgumentException`
+  atau kembalikan hasil validasi gagal; form sudah memvalidasi lebih dulu,
+  repository adalah jaring pengaman).
+- `supplier_key` hasil `normalizeSupplierKey(supplierName)` tidak boleh string
+  kosong untuk baris baru. Bila kosong, simpan ditolak - jangan menyimpan baris
+  tanpa kunci.
+- Tidak ada `CHECK` constraint di SQLite untuk aturan ini: data lama dan hasil
+  import file versi lama harus tetap bisa masuk dengan `supplier_name = ''`.
+  Penegakan ada di Kotlin (satu-satunya penulis DB), bukan di skema.
 
 ### 8.1a Kolom baru di `catalog_products`
 
@@ -1145,6 +1191,9 @@ interface PurchaseDao {
     )
     suspend fun recentSuppliers(): List<String>
 
+    @Query("SELECT COUNT(*) FROM purchases WHERE supplier_key = ''")
+    suspend fun countWithoutSupplier(): Int
+
     @Query(
         "SELECT * FROM purchase_items " +
             "WHERE product_id = :productId AND unit = :unit " +
@@ -1161,6 +1210,12 @@ interface PurchaseDao {
 `save` menghapus baris lama (`DELETE FROM purchase_items WHERE purchase_id = ?`)
 lalu menulis ulang semua baris dalam satu transaksi, pola sama seperti
 `OrderRepository.save`.
+
+`recentSuppliers` tetap memakai `WHERE supplier_name <> ''` sebagai penjaga
+data lama: baris tanpa pemasok tidak boleh muncul sebagai saran di dropdown
+pemasok. `countWithoutSupplier` hanya untuk pemeriksaan data lama (dipakai di
+test dan di layar Pengaturan bila nanti perlu menawarkan pelengkapan pemasok);
+bukan untuk memblokir apa pun.
 
 `priceHistory` hanya untuk sheet riwayat harga; query sumber saran harga ada di
 §8.6 supaya bisa dipakai Rust dan Kotlin dengan hasil yang sama.
@@ -1210,10 +1265,14 @@ Aturan pemilihan (dilakukan Rust, bukan UI):
 
 1. Ambil `LIMIT 8` baris terbaru untuk `(product_id, unit)`.
 2. Bila `supplier_key` terisi: pilih baris pertama yang `supplier_key`-nya sama.
-3. Bila tidak ada yang sama (atau `supplier_key` kosong): pilih baris pertama
-   (paling baru) dan tandai `OtherSupplier`.
-4. Bila `supplier_key` kosong sementara baris pertama punya pemasok: tetap
-   dipakai, tandai `OtherSupplier` dengan `supplierName` aslinya.
+3. Bila tidak ada yang sama: pilih baris pertama (paling baru) dan tandai
+   `OtherSupplier`.
+4. Bila `supplier_key` kosong, kemungkinan hanya dua: form baru yang belum
+   mengisi pemasok (baris harga belum perlu dicari), atau pembelian lama tanpa
+   pemasok yang sedang diubah. Untuk kasus kedua, tetap pakai baris terbaru dan
+   tandai `OtherSupplier` dengan `supplierName` aslinya (`""` bila memang tidak
+   ada). Fungsi ini tidak pernah menolak karena pemasok kosong; penolakan
+   terjadi di form saat simpan.
 5. Tidak ada baris -> `null`, field harga dibiarkan kosong.
 
 `unit_price > 0` disengaja: baris bonus (harga 0) tidak boleh menjadi isi
@@ -1332,7 +1391,7 @@ pub fn suggest_purchase_price_from_db(
     db_path: String,
     product_id: String,     // wajib, dari produk katalog
     unit: String,           // salah satu satuan kanonik, mis. "kg"
-    supplier_key: String,   // string kosong bila pemasok belum diisi
+    supplier_key: String,   // kosong hanya saat form belum diisi / data lama
 ) -> Result<Option<PriceSuggestion>, ReportError>
 ```
 
@@ -1341,7 +1400,7 @@ enum class PriceSuggestionMatch { SameSupplier, OtherSupplier }
 
 data class PriceSuggestion(
     val priceIdr: Long,
-    val supplierName: String,     // "" bila pembelian lama tanpa pemasok
+    val supplierName: String,     // "" hanya untuk pembelian lama tanpa pemasok
     val purchasedAt: Long,        // epoch millis UTC
     val match: PriceSuggestionMatch,
 )
@@ -1357,6 +1416,8 @@ Aturan kontrak:
   hilang; itu memang yang diinginkan.
 - Fungsi ini tidak dipanggil saat mengubah pembelian lama yang barisnya sudah
   punya harga, supaya harga tersimpan tidak tertimpa.
+- Fungsi ini **tidak** memvalidasi wajib pemasok. Validasi adalah urusan form
+  dan repository Kotlin, supaya satu aturan tidak hidup di dua tempat.
 - Format tanggal untuk label bantuan dilakukan Kotlin (`dd/MM`), Rust hanya
   mengirim epoch millis. Ini menjaga Rust bebas dari urusan locale.
 
@@ -1432,6 +1493,8 @@ Perubahan pada `docs/laporan-import-export.md` yang harus dieksekusi:
 | Baris `catalog` | ikut membawa `visible_in_order` + `purchase_unit`; file versi 1 dianggap `1` dan `pcs` |
 | Kolom `supplier_key` | **tidak** ikut file; turunan yang dihitung ulang Kotlin saat import |
 | Baris hasil upsert | kunci dihitung dari nama pemasok mentah baris itu, bukan disalin dari file |
+| Baris pembelian tanpa pemasok di file | **diterima** (kompatibilitas data lama/versi 1), `supplier_key = ''`, tampil `Tanpa pemasok`; tidak memblokir import, karena import harus bisa memulihkan data apa adanya |
+| Baris pembelian baru dibuat lewat form | pemasok wajib; tidak ada jalur UI yang menghasilkan `supplier_name = ''` |
 | `purchase_items.product_id` | ikut file apa adanya; produk yang tidak ada di katalog tujuan tetap diimpor sebagai riwayat |
 
 Upsert memakai `id` yang sama seperti pola sekarang; konflik tetap diputuskan
@@ -1478,6 +1541,9 @@ di bawah bisa dijalankan tanpa perangkat.
 | Subtotal rounding | tabel §7.4 harus persis |
 | `statusOf` | paid 0 -> Unpaid; 500 dari 1000 -> Partial; 1000 -> Paid; 1500 -> Paid |
 | Diskon > subtotal+ongkir | validasi menolak dengan pesan field |
+| Pemasok wajib | `supplierName = ""` atau hanya spasi -> simpan ditolak, pesan `Pemasok wajib diisi`; `"  Toko Sinar  "` diterima dan disimpan setelah trim |
+| Pemasok wajib pada mode ubah | pembelian lama tanpa pemasok yang disimpan ulang tanpa diisi -> ditolak; setelah diisi -> tersimpan dengan `supplier_key` baru |
+| Data lama tanpa pemasok | baris `supplier_name = ''` tetap bisa dibaca, label daftar `Tanpa pemasok`, dan tidak muncul di `recentSuppliers` |
 | `PurchaseDraft.toEntity` | `paid` di-clamp ke `total`; `total` = items + ongkir - diskon |
 | Saran pemasok | daftar kosong tidak crash; maksimum 20 |
 | `normalizeSupplierKey` | `Toko Sinar`, `toko  sinar`, `toko-sinar` menghasilkan kunci sama |
@@ -1514,6 +1580,7 @@ di bawah bisa dijalankan tanpa perangkat.
 | `suggest_price_skips_zero_price` | baris bonus harga 0 dilewati, ambil baris berbayar terakhir |
 | `suggest_price_unit_mismatch_no_match` | produk sama, unit `gram` tidak cocok dengan unit `kg` |
 | `suggest_price_empty_supplier_key` | `supplier_key` kosong -> ambil baris terbaru apa pun, match `OtherSupplier` |
+| `suggest_price_legacy_row_empty_supplier` | baris lama `supplier_name = ''` tetap memberi saran (lapis 3), bukan error |
 | `suggest_price_limit_eight` | lebih dari 8 riwayat: hanya 8 terbaru yang dibaca (batas `LIMIT`) |
 | `suggest_price_deleted_product_history` | riwayat tetap terbaca by `product_id` walau produk sudah tidak ada di katalog |
 
@@ -1527,6 +1594,11 @@ ringkasan.
 ### 12.4 Uji manual (checklist)
 
 - [ ] Dark mode dan light mode: badge status tetap terbaca (kontras >= 4.5:1).
+- [ ] Buka form baru, langsung ketuk **Simpan**: pesan `Pemasok wajib diisi`
+      muncul di bawah field pemasok dan form tidak tertutup.
+- [ ] Isi pemasok dengan spasi saja lalu simpan: tetap ditolak.
+- [ ] Simpan berhasil, buka lagi pembelian itu: nama pemasok tampil apa adanya
+      (setelah trim), tanpa spasi berlebih di awal/akhir.
 - [ ] Keyboard muncul tidak menutupi field qty/harga.
 - [ ] Rotasi layar saat form terisi: isian tidak hilang.
 - [ ] Proses mati (kill app) saat form terisi: tidak ada data setengah jadi.
@@ -1565,7 +1637,7 @@ di HP. Export/import dan kartu Home masuk fase 2.
 | 1 | Room v18: entity, DAO, migrasi (termasuk dua kolom baru katalog), schema export, `MAX_SCHEMA` Rust 18 | 40 mnt |
 | 2 | `PurchaseInput.kt` + test JVM murni (qty desimal, subtotal, status) | 25 mnt |
 | 3 | Layar daftar ringkas: kartu ringkasan + daftar + empty/loading/error, periode default bulan ini | 30 mnt |
-| 4 | Form: tanggal, pemasok, sheet pilih dari katalog **single-select tanpa pencarian**, biaya lain, dibayar, simpan | 45 mnt |
+| 4 | Form: tanggal, **pemasok wajib** (+ pesan validasi), sheet pilih dari katalog **single-select tanpa pencarian**, biaya lain, dibayar, simpan | 45 mnt |
 | 5 | Navigasi: masuk dari Home/Pengaturan, back, simpan lalu kembali ke daftar | 15 mnt |
 | 6 | Gate: `cargo test -p report-engine`, `:app:testDebugUnitTest`, `:app:lintDebug` | 20 mnt |
 
@@ -1623,13 +1695,16 @@ Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
 | R15 | Pencarian tanpa hasil disangka katalog rusak | user mengira data hilang | pesan menyebut kata kunci yang dicari + tombol `Hapus pencarian`; jangan tampilkan daftar kosong polos |
 | R16 | Harga 0 pada bahan disangka barang gratis atau data rusak | user ragu menyimpan | tampil `-` di daftar katalog, bukan `Rp 0`; hint `harga jual opsional` hanya muncul saat `visibleInOrder = false` |
 | R17 | `purchase_unit` default `pcs` dipakai apa adanya untuk barang curah | riwayat harga terpecah antara `pcs` dan `kg` | chip satuan di baris form selalu terlihat; ganti satuan tidak menghapus harga yang sudah diketik, hanya memunculkan saran baru |
+| R18 | Pemasok wajib membuat user buntu saat lupa/belum tahu nama pemasok | pembelian tidak tersimpan, user menganggap fitur rusak | field punya saran dari riwayat (`recentSuppliers`, maks 20) dan boleh diisi nama kasar (`Pasar`, `Agen gas`); pesan error menyebut field, bukan sekadar menolak simpan |
+| R19 | Data lama tanpa pemasok disangka data rusak saat aturan baru berlaku | user bingung melihat `Tanpa pemasok` | label `Tanpa pemasok` diberi warna `textSecondary`; saat pembelian itu dibuka dan disimpan, pemasok wajib diisi sehingga data lama bisa dirapikan bertahap |
 
 Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 
 1. Perlu jatuh tempo utang di v1? (rekomendasi: tidak, fase 2)
 2. Perlu lampiran foto nota di v1? (rekomendasi: tidak, fase 2)
-3. Pemasok cukup teks bebas, atau perlu master pemasok + nomor HP?
-   (rekomendasi: teks bebas dulu)
+3. Pemasok **wajib** dan tetap teks bebas. Apakah perlu master pemasok +
+   nomor HP? (rekomendasi: belum; teks bebas wajib dulu, master pemasok fase 2
+   bila user mulai butuh nomor telepon/alamat)
 4. Perlu lihat pembelian di tab Laporan? (rekomendasi: tidak di v1)
 
 ## 15. Checklist implementasi
@@ -1638,7 +1713,7 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
       + `MIGRATION_17_18` + `VERSION = 18`.
 - [ ] `rust-core/report-engine/src/db.rs` `MAX_SCHEMA = 18`; test schema.
 - [ ] `PurchaseInput.kt`: sanitasi qty desimal, subtotal, status bayar,
-      validasi diskon.
+      validasi diskon, validasi `Pemasok wajib diisi`.
 - [ ] `normalizeSupplierKey` + daftar satuan kanonik dipakai bersama oleh form,
       `PurchaseRepository`, dan `TransferWriter`; test JVM hijau.
 - [ ] `catalog_products` + `visible_in_order` + `purchase_unit`; form Katalog
@@ -1656,12 +1731,14 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
       belum disentuh user, label bantuan `terakhir` / `pemasok lain` /
       `diubah manual`, saran ketuk saat pemasok diganti setelah harga diketik.
 - [ ] `PurchaseRepository`: observe daftar, simpan transaksi, hapus, saran
-      pemasok.
+      pemasok; tolak `supplier_name` kosong setelah trim sebelum menulis apa
+      pun (jaring pengaman, bukan hanya validasi form).
 - [ ] Layar `PurchasesScreen`: chip periode, kartu ringkasan, daftar, empty
       state, error banner + retry, tombol `+ Pembelian`.
-- [ ] `PurchaseFormScreen`: tanggal, pemasok, baris barang (hanya dari
-      katalog), sheet biaya lain, total, dibayar, status, catatan, tombol simpan
-      dengan spinner.
+- [ ] `PurchaseFormScreen`: tanggal, pemasok **wajib** (label `*`, pesan
+      `Pemasok wajib diisi` di bawah field), baris barang (hanya dari katalog),
+      sheet biaya lain, total, dibayar, status, catatan, tombol simpan dengan
+      spinner.
 - [ ] `PurchaseItemPickerSheet` (§6.3a): pencarian, urutan `position`,
       multi-pilih, produk terpilih ditandai `sudah di daftar`, empty state +
       `Buka Katalog`, footer tidak di-disable saat 0 terpilih. Mengisi nama +
