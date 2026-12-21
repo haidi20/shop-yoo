@@ -237,6 +237,13 @@ perangkat mana pun.
 | CPU terukur | Terbukti | 4,4 µs/order host, 7,4 µs/order perangkat (§2.1, §2.3) |
 | 1e9 order dalam satu laporan | Tidak mungkin by design | `MAX_RANGE_DAYS` 366 dan `MAX_PAGES` 1e8 (§5) |
 
+Catatan batas cakupan: semua angka di atas hanya mengukur **jalur laporan**
+(Rust read-only). Layar Home dan riwayat masih membaca seluruh tabel order
+lewat `OrderDao.observeAll()` tanpa `LIMIT`, dan itu **belum diukur** di sini.
+Analisis serta rencana perbaikannya ada di
+`docs/home-paging-plan.md`; kesimpulannya, paging/chunk dibutuhkan di Home,
+bukan di laporan.
+
 ## 10. Log hasil testing (mentah)
 
 Bagian ini mencatat **setiap** eksekusi, termasuk yang gagal, yang dibatalkan,
