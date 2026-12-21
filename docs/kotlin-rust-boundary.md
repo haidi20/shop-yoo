@@ -304,3 +304,55 @@ Satu butir = satu commit, gate Rust + Kotlin hijau, tanpa mengubah
   agregat di Kotlin sesuai `docs/home-paging-plan.md` §6.1.
 - **`AGENTS.md` dan ADR** tidak disentuh di dokumen ini; bila F-01/F-02 diterima
   sebagai aturan, itu butuh persetujuan pemilik repo lebih dulu.
+
+## 8. Keputusan: "campuran Kotlin + Rust" per komponen
+
+Disetujui pemilik repo 2026-12-21. Isinya menegaskan bahwa **kombinasi Kotlin +
+Rust bukan pilihan seragam**; tiap komponen dinilai sendiri apakah Rust benar-benar
+berbayar di sana. Rust dipertahankan hanya bila ada satu dari tiga alasan konkret:
+(a) loop frame/batas latensi tanpa GC, (b) kerja berat atas data besar sehingga
+memori harus berplafon, (c) logika yang harus satu implementasi lintas bahasa
+(parsing, format, zona/DST, validasi). Bila tidak ada, Kotlin lebih tepat karena
+menghemat biner dan menghindari salinan data melewati FFI.
+
+| Komponen | Pemilik | Alasan | Status |
+| --- | --- | --- | --- |
+| `stream-engine` (RTSP + ring buffer) | Rust | Loop frame tanpa GC; alokasi pra-alokasi; jitter Compose terlalu tinggi | Dipertahankan |
+| `ai-engine` (YOLOv11n via `ort`) | Rust | Inferensi ONNX mahal; berada di jalur frame yang sama | Dipertahankan |
+| `spatial-engine` (poligon, debounce) | Rust | Perhitungan per frame di jalur frame; satu semantik status | Dipertahankan |
+| `report-engine` (baca DB, agregasi, import/export) | Rust | Puncak heap 0,36 MB datar 100 rb → 5 juta order; halaman dibuang | Dipertahankan (inti §2) |
+| `core-ffi` (UniFFI, panic boundary) | Rust | Hanya perekat; tidak ada logika bisnis | Dipertahankan |
+| UI, navigasi, state layar (`:app`, `feature:*`) | Kotlin | Compose/Android; tidak ada kerja data berat | Dipertahankan |
+| `core:database` (Room, migrasi, tulis) | Kotlin | Satu-satunya penulis DB (AGENTS.md §4 butir 6) | Dipertahankan |
+| `feature:order` form, katalog, struk, pembelian | Kotlin | Ukuran data wajar; agregasi Home pindah ke SQL, bukan Rust | Dipertahankan |
+| `core:network` / `core:sync` (Ktor, outbox, heartbeat) | Kotlin | I/O jaringan, bukan CPU; pindah ke Rust tidak menambah nilai | Dipertahankan |
+| Statistik Home & riwayat order | Kotlin (SQL agregat) | Bukan laporan; solusinya `LIMIT`/paging + query agregat, bukan Rust | Diperbaiki (§F-07) |
+
+### 8.1 Konsekuensi yang mengikat
+
+1. **Tidak ada pemindahan besar ke Rust tanpa alasan (a)/(b)/(c).** Contoh yang
+   ditolak: memindahkan `HomeStats`, katalog, atau sync ke Rust. Hanya menambah
+   biner per ABI (`libcore_ffi.so` 4,25-5,62 MB) tanpa menghemat memori atau waktu.
+2. **Kotlin tidak boleh tumbuh jalur data besar.** Setiap `SELECT *` tanpa `LIMIT`
+   di `core:database` adalah pelanggaran arah keputusan ini, bukan sekadar utang
+   teknis. Rujukan: `docs/home-paging-plan.md` §5.
+3. **Batas FFI dijaga tetap kecil.** Yang menyeberang hanya parameter masuk dan
+   hasil akhir terkecil yang mungkin; tidak ada daftar order per item.
+4. **Logika lintas bahasa tinggal di Rust.** Zona/DST (`period.rs`), format file,
+   deteksi CSV/JSONL, aturan konflik import: satu implementasi, dipakai dua klien
+   (Android dan desktop) tanpa salinan aturan di Kotlin.
+5. **Rust tetap read-only atas DB.** Tidak ada pengecualian: Room adalah
+   satu-satunya penulis, termasuk untuk rollup bila fitur itu dikerjakan.
+6. **Setiap penyimpangan dicatat di sini**, bukan diputuskan diam-diam di commit.
+
+### 8.2 Yang belum diputuskan
+
+Dicatat supaya tidak dianggap sudah final:
+
+- Apakah `spatial-engine` tetap memakai geometri sendiri atau `geo` (AGENTS.md §3
+  mencatat keduanya; belum ada keputusan ulang).
+- Apakah statistik Home kelak juga memakai `report-engine` bila bentuk datanya
+  menyatu dengan laporan (belum perlu hari ini; `docs/home-paging-plan.md` §6.1
+  masih memadai).
+- Rollup harian (`docs/report-rollup-daily-plan.md`) belum dikerjakan; bila jadi,
+  penulis rollup tetap Room, pembaca tetap Rust.
