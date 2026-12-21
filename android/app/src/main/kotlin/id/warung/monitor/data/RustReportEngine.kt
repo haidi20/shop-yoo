@@ -7,11 +7,13 @@ import id.warung.monitor.core.ReportException as FfiReportError
 import id.warung.monitor.core.ReportItemInput as FfiItemInput
 import id.warung.monitor.core.ReportOrderInput as FfiOrderInput
 import id.warung.monitor.core.ReportPeriod as FfiPeriod
+import id.warung.monitor.core.PeriodBounds as FfiPeriodBounds
 import id.warung.monitor.core.ReportPreset as FfiPreset
 import id.warung.monitor.core.ReportResult as FfiReportResult
 import id.warung.monitor.core.TransactionReport as FfiTransactionReport
 import id.warung.monitor.core.reportPeriodBounds
 import id.warung.monitor.core.summarizeFromDb
+import id.warung.monitor.core.summarizeFromDbBounds
 import id.warung.monitor.core.summarizeProducts
 import id.warung.monitor.core.summarizeTransactions
 import id.warung.monitor.feature.order.domain.DailyTotal
@@ -38,7 +40,11 @@ class RustReportEngine : ReportEngine {
 
     override fun periodBounds(period: ReportPeriod): PeriodBounds {
         val bounds = reportCall { reportPeriodBounds(period.toFfi()) }
-        return PeriodBounds(startMillis = bounds.startMillis, endMillis = bounds.endMillis)
+        return PeriodBounds(
+            startMillis = bounds.startMillis,
+            endMillis = bounds.endMillis,
+            zoneId = bounds.zoneId,
+        )
     }
 
     override fun summarizeTransactions(
@@ -61,6 +67,18 @@ class RustReportEngine : ReportEngine {
         summarizeFromDb(
             dbPath = dbPath,
             period = period.toFfi(),
+            hiddenProductIds = hiddenProductIds.toList(),
+        ).toDomain()
+    }
+
+    override fun summarizeFromDbBounds(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+    ): ReportResult = reportCall {
+        summarizeFromDbBounds(
+            dbPath = dbPath,
+            bounds = bounds.toFfi(),
             hiddenProductIds = hiddenProductIds.toList(),
         ).toDomain()
     }
@@ -101,6 +119,12 @@ internal fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
     endEpochDay = endEpochDay,
     zoneId = zoneId,
     nowMillis = nowMillis,
+)
+
+internal fun PeriodBounds.toFfi(): FfiPeriodBounds = FfiPeriodBounds(
+    startMillis = startMillis,
+    endMillis = endMillis,
+    zoneId = zoneId,
 )
 
 private fun ReportOrderInput.toFfi(): FfiOrderInput = FfiOrderInput(

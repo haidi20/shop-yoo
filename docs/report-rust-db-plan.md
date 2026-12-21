@@ -112,6 +112,18 @@ WHERE order_id IN (...)
 
 Aturan:
 
+- Daftar kolom tidak ditulis ulang di SQL: `ORDER_COLUMNS` dan
+  `ITEM_COLUMNS` di `db.rs` adalah satu-satunya sumber, dan
+  `ORDERS_PAGE_SQL`/`items_sql()` mengembang dari situ. Kolom tabel yang tidak
+  dipakai laporan (`discount_percent`, `shipping_idr`, `tax_percent`, `mode`,
+  `instructions`, `customer_phone`, `date_text`, `updated_at`, custom charge,
+  `subtitle`, `id` item) tidak pernah ikut di-`SELECT`.
+- `?1`/`?2` pada `WHERE created_at >= ?1 AND created_at < ?2` **bukan** hasil
+  hitung ulang di Rust pada alur UI: Kotlin memanggil `reportPeriodBounds`,
+  lalu mengirim `PeriodBounds` itu ke `summarizeFromDbBounds`
+  (`summarize_from_db_bounds`). Rust memakai dua millis tersebut persis, baik
+  di SQL maupun di akumulator, sehingga baris yang dihitung sama dengan baris
+  yang di-`WHERE`.
 - Ukuran halaman default 500 pesanan, dapat diubah Rust.
 - `has_more` diketahui dengan meminta `limit + 1` baris lalu memotong.
 - Cursor gabungan `(created_at, id)` mencegah baris terlewat atau dobel saat
@@ -138,6 +150,15 @@ impl ReportEngine {
         period: ReportPeriod,
         hidden_product_ids: Vec<String>,
     ) -> Result<ReportResult, ReportError>;
+
+    // Alur UI: jendela diputuskan Kotlin, Rust tidak menghitung ulang.
+    fn report_period_bounds(period: ReportPeriod) -> Result<PeriodBounds, ReportError>;
+    fn summarize_from_db_bounds(
+        &self,
+        db_path: String,
+        bounds: PeriodBounds,
+        hidden_product_ids: Vec<String>,
+    ) -> Result<ReportResult, ReportError>;
 }
 ```
 
@@ -145,8 +166,14 @@ impl ReportEngine {
 - `hidden_product_ids` hanya set kecil id produk, dikirim sekali.
 - `ReportResult` berisi ringkasan transaksi, total harian, grup produk, dan
   baris transaksi **terbatas per halaman tampilan**.
+- `summarize_from_db_bounds` adalah jalur yang dipakai layar Laporan:
+  `PeriodBounds { start_millis, end_millis, zone_id }` dihasilkan
+  `report_period_bounds`, lalu dipakai verbatim sebagai `WHERE` dan sebagai
+  jendela akumulator. `zone_id` hanya memberi label hari pada rincian harian;
+  ia tidak menggeser jendela.
 - API lama (`summarizeTransactions`, `summarizeProducts`) tetap dipertahankan
-  untuk test dan paritas, tetapi alur UI pindah ke `summarize_from_db`.
+  untuk test dan paritas, dan `summarize_from_db` tetap ada untuk pemanggil
+  yang hanya punya `ReportPeriod`.
 
 ## 10. Perubahan Rust
 
@@ -239,6 +266,11 @@ Pola **single writer, multiple readers** dipakai dan tetap mengikat:
   terhadap `MIN_SCHEMA..=MAX_SCHEMA`.
 - Koneksi Rust tidak boleh menjalankan `VACUUM`, `PRAGMA` yang mengubah file,
   atau statement DDL/DML.
+- **Jendela periode diputuskan Kotlin.** `reportPeriodBounds` tetap dihitung
+  Rust (zona/DST/epoch day), tetapi hasil `PeriodBounds` dikirim balik ke
+  `summarizeFromDbBounds` dan dipakai verbatim sebagai `?1`/`?2`. Rust tidak
+  menurunkan ulang batas dari `ReportPeriod` pada jalur UI, sehingga "yang
+  dipilih kasir" dan "yang dibaca SQL" tidak bisa berbeda.
 
 Ini standar industri untuk SQLite di aplikasi mobile: satu penulis
 menghindari lock ganda dan dua sumber skema, sementara pembaca read-only

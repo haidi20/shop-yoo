@@ -71,16 +71,27 @@ pub struct TransactionsAccumulator {
 impl TransactionsAccumulator {
     /// Resolves the period once, so every pushed order is judged cheaply.
     pub fn new(period: &ReportPeriod, row_limit: Option<usize>) -> Result<Self, ReportError> {
-        Ok(Self {
-            zone: parse_zone(&period.zone_id)?,
-            bounds: period_bounds(period)?,
+        let bounds = period_bounds(period)?;
+        let zone = parse_zone(&period.zone_id)?;
+        Ok(Self::with_bounds(zone, bounds, row_limit))
+    }
+
+    /// Same as [`TransactionsAccumulator::new`], but judged against a window
+    /// and zone the caller already resolved.
+    ///
+    /// The database reader passes the very bounds it puts in the SQL `WHERE`,
+    /// so a row can never be counted here but missed there (or the reverse).
+    pub fn with_bounds(zone: Tz, bounds: PeriodBounds, row_limit: Option<usize>) -> Self {
+        Self {
+            zone,
+            bounds,
             order_count: 0,
             revenue: 0,
             daily: BTreeMap::new(),
             rows: Vec::new(),
             row_limit,
             rows_truncated: false,
-        })
+        }
     }
 
     /// Adds one order; orders outside the period are ignored.
@@ -178,8 +189,21 @@ impl ProductsAccumulator {
         group_limit: Option<usize>,
         row_limit: Option<usize>,
     ) -> Result<Self, ReportError> {
-        Ok(Self {
-            bounds: period_bounds(period)?,
+        let bounds = period_bounds(period)?;
+        Ok(Self::with_bounds(bounds, group_limit, row_limit))
+    }
+
+    /// Same as [`ProductsAccumulator::new`], but without resolving the period.
+    ///
+    /// The database reader already resolved it (and put it in the SQL
+    /// `WHERE`), so resolving it again would only risk a second answer.
+    pub fn with_bounds(
+        bounds: PeriodBounds,
+        group_limit: Option<usize>,
+        row_limit: Option<usize>,
+    ) -> Self {
+        Self {
+            bounds,
             groups: BTreeMap::new(),
             total_qty: 0,
             revenue: 0,
@@ -187,7 +211,7 @@ impl ProductsAccumulator {
             row_limit,
             unique_products: 0,
             products_truncated: false,
-        })
+        }
     }
 
     /// Adds the visible lines of one order; orders outside the period are ignored.

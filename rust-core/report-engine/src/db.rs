@@ -13,7 +13,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::aggregate::{ProductsAccumulator, TransactionsAccumulator};
 use crate::error::ReportError;
 use crate::model::{
-    ProductReport, ReportItemInput, ReportOrderInput, ReportPeriod, TransactionReport,
+    PeriodBounds, ProductReport, ReportItemInput, ReportOrderInput, ReportPeriod, TransactionReport,
 };
 
 /// First Room schema version whose `orders`/`order_items` layout this reads.
@@ -34,15 +34,40 @@ pub const TRANSACTION_ROW_LIMIT: usize = 200;
 /// product list is marked truncated.
 pub const PRODUCT_GROUP_LIMIT: usize = 5_000;
 
+/// Column list of `orders`, expanded as a literal so `concat!` can use it.
+///
+/// Ids, the period key, and the three totals the tabs show. Table-wide
+/// columns (`discount_percent`, `shipping_idr`, `tax_percent`, `mode`,
+/// `instructions`, `customer_phone`, `date_text`, `updated_at`, the custom
+/// charge pair) are never read, so a page stays small.
+macro_rules! order_columns {
+    () => {
+        "id, created_at, grand_total, customer_name, payment_method"
+    };
+}
+
+/// Columns the report reads from `orders`; nothing else is selected.
+pub const ORDER_COLUMNS: &str = order_columns!();
+
+/// Columns the report reads from `order_items`; `subtitle` and `id` are not
+/// needed because grouping uses `product_id` and the name/badge snapshot.
+pub const ITEM_COLUMNS: &str = "order_id, product_id, name, badge_label, price, qty";
+
 /// The keyset page query of [`read_page`], exposed so tests can assert its
 /// query plan uses `orders(created_at, id)`.
-pub const ORDERS_PAGE_SQL: &str = "SELECT id, created_at, grand_total, customer_name, \
-     payment_method \
-     FROM orders \
+///
+/// The period predicate (`created_at >= ?1 AND created_at < ?2`) is the window
+/// Kotlin resolved and passed in; the keyset clause after it is internal
+/// pagination, not a second filter.
+pub const ORDERS_PAGE_SQL: &str = concat!(
+    "SELECT ",
+    order_columns!(),
+    " FROM orders \
      WHERE created_at >= ?1 AND created_at < ?2 \
        AND (created_at < ?3 OR (created_at = ?3 AND id < ?4)) \
      ORDER BY created_at DESC, id DESC \
-     LIMIT ?5";
+     LIMIT ?5"
+);
 
 /// Both tabs for one period, read straight from the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +90,21 @@ pub fn summarize_from_db(
     period: &ReportPeriod,
     hidden_product_ids: &[String],
 ) -> Result<ReportResult, ReportError> {
-    summarize_from_db_with_page_budget(db_path, period, hidden_product_ids, MAX_PAGES)
+    let bounds = crate::period::period_bounds(period)?;
+    summarize_from_db_bounds_with_page_budget(db_path, &bounds, hidden_product_ids, MAX_PAGES)
+}
+
+/// Both tabs for a window the caller already resolved.
+///
+/// Kotlin computes `bounds` (start/end UTC millis + store zone) and passes it,
+/// so the SQL `WHERE created_at >= ?1 AND created_at < ?2` is exactly the
+/// window the app decided on. Rust does not re-derive it on this path.
+pub fn summarize_from_db_bounds(
+    db_path: &Path,
+    bounds: &PeriodBounds,
+    hidden_product_ids: &[String],
+) -> Result<ReportResult, ReportError> {
+    summarize_from_db_bounds_with_page_budget(db_path, bounds, hidden_product_ids, MAX_PAGES)
 }
 
 /// Same as [`summarize_from_db`] with a caller-chosen page budget.
@@ -79,8 +118,20 @@ pub fn summarize_from_db_with_page_budget(
     hidden_product_ids: &[String],
     page_budget: u32,
 ) -> Result<ReportResult, ReportError> {
+    let bounds = crate::period::period_bounds(period)?;
+    summarize_from_db_bounds_with_page_budget(db_path, &bounds, hidden_product_ids, page_budget)
+}
+
+/// Same as [`summarize_from_db_bounds`] with a caller-chosen page budget.
+#[doc(hidden)]
+pub fn summarize_from_db_bounds_with_page_budget(
+    db_path: &Path,
+    bounds: &PeriodBounds,
+    hidden_product_ids: &[String],
+    page_budget: u32,
+) -> Result<ReportResult, ReportError> {
     let connection = open_read_only(db_path)?;
-    read_report(&connection, period, hidden_product_ids, page_budget)
+    read_report(&connection, bounds, hidden_product_ids, page_budget)
 }
 
 /// Opens an existing database without ever creating or migrating it.
@@ -117,18 +168,23 @@ pub(crate) fn open_read_only(db_path: &Path) -> Result<Connection, ReportError> 
 ///
 /// Each page is folded into the accumulators and dropped, so memory is one
 /// page plus the bounded accumulators, never the whole period.
+///
+/// `bounds` is the window the caller put in the SQL `WHERE`; the accumulators
+/// are built with it instead of resolving the period a second time.
 fn read_report(
     connection: &Connection,
-    period: &ReportPeriod,
+    bounds: &PeriodBounds,
     hidden_product_ids: &[String],
     page_budget: u32,
 ) -> Result<ReportResult, ReportError> {
-    let bounds = crate::period::period_bounds(period)?;
     // One hash set per call: the filter is O(1) per item, not O(hidden).
     let hidden: std::collections::HashSet<&str> =
         hidden_product_ids.iter().map(String::as_str).collect();
-    let mut transactions = TransactionsAccumulator::new(period, Some(TRANSACTION_ROW_LIMIT))?;
-    let mut products = ProductsAccumulator::new(period, Some(PRODUCT_GROUP_LIMIT), None)?;
+    let zone = crate::period::parse_zone(&bounds.zone_id)?;
+    let mut transactions =
+        TransactionsAccumulator::with_bounds(zone, bounds.clone(), Some(TRANSACTION_ROW_LIMIT));
+    let mut products =
+        ProductsAccumulator::with_bounds(bounds.clone(), Some(PRODUCT_GROUP_LIMIT), None);
     let mut cursor: Option<(i64, i64)> = None;
     let mut scanned: u64 = 0;
     let mut pages: u32 = 0;
@@ -237,10 +293,7 @@ pub fn items_sql(count: usize) -> String {
         .map(|index| format!("?{}", index + 1))
         .collect::<Vec<_>>()
         .join(", ");
-    format!(
-        "SELECT order_id, product_id, name, badge_label, price, qty \
-         FROM order_items WHERE order_id IN ({placeholders})"
-    )
+    format!("SELECT {ITEM_COLUMNS} FROM order_items WHERE order_id IN ({placeholders})")
 }
 
 /// Cached SQL of a full page, the common case.

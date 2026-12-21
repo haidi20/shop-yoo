@@ -60,13 +60,24 @@ internal suspend fun loadReport(
     if (repository == null) return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
     if (dbPath == null) return ReportLoadState.Unavailable(REPORT_NO_DB_REASON)
     return try {
-        val result = repository.summarizeFromDb(dbPath, transactionsPeriod, hiddenProductIds)
+        // The window is decided here, once per tab, and handed to the engine
+        // verbatim: Rust never re-derives the `WHERE` from a period.
+        val transactionsBounds = repository.periodBounds(transactionsPeriod)
+            ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
+        val result = repository
+            .summarizeFromDbBounds(dbPath, transactionsBounds, hiddenProductIds)
             ?: return ReportLoadState.Unavailable(REPORT_NO_ENGINE_REASON)
         val products = if (productsPeriod == transactionsPeriod) {
             result.products
         } else {
-            repository.summarizeFromDb(dbPath, productsPeriod, hiddenProductIds)?.products
-                ?: result.products
+            val productsBounds = repository.periodBounds(productsPeriod)
+            if (productsBounds == null) {
+                result.products
+            } else {
+                repository.summarizeFromDbBounds(dbPath, productsBounds, hiddenProductIds)
+                    ?.products
+                    ?: result.products
+            }
         }
         ReportLoadState.Ready(result.copy(products = products))
     } catch (cancelled: CancellationException) {

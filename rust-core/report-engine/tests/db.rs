@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use report_engine::{
-    summarize_from_db, summarize_products, summarize_transactions, ReportError, ReportItemInput,
-    ReportOrderInput, ReportPeriod, ReportPreset,
+    summarize_from_db, summarize_from_db_bounds, summarize_products, summarize_transactions,
+    PeriodBounds, ReportError, ReportItemInput, ReportOrderInput, ReportPeriod, ReportPreset,
 };
 use rusqlite::Connection;
 
@@ -201,6 +201,67 @@ fn keyset_pages_do_not_drop_or_duplicate_orders_with_equal_timestamps() {
     assert_eq!(result.scanned_orders, 1_200);
     assert_eq!(result.transactions.order_count, 1_200);
     assert_eq!(result.transactions.revenue, 1_200);
+}
+
+#[test]
+fn the_sql_window_is_the_window_kotlin_passed_not_a_rederived_one() {
+    let fixture = Fixture::new("caller-window");
+    let connection = fixture.create(VERSION);
+    for (id, created_at, total) in [
+        (1, 1_000, 1_000),
+        (2, 2_000, 2_000),
+        (3, 3_000, 3_000),
+        (4, 4_000, 4_000),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO orders (id, customer_name, payment_method, grand_total, created_at, updated_at) \
+                 VALUES (?1, 'Sama', 'Tunai', ?2, ?3, ?3)",
+                rusqlite::params![id, total, created_at],
+            )
+            .expect("order");
+    }
+    drop(connection);
+
+    // A two-hour slice that no `ReportPreset` can produce: if Rust re-derived
+    // the period from `period()` it would count every order of the month.
+    let bounds = PeriodBounds {
+        start_millis: 2_000,
+        end_millis: 4_000,
+        zone_id: "UTC".to_string(),
+    };
+    let sliced = summarize_from_db_bounds(&fixture.path, &bounds, &[]).expect("sliced");
+
+    assert_eq!(sliced.scanned_orders, 2);
+    assert_eq!(sliced.transactions.order_count, 2);
+    assert_eq!(sliced.transactions.revenue, 5_000);
+
+    // The same file through the preset path still sees the whole month.
+    let whole_month = summarize_from_db(&fixture.path, &period(), &[]).expect("month");
+    assert_eq!(
+        whole_month.scanned_orders, 0,
+        "1970 orders are outside the month"
+    );
+}
+
+#[test]
+fn an_empty_or_inverted_caller_window_reads_nothing_instead_of_everything() {
+    let fixture = Fixture::new("empty-window");
+    let connection = fixture.create(VERSION);
+    seed(&connection);
+    drop(connection);
+
+    for (start, end) in [(100, 100), (500, 100)] {
+        let bounds = PeriodBounds {
+            start_millis: start,
+            end_millis: end,
+            zone_id: "UTC".to_string(),
+        };
+        let result = summarize_from_db_bounds(&fixture.path, &bounds, &[]).expect("empty window");
+        assert_eq!(result.scanned_orders, 0);
+        assert_eq!(result.transactions.order_count, 0);
+        assert_eq!(result.products.total_qty, 0);
+    }
 }
 
 fn item(product_id: &str, name: &str, price: i64, qty: u32) -> ReportItemInput {

@@ -253,7 +253,8 @@ data class ReportPeriodState(
 | Menulis order dan migrasi schema | `OrderRepository` / Room (Kotlin) |
 | Baca order untuk laporan | `report-engine::summarize_from_db` (Rust, read-only) |
 | Path database dan periode | `ReportRepository` (Kotlin) |
-| Resolusi periode ke rentang UTC dan kunci hari di zona toko | `report-engine` (Rust) |
+| Resolusi periode ke rentang UTC dan kunci hari di zona toko | `report-engine` (Rust, `reportPeriodBounds`) |
+| Memutuskan jendela yang dipakai query | `ReportLoad` (Kotlin) mengirim `PeriodBounds` hasil `reportPeriodBounds` ke `summarizeFromDbBounds`; Rust memakainya verbatim sebagai `WHERE` |
 | Filter periode, grup per hari, jumlah transaksi, omzet, rata-rata | `report-engine` (Rust) |
 | Agregasi per produk, qty, urutan deterministik | `report-engine` (Rust) |
 | Format `Rp`, label tanggal, warna, tata letak, navigasi | Kotlin UI |
@@ -463,8 +464,13 @@ ReportScreen (Compose)                   Kotlin: format Rp, label, warna
   order) ditolak karena memory sebanding seluruh riwayat.
 - **Perhitungan di Kotlin, Rust hanya memformat**: tidak memenuhi tujuan;
   logika laporan tetap berpindah ke Rust.
-- **Kotlin menghitung batas tanggal, Rust hanya menjumlah**: logika zona dan
-  hari tetap di Kotlin dan lebih sulit diuji.
+- ~~**Kotlin menghitung batas tanggal, Rust hanya menjumlah**~~: zona/DST tetap
+  dihitung Rust lewat `reportPeriodBounds`. Yang pindah ke Kotlin hanyalah
+  *keputusan memakai jendela mana*: `ReportLoad` mengirim `PeriodBounds` ke
+  `summarizeFromDbBounds`, lalu `start_millis`/`end_millis` itu menjadi
+  `WHERE` di SQL dan jendela akumulator. Ini menghapus kemungkinan Rust
+  menurunkan ulang batas yang berbeda dari yang dipilih kasir, tanpa
+  memindahkan matematika kalender ke Kotlin.
 - **JNI manual alih-alih UniFFI**: bertentangan dengan ADR 0002.
 
 ### Risiko yang perlu diverifikasi

@@ -19,10 +19,17 @@ data class ReportPeriod(
     val nowMillis: Long,
 )
 
-/** Half-open UTC window of a period. */
+/**
+ * Half-open UTC window of a period.
+ *
+ * Kotlin resolves it once through [ReportEngine.periodBounds] and hands it to
+ * [ReportEngine.summarizeFromDbBounds]; the engine uses the two millis as the
+ * SQL `WHERE` verbatim. [zoneId] only labels the daily breakdown.
+ */
 data class PeriodBounds(
     val startMillis: Long,
     val endMillis: Long,
+    val zoneId: String = "",
 )
 
 /** One product line sent to the engine. */
@@ -134,6 +141,18 @@ interface ReportEngine {
     fun summarizeFromDb(
         dbPath: String,
         period: ReportPeriod,
+        hiddenProductIds: Set<String>,
+    ): ReportResult
+
+    /**
+     * Reads [dbPath] read-only for the window Kotlin already decided.
+     *
+     * The engine must not recompute the window from a period; it puts
+     * [bounds] straight into the `WHERE` and the accumulators.
+     */
+    fun summarizeFromDbBounds(
+        dbPath: String,
+        bounds: PeriodBounds,
         hiddenProductIds: Set<String>,
     ): ReportResult
 }

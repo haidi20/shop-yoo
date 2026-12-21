@@ -742,6 +742,64 @@ fn static_regression_refuses_select_all_and_unbounded_buffers() {
         !source.contains("SELECT *"),
         "no SELECT * in the report reader"
     );
+    // The page SQL must reuse the single column literal, never a second copy
+    // that can drift from `ORDER_COLUMNS`.
+    assert_eq!(
+        source.matches("order_columns!()").count(),
+        2,
+        "order_columns!() defines the list once and the page SQL reuses it"
+    );
+    assert!(
+        source
+            .matches("created_at, grand_total, customer_name")
+            .count()
+            == 1,
+        "no duplicated orders column list"
+    );
     assert!(!source.contains("orders.extend("), "pages must not pile up");
     assert!(source.contains("ORDER BY created_at DESC, id DESC"));
+}
+
+#[test]
+fn every_selected_column_is_read_and_every_read_column_is_selected() {
+    let orders = report_engine::ORDER_COLUMNS;
+    for column in [
+        "id",
+        "created_at",
+        "grand_total",
+        "customer_name",
+        "payment_method",
+    ] {
+        assert!(
+            orders.split(',').map(str::trim).any(|part| part == column),
+            "orders must select {column}"
+        );
+    }
+    assert!(
+        !orders.contains("discount_percent") && !orders.contains("instructions"),
+        "table-wide columns stay unread"
+    );
+    let items = report_engine::ITEM_COLUMNS;
+    for column in [
+        "order_id",
+        "product_id",
+        "name",
+        "badge_label",
+        "price",
+        "qty",
+    ] {
+        assert!(
+            items.split(',').map(str::trim).any(|part| part == column),
+            "items must select {column}"
+        );
+    }
+    assert!(!items.contains("subtitle"), "subtitle is never read");
+    assert!(
+        report_engine::ORDERS_PAGE_SQL.contains(orders),
+        "the page SQL uses ORDER_COLUMNS"
+    );
+    assert!(
+        report_engine::items_sql(2).contains(items),
+        "the item SQL uses ITEM_COLUMNS"
+    );
 }

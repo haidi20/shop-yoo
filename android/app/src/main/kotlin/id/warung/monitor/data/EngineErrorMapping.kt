@@ -56,6 +56,14 @@ class ErrorMappingReportEngine(
     ): ReportResult = reportGuard {
         delegate.summarizeFromDb(dbPath, period, hiddenProductIds)
     }
+
+    override fun summarizeFromDbBounds(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+    ): ReportResult = reportGuard {
+        delegate.summarizeFromDbBounds(dbPath, bounds, hiddenProductIds)
+    }
 }
 
 /** [TransferEngine] with the same failure mapping as [ErrorMappingReportEngine]. */

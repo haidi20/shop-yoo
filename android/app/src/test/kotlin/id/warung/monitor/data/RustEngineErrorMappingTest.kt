@@ -59,6 +59,12 @@ class RustEngineErrorMappingTest {
             period: ReportPeriod,
             hiddenProductIds: Set<String>,
         ): ReportResult = throw error
+
+        override fun summarizeFromDbBounds(
+            dbPath: String,
+            bounds: PeriodBounds,
+            hiddenProductIds: Set<String>,
+        ): ReportResult = throw error
     }
 
     private class ThrowingTransferEngine(private val error: Throwable) : TransferEngine {

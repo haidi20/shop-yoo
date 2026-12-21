@@ -2,6 +2,7 @@ package id.warung.monitor.feature.order.data
 
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportItemInput
 import id.warung.monitor.feature.order.domain.ReportOrderInput
@@ -80,5 +81,29 @@ class ReportRepository(
         hiddenProductIds: Set<String> = emptySet(),
     ): ReportResult? = withContext(dispatcher) {
         engine?.summarizeFromDb(dbPath, period, hiddenProductIds)
+    }
+
+    /**
+     * Both tabs for a window the UI already decided.
+     *
+     * The window comes from [ReportEngine.periodBounds], so the SQL `WHERE`
+     * is the app's decision, not a second derivation inside the engine.
+     */
+    suspend fun summarizeFromDbBounds(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String> = emptySet(),
+    ): ReportResult? = withContext(dispatcher) {
+        engine?.summarizeFromDbBounds(dbPath, bounds, hiddenProductIds)
+    }
+
+    /**
+     * Resolves a period to the window Kotlin will pass to the engine.
+     *
+     * Off the main thread like the report calls: it reaches Rust through
+     * UniFFI.
+     */
+    suspend fun periodBounds(period: ReportPeriod): PeriodBounds? = withContext(dispatcher) {
+        engine?.periodBounds(period)
     }
 }

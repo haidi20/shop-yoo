@@ -42,6 +42,22 @@ private class RecordingReportEngine : ReportEngine {
 
     var lastDbPath: String? = null
     var lastHidden: Set<String> = emptySet()
+    var lastBounds: PeriodBounds? = null
+
+    override fun summarizeFromDbBounds(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+    ): ReportResult {
+        lastDbPath = dbPath
+        lastHidden = hiddenProductIds
+        lastBounds = bounds
+        return ReportResult(
+            transactions = TransactionReport(0, 0, 0, emptyList(), emptyList()),
+            products = ProductReport(0, 0, 0, emptyList()),
+            scannedOrders = 0,
+        )
+    }
 
     override fun summarizeProducts(
         period: ReportPeriod,
@@ -117,5 +133,16 @@ class ReportRepositoryTest {
 
         assertEquals("/data/monitor.db", engine.lastDbPath)
         assertEquals(setOf("cat_2"), engine.lastHidden)
+    }
+
+    @Test
+    fun the_window_decided_by_kotlin_reaches_the_engine_unchanged() = runTest {
+        val engine = RecordingReportEngine()
+        val repository = ReportRepository(engine)
+        val bounds = PeriodBounds(startMillis = 10, endMillis = 20, zoneId = "Asia/Makassar")
+
+        repository.summarizeFromDbBounds("/data/monitor.db", bounds, setOf("cat_2"))
+
+        assertEquals(bounds, engine.lastBounds)
     }
 }

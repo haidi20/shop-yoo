@@ -240,8 +240,10 @@ fn guard<T>(operation: impl FnOnce() -> Result<T, ReportError>) -> Result<T, Rep
 
 /// Resolve a period to its half-open UTC window.
 ///
-/// Kotlin can use it to narrow the Room query before sending orders; the
-/// aggregation functions recompute it, so skipping this call is harmless.
+/// Kotlin calls it to decide the window, then passes the result straight to
+/// [`summarize_from_db_bounds`], so the SQL `WHERE` is the window the app
+/// chose. The older [`summarize_from_db`] still resolves it on the Rust side
+/// for callers that only have a [`ReportPeriod`].
 #[uniffi::export]
 pub fn report_period_bounds(period: ReportPeriod) -> Result<PeriodBounds, ReportError> {
     guard(|| Ok(engine::period_bounds(&period.into())?.into()))
@@ -297,6 +299,31 @@ pub fn summarize_from_db(
     })
 }
 
+/// Both tabs for a window Kotlin already resolved.
+///
+/// Rust uses `bounds.start_millis`/`end_millis` verbatim as the SQL `WHERE`
+/// predicate and never recomputes them, so what the app decided is exactly
+/// what gets counted. `bounds.zone_id` only labels the daily breakdown.
+#[uniffi::export]
+pub fn summarize_from_db_bounds(
+    db_path: String,
+    bounds: PeriodBounds,
+    hidden_product_ids: Vec<String>,
+) -> Result<ReportResult, ReportError> {
+    guard(|| {
+        let result = engine::summarize_from_db_bounds(
+            std::path::Path::new(&db_path),
+            &bounds.into(),
+            &hidden_product_ids,
+        )?;
+        Ok(ReportResult {
+            transactions: result.transactions.into(),
+            products: result.products.into(),
+            scanned_orders: result.scanned_orders,
+        })
+    })
+}
+
 impl From<engine::ReportError> for ReportError {
     fn from(error: engine::ReportError) -> Self {
         match error {
@@ -336,6 +363,16 @@ impl From<ReportPeriod> for engine::ReportPeriod {
 
 impl From<engine::PeriodBounds> for PeriodBounds {
     fn from(bounds: engine::PeriodBounds) -> Self {
+        Self {
+            start_millis: bounds.start_millis,
+            end_millis: bounds.end_millis,
+            zone_id: bounds.zone_id,
+        }
+    }
+}
+
+impl From<PeriodBounds> for engine::PeriodBounds {
+    fn from(bounds: PeriodBounds) -> Self {
         Self {
             start_millis: bounds.start_millis,
             end_millis: bounds.end_millis,

@@ -45,13 +45,20 @@ class ReportLoadTest {
         scannedOrders = orders.toLong(),
     )
 
-    private class FakeEngine(
+    private inner class FakeEngine(
         private val answer: (ReportPeriod) -> ReportResult,
     ) : ReportEngine {
         var calls = 0
+        val windows: MutableList<PeriodBounds> = mutableListOf()
 
+        // A distinct window per preset, so the test can tell which period the
+        // loader decided to read without a real calendar.
         override fun periodBounds(period: ReportPeriod): PeriodBounds =
-            PeriodBounds(0, Long.MAX_VALUE)
+            PeriodBounds(
+                startMillis = period.preset.ordinal.toLong(),
+                endMillis = period.preset.ordinal.toLong() + 1,
+                zoneId = period.zoneId,
+            )
 
         override fun summarizeTransactions(
             period: ReportPeriod,
@@ -69,6 +76,24 @@ class ReportLoadTest {
             hiddenProductIds: Set<String>,
         ): ReportResult {
             calls += 1
+            return answer(period)
+        }
+
+        // The loader must send the window it got from `periodBounds`, so the
+        // fake rebuilds the same period key instead of ignoring the bounds.
+        override fun summarizeFromDbBounds(
+            dbPath: String,
+            bounds: PeriodBounds,
+            hiddenProductIds: Set<String>,
+        ): ReportResult {
+            calls += 1
+            windows += bounds
+            val period = when (bounds.startMillis.toInt()) {
+                id.warung.monitor.feature.order.domain.ReportPreset.Month.ordinal -> month
+                id.warung.monitor.feature.order.domain.ReportPreset.Week.ordinal ->
+                    period.copy(preset = id.warung.monitor.feature.order.domain.ReportPreset.Week)
+                else -> period
+            }
             return answer(period)
         }
     }
@@ -102,6 +127,25 @@ class ReportLoadTest {
         assertEquals(2, engine.calls)
         assertEquals(0, state.result.transactions.orderCount)
         assertEquals(90_000, state.result.products.revenue)
+    }
+
+    @Test
+    fun the_engine_receives_the_exact_window_kotlin_decided() = runTest {
+        val engine = FakeEngine { emptyResult() }
+
+        load(engine, productsPeriod = month)
+
+        val today = PeriodBounds(
+            startMillis = id.warung.monitor.feature.order.domain.ReportPreset.Today.ordinal.toLong(),
+            endMillis = id.warung.monitor.feature.order.domain.ReportPreset.Today.ordinal.toLong() + 1,
+            zoneId = "Asia/Makassar",
+        )
+        val thisMonth = PeriodBounds(
+            startMillis = id.warung.monitor.feature.order.domain.ReportPreset.Month.ordinal.toLong(),
+            endMillis = id.warung.monitor.feature.order.domain.ReportPreset.Month.ordinal.toLong() + 1,
+            zoneId = "Asia/Makassar",
+        )
+        assertEquals(listOf(today, thisMonth), engine.windows)
     }
 
     @Test
