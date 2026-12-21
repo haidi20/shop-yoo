@@ -262,22 +262,20 @@ dan F-05/F-06 (P3, kebersihan) dieksekusi saat menyentuh berkasnya.
 
 ## 5. Anggaran performa
 
-Angka terukur yang boleh dikutip, dan yang bukan. Detail di
+Angka anggaran yang mengikat, beserta alat ukur dan cara gagalnya, ada di
+**§9** — itu satu-satunya sumber angka. Detail mentah tiap pengukuran ada di
 `docs/report-scale-simulation.md`.
 
-| Jalur | Anggaran | Terukur | Status |
-| --- | --- | --- | --- |
-| Laporan, 1 juta order (host) | heap < 20 MB | 0,36 MB / 4,46 dtk | Lulus |
-| Laporan, 5 juta order (host) | heap < 20 MB | 0,36 MB / 22,61 dtk | Lulus |
-| Laporan, replay 10 juta order | heap < 500 MB | puncak 0,29 MB | Lulus |
-| Laporan, emulator 2 GB, 100 ribu order | delta RSS < 20 MB | +1,5 MB (dingin 28,3 dtk, hangat 0,76 dtk) | Lulus |
-| Tanpa index (pembanding) | — | 55,70 dtk vs 4,37 dtk = 83x | Bukti index wajib ada |
-| Export preview | tidak di main thread | **belum diukur** | F-02 harus diperbaiki dulu |
-| Export 1 juta order | tidak mengunci UI | **belum diukur** | F-03 harus diperbaiki dulu |
-| Home 1 juta order | tanpa OOM | **belum diukur** | F-07, lihat `home-paging-plan.md` |
-| PSS perangkat (bukan RSS) | — | **belum diverifikasi** | Butuh `dumpsys meminfo` |
-| ABI 32-bit (`armeabi-v7a`) | < 500 MB | **belum diverifikasi** | Ruang alamat lebih sempit |
-| Import 10 ribu order | selesai < 3 dtk terasa responsif | **belum diukur** | — |
+Yang perlu dibaca dari §9 sebelum menyentuh jalur laporan: laporan 5 juta order
+sudah lulus anggaran memori (0,36 MB dari batas 20 MB) dan waktu (22,61 dtk dari
+batas 30 dtk); sementara export, Home/riwayat, import, PSS perangkat, dan ABI
+32-bit belum punya angka sehingga belum boleh diklaim aman. Dua di antaranya
+adalah bug yang sudah dicatat, bukan sekadar belum diukur: `previewExport` di
+main thread (F-02) dan export tanpa cancel (F-03).
+
+Ambang yang berlaku per jalur (laporan, export, import, APK) beserta angka
+terukurnya ada di tabel §9.1; yang belum punya angka ada di §9.4. Jangan
+menambahkan tabel angka baru di bagian lain dokumen ini — perbarui §9.1.
 
 ## 6. Rencana penambalan
 
@@ -356,3 +354,84 @@ Dicatat supaya tidak dianggap sudah final:
   masih memadai).
 - Rollup harian (`docs/report-rollup-daily-plan.md`) belum dikerjakan; bila jadi,
   penulis rollup tetap Room, pembaca tetap Rust.
+
+## 9. Anggaran angka: "maksimal" diganti ambang yang bisa gagal
+
+Disetujui 2026-12-21. Tujuan "performance maksimal, memori sedikit, bisa handle
+sangat berat" tidak bisa diuji dan tidak bisa menolak perubahan yang merusaknya.
+Karena itu setiap tujuan diberi **angka + alat ukur + cara gagal**. Angka di bawah
+adalah **gate**, bukan cita-cita: perubahan yang melewati batas keras ditolak,
+perubahan yang hanya melewati target harus menulis alasan di commit.
+
+Batas keras dipilih dari satu prinsip: **HP 4 GB menyisakan sekitar 1,5-2 GB untuk
+aplikasi** (`docs/report-scale-simulation.md` §4). Laporan tidak boleh memakai lebih
+dari 1% dari ruang itu, supaya sisa RAM tetap untuk kamera, Compose, dan I/O.
+
+Angka anggaran ini **sudah ada di kode test**, bukan hanya di dokumen:
+`rust-core/report-engine/tests/scale.rs:41-45` menetapkan `HARD_CAP = 500 MB`,
+`BUDGET = 20 MB`, dan `PHONE_RAM = 4 GB`; `:67` memanggil `std::process::abort()`
+bila heap hidup melewati `HARD_CAP`, dan `:591` memastikan `BUDGET < HARD_CAP`.
+
+### 9.1 Angka yang mengikat
+
+| Dimensi | Batas keras (gagal kalau lewat) | Target | Terukur sekarang | Alat ukur |
+| --- | --- | --- | --- | --- |
+| Heap laporan, satu pass | **< 20 MB** | < 5 MB | **0,36 MB** (5 juta order, host) | `tests/scale.rs`, counting allocator |
+| Puncak heap replay besar | **< 500 MB** (abort kalau lewat) | < 5 MB | **0,29 MB** (10 juta order) | `one_billion_orders_stay_under_500_mb` |
+| Delta RSS perangkat saat laporan | **< 50 MB** | < 5 MB | **+1,5 MB** (100 ribu order, emulator 2 GB) | `/proc/self/status` di `ReportScaleDeviceTest` |
+| Waktu laporan, 100 ribu order | **< 3 dtk** (hangat, perangkat) | < 1,5 dtk | **0,76 dtk** hangat / 28,3 dtk dingin (I/O) | test perangkat |
+| Waktu laporan, 1 juta order | **< 10 dtk** (host) | < 5 dtk | **4,46 dtk** | `tests/scale.rs` |
+| Waktu laporan, 5 juta order | **< 30 dtk** (host) | < 25 dtk | **22,61 dtk** | `tests/scale.rs` |
+| Frame drop saat ganti filter | **0 frame > 32 ms** | 0 | **belum diverifikasi** | Perfetto / `android-profiler` |
+| `previewExport` di main thread | **0 pemanggilan** | 0 | **belum** (F-02 masih bug) | test: panggil dari `Dispatchers.Main` harus gagal |
+| Export bisa dibatalkan | **wajib** bila > 3 dtk | ada tombol Batal | **belum** (F-03) | test UI + FFI cancel token |
+| Indikator progres muncul | ≤ **0,5 dtk** setelah aksi | ≤ 0,3 dtk | **belum diukur** | `transferFeedback`/`rememberTransferElapsed` |
+| Ukuran APK per ABI | **≤ 65 MB** | ≤ 62 MB | 61-63 MB (3 ABI) | `assembleRelease` split ABI |
+| `libcore_ffi.so` per ABI | **≤ 6 MB** | ≤ 5 MB | 4,25-5,62 MB | `build-rust.ps1` output |
+| Import 10 ribu order | **< 10 dtk** | < 3 dtk | **belum diukur** | test import |
+| Index `orders(created_at, id)` | **wajib ada** | — | ada; tanpa index 83x lebih lambat (55,70 vs 4,37 dtk) | `EXPLAIN QUERY PLAN` |
+
+### 9.2 Arti "sangat berat" dalam angka
+
+Kalimat "bisa handle sangat berat" harus punya bentuk terukur, kalau tidak klaimnya
+tidak bisa dibantah. Definisi yang dipakai:
+
+- **Berat menurut desain:** 5 juta order dalam DB, jendela 366 hari, 200 produk,
+  3 item per order. Batas keras: selesai < 30 dtk di host, heap < 20 MB. **Tercapai**
+  (22,61 dtk / 0,36 MB).
+- **Bukan target yang dijanjikan:** 1 miliar order dalam satu laporan. Itu **tidak
+  mungkin by design** karena `MAX_RANGE_DAYS = 366` dan `MAX_PAGES`; yang diuji hanya
+  bahwa mesinnya tidak meledak memori saat diberi beban itu secara sintetis
+  (replay 10 juta → 0,29 MB). Jangan pernah menjanjikan 1 miliar order sebagai
+  fitur; itu batas fisik storage, bukan batas kode.
+- **Berat menurut perangkat:** DB 250 MB (setara 1 juta order) di HP 4 GB. Batas
+  keras: delta RSS < 50 MB, tidak ada OOM. **Belum diverifikasi di perangkat fisik**;
+  yang ada baru emulator 2 GB dengan 100 ribu order.
+
+### 9.3 Aturan yang mengikat setelah angka ini disetujui
+
+1. **Batas keras tidak boleh dinaikkan tanpa keputusan tertulis.** Menaikkan
+   `MAX_RANGE_DAYS`, `MAX_PAGES`, atau ambang heap butuh alasan di commit dan
+   pembaruan tabel §9.1.
+2. **Test yang menjaga angka ini bukan test hiasan.** `tests/scale.rs` memakai
+   counting allocator dan `HARD_CAP` yang **meng-abort** proses; kalau batas
+   dilewati, test gagal keras, bukan sekadar log.
+3. **Ukuran APK hanya boleh turun.** Split ABI sudah dipakai; menambah crate Rust
+   baru harus disertai angka `libcore_ffi.so` sebelum/sesudah di commit.
+4. **Angka yang belum diukur ditulis "belum diverifikasi"** di tabel, bukan
+   diisi perkiraan. Ini berlaku juga untuk PSS perangkat dan ABI 32-bit.
+5. **Setiap klaim performa di dokumen lain harus menunjuk ke tabel ini**, supaya
+   tidak ada dua angka berbeda untuk hal yang sama.
+
+### 9.4 Yang belum punya angka
+
+Disebutkan supaya tidak terlihat lengkap padahal belum:
+
+- **PSS perangkat** untuk beban laporan (yang dicatat RSS/VmHWM).
+- **ABI 32-bit (`armeabi-v7a`)**: ruang alamat lebih sempit, batas 500 MB belum
+  dibuktikan di sana.
+- **Import 10 ribu order**: waktu dan memori belum diukur sama sekali.
+- **Jank saat ganti filter**: butuh trace Perfetto di perangkat; unit test hanya
+  bisa membuktikan "tidak ada pembacaan di main thread".
+- **Export 1 juta order**: belum diukur sampai F-03 (cancel) selesai, karena
+  mengukur operasi yang tidak bisa dihentikan itu berisiko mengunci perangkat uji.
