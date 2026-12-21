@@ -304,6 +304,31 @@ rencana di atas. Semua poin belum dijalankan; urutan tidak menyiratkan prioritas
 | S9 | - | < 1 dtk | pakai index | DB terpotong/sampah -> `MalformedRow` (bukan panic); total `i64::MAX` -> `Overflow`; qty negatif -> `MalformedRow`; item orphan diabaikan; 10 ribu item satu order OK; guard `MAX_PAGES` berhenti dengan `PageLimitReached` |
 | S10 | belum diverifikasi | | | ABI 32-bit `armeabi-v7a` belum dijalankan di perangkat/emulator 32-bit |
 
+### 11.15 Skala jutaan sampai miliar order (2026-12-21)
+
+Diukur dengan `rust-core/report-engine/tests/scale.rs` (host) dan
+`ReportScaleDeviceTest` (emulator). Rincian lengkap, termasuk yang belum
+diverifikasi, ada di `docs/report-scale-simulation.md`.
+
+| Uji | Data | Puncak heap | Wall | CPU | Catatan |
+| --- | --- | --- | --- | --- | --- |
+| DB nyata | 100.000 order / 25,1 MB | 0,36 MB | 0,56 dtk | 5.312 ns/order | index terpakai |
+| DB nyata | 1.000.000 order / 254,7 MB | 0,36 MB | 4,46 dtk | 4.359 ns/order | heap tidak naik 10x data |
+| DB nyata | 5.000.000 order / 1.294,2 MB | 0,36 MB | 22,61 dtk | 4.456 ns/order | heap identik dengan 100 ribu |
+| Replay virtual | 10.000.000 order / 20.000 halaman | 0,29 MB | 13,75 dtk | 1.323 ns/order | live heap 0,10 MB di halaman 1.000 dan 20.000 |
+| Emulator 2 GB | 100.000 order / 23,5 MB | - (delta RSS 1,5 MB) | 28,3 dtk dingin / 0,76 dtk hangat | 97.300 / 7.400 ns/order | VmHWM 249,3 MB termasuk seluruh proses uji |
+
+Catatan penting:
+
+- Harness punya `HARD_CAP` 500 MB yang **mematikan proses** bila dilewati, jadi
+  test tidak bisa lulus diam-diam saat heap membengkak.
+- Replay literal 1.000.000.000 order belum pernah selesai: dua percobaan
+  terhenti karena restart sesi pada menit ±24. Proyeksi dari 10 juta adalah
+  ±22,9 menit wall / ±22,1 menit CPU per inti. Angka 1e9 **tidak** dikutip
+  sebagai hasil.
+- 1e9 order per laporan memang tidak mungkin by design: `MAX_RANGE_DAYS` 366
+  dan `MAX_PAGES` x `PAGE_SIZE` = 1e8 order. Lihat §5 dokumen simulasi.
+
 Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 `cargo test --release -p report-engine --test hard -- --ignored --exact --nocapture --test-threads=1`):
 
@@ -317,6 +342,6 @@ Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 | 11.6 cancellation | Selesai (Tier 0) | `ReportCancelToken` + `summarize_from_db_bounds_cancellable`; test `a_cancelled_token_stops_the_read_without_returning_a_partial_report`, `a_cancel_token_can_be_cancelled_once_and_stays_cancelled` |
 | 11.7 paritas periode | Selesai | `period_parity_at_day_month_and_dst_boundaries` (DST `America/New_York` Maret 2026, order di `start-1`, `start`, `end-1`, `end`, invalid zone -> `InvalidZone`) |
 | 11.8 ABI 32-bit | Belum diverifikasi | S10 tidak dijalankan |
-| 11.9 perangkat (PSS/RSS) | Sebagian (emulator) | 2026-12-19 di emulator x86_64 API 34, RAM 2 GB: PSS 136.921 kB / RSS 227.188 kB setelah import/export 15 baris; uji beban jutaan baris di perangkat belum |
+| 11.9 perangkat (PSS/RSS) | Sebagian (emulator) | 2026-12-21 di emulator x86_64 API 34, RAM 2 GB: baca 100.000 order lewat FFI, delta RSS +1,5 MB, VmHWM 249,3 MB, hangat 0,76 dtk / 7.400 ns per order (`ReportScaleDeviceTest`). HP 4 GB fisik tetap belum diverifikasi; lihat `docs/report-scale-simulation.md` |
 | 11.10 harness dan regresi | Selesai | Counting allocator + `Instant` di `tests/hard.rs`, `static_regression_refuses_select_all_and_unbounded_buffers` |
 | 11.11 kontrak schema | Selesai | `max_schema_matches_the_room_version` membaca `MonitorDatabase.kt` |
