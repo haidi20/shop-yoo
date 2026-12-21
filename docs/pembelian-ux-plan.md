@@ -15,6 +15,12 @@ Dokumen terkait yang harus dibaca bersama:
 - `docs/laporan-import-export.md` - cakupan backup/restore.
 - `docs/order-qty-input-plan.md` - pola input qty lewat keyboard.
 
+**Desain visual (FigCraft):** `docs/design/pembelian-ux.figcraft`, dibuat ulang
+oleh `docs/design/build-pembelian-design.ps1` dan diperiksa oleh
+`docs/design/verify-pembelian-design.ps1`. Peta layar dan token ada di
+`docs/design/README.md`. Desain memakai token `DarkOrderColors` yang sama, jadi
+warna di mockup bisa langsung dipakai di Compose.
+
 ### Catatan interpretasi
 
 Kata "pembelian" bisa berarti dua hal di aplikasi ini:
