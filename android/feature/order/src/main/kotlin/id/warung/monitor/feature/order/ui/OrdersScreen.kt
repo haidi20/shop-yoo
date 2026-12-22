@@ -104,7 +104,6 @@ import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.formatDayAndClock
 import id.warung.monitor.feature.order.domain.instantOnDay
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
-import id.warung.monitor.feature.order.domain.parseOrderDay
 import id.warung.monitor.feature.order.domain.parseOrderInstant
 import id.warung.monitor.feature.order.domain.sanitizeQtyInput
 import kotlinx.coroutines.launch
@@ -143,6 +142,8 @@ fun OrdersScreen(
      * the form only leaves after a successful share.
      */
     onShareReceipt: ((CreateOrderUiState) -> Boolean)? = null,
+    /** Clock used for the date row; injectable so a test can pin "today". */
+    now: () -> Long = { System.currentTimeMillis() },
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
@@ -231,6 +232,23 @@ fun OrdersScreen(
             },
         )
         val zone = storeSettings.timeZone.zone
+        // A new order opens dated today in the store's zone. The default label
+        // is written in the device zone, which can sit on another day, so the
+        // row is derived here until the cashier picks a day; an edit keeps the
+        // label rebuilt from `created_at`.
+        val bootClock = remember(initialOrderId) { now() }
+        val shownDate = if (initialOrderId == null && uiState.customer.orderInstant == null) {
+            formatDayAndClock(bootClock, zone)
+        } else {
+            uiState.customer.dateText
+        }
+        val today = dayOf(now(), zone)
+        // New order: the picker preselects today ("hari ini"). Editing an
+        // existing order preselects its own day, so confirming without a change
+        // never silently moves a past order into today's report.
+        val pickerDay = uiState.customer.orderInstant?.let { saved ->
+            dayOf(saved, zone).let { if (it.isAfter(today)) today else it }
+        } ?: today
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -241,14 +259,16 @@ fun OrdersScreen(
                     colors = colors,
                     customerName = uiState.customer.name,
                     customerPhone = uiState.customer.phone,
-                    dateText = uiState.customer.dateText,
+                    dateText = shownDate,
                     zone = zone,
+                    today = today,
+                    pickerDay = pickerDay,
                     onPickDate = { day ->
                         // The wall clock already on screen is kept, so only the
                         // day moves; the stored instant wins for an edit.
                         val timeSource = uiState.customer.orderInstant
-                            ?: parseOrderInstant(uiState.customer.dateText, zone)
-                            ?: System.currentTimeMillis()
+                            ?: parseOrderInstant(shownDate, zone)
+                            ?: bootClock
                         val instant = instantOnDay(day, timeSource, zone)
                         uiState = uiState.copy(
                             customer = uiState.customer.copy(
@@ -566,6 +586,8 @@ private fun SendToSection(
     customerPhone: String,
     dateText: String,
     zone: ZoneId,
+    today: LocalDate,
+    pickerDay: LocalDate,
     onPickDate: (LocalDate) -> Unit,
     onNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
@@ -642,14 +664,8 @@ private fun SendToSection(
                 }
             }
             if (pickingDate) {
-                val today = dayOf(System.currentTimeMillis(), zone)
-                // An imported order can carry a future instant; the picker
-                // refuses those days, so the initial selection is clamped.
-                val initialDay = parseOrderDay(dateText)?.let { picked ->
-                    if (picked.isAfter(today)) today else picked
-                } ?: today
                 OrderDatePickerDialog(
-                    initialDay = initialDay,
+                    initialDay = pickerDay,
                     latestDay = today,
                     onDismiss = { pickingDate = false },
                     onPick = onPickDate,

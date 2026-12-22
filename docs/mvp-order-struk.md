@@ -77,8 +77,12 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 - **Tanggal pesanan bisa dipilih.** Baris `Tgl Pesanan` di kartu Pelanggan
   (`order-date-row`) diketuk untuk membuka date picker Material, jadi kasir bisa
   mencatat pesanan yang masuk kemarin tanpa harus mengubah jam perangkat.
-  Picker hanya memilih **hari**; jam tetap jam yang sudah tampil di baris itu.
-  Hari di masa depan tidak bisa dipilih.
+  Order baru langsung bertanggal **hari ini** di zona toko, dan picker terbuka
+  dengan hari ini terpilih; semua hari sebelumnya tetap bisa dipilih. Saat
+  mengedit order lama, picker terbuka pada tanggal order itu, sehingga menekan
+  "Pilih" tanpa mengubah apa pun tidak memindahkan order ke hari ini. Picker
+  hanya memilih **hari**; jam tetap jam yang sudah tampil di baris itu. Hari di
+  masa depan tidak bisa dipilih.
 - Tanggal pilihan itu menjadi `created_at` (satu-satunya sumber kebenaran untuk
   Home, riwayat, dan laporan), dan label `dateText` selalu dibangun ulang dari
   `created_at` di zona toko. Menyimpan ulang pesanan lama tanpa memilih tanggal

@@ -67,37 +67,34 @@ class OrderDateRowTest {
 
     @Test
     fun the_date_row_lives_in_the_customer_card_and_opens_the_picker() {
+        val now = java.time.LocalDateTime.of(2026, 12, 22, 10, 0)
+            .atZone(java.time.ZoneId.of("Asia/Makassar")).toInstant().toEpochMilli()
         composeRule.setContent {
             OrdersScreen(
                 darkTheme = true,
                 initialState = initialState,
                 storeSettings = StoreSettings(timeZone = TimeZoneSetting.Wita),
+                now = { now },
             )
         }
 
         composeRule.onNodeWithTag("order-date-row").assertExists()
-        composeRule.onNodeWithText("15 Des 2026 14:30").assertExists()
+        // A new order defaults to today, not to the label it was built with.
+        composeRule.onNodeWithText("22 Des 2026 10:00").assertExists()
 
         composeRule.onNodeWithTag("order-date-row").performClick()
         composeRule.onNodeWithTag("order-date-picker").assertExists()
     }
 
     @Test
-    fun a_picked_day_reaches_the_repository_as_the_order_instant() {
+    fun the_picker_opens_on_today_and_keeps_the_clock_time() {
         val repository = RecordingRepository()
-        // A day far in the past: the picker refuses future days, so the
-        // initial selection must always be selectable whatever "today" is.
-        // The instant is set explicitly so the assertion does not depend on
-        // the wall clock the test host happens to run at.
-        val original = java.time.LocalDateTime.of(2020, 12, 15, 14, 30)
-            .atZone(java.time.ZoneId.of("Asia/Makassar"))
-            .toInstant()
-            .toEpochMilli()
+        val zone = java.time.ZoneId.of("Asia/Makassar")
+        // Fixed clock so "today" is 22 Des 2026 whatever the host date is.
+        val now = java.time.LocalDateTime.of(2026, 12, 22, 10, 0)
+            .atZone(zone).toInstant().toEpochMilli()
         val past = initialState.copy(
-            customer = initialState.customer.copy(
-                dateText = "15 Des 2020 14:30",
-                orderInstant = original,
-            ),
+            customer = initialState.customer.copy(dateText = "15 Des 2020 14:30"),
         )
         composeRule.setContent {
             OrdersScreen(
@@ -105,10 +102,13 @@ class OrderDateRowTest {
                 repository = repository,
                 initialState = past,
                 storeSettings = StoreSettings(timeZone = TimeZoneSetting.Wita),
+                now = { now },
             )
         }
 
         composeRule.onNodeWithTag("order-date-row").performClick()
+        // Confirming without changing the day must land on today, not on the
+        // label that was on screen.
         composeRule.onNodeWithTag("order-date-confirm").performClick()
         composeRule.waitForIdle()
 
@@ -117,14 +117,48 @@ class OrderDateRowTest {
 
         val sent = repository.last
         assertNotNull(sent)
-        assertEquals("15 Des 2020 14:30", sent?.customer?.dateText)
-        // The picked day keeps the clock time that was already on screen.
+        // Today's day with the clock the form was opened at.
+        assertEquals("22 Des 2026 10:00", sent?.customer?.dateText)
         assertEquals(
-            java.time.LocalDateTime.of(2020, 12, 15, 14, 30)
-                .atZone(java.time.ZoneId.of("Asia/Makassar"))
+            java.time.LocalDateTime.of(2026, 12, 22, 10, 0)
+                .atZone(zone)
                 .toInstant()
                 .toEpochMilli(),
             sent?.customer?.orderInstant,
         )
+    }
+
+    @Test
+    fun editing_a_saved_order_preselects_its_own_day() {
+        val repository = RecordingRepository()
+        val zone = java.time.ZoneId.of("Asia/Makassar")
+        val now = java.time.LocalDateTime.of(2026, 12, 22, 10, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        val saved = java.time.LocalDateTime.of(2026, 12, 15, 9, 15)
+            .atZone(zone).toInstant().toEpochMilli()
+        composeRule.setContent {
+            OrdersScreen(
+                darkTheme = true,
+                repository = repository,
+                initialOrderId = 7L,
+                initialState = initialState.copy(
+                    customer = initialState.customer.copy(
+                        dateText = "15 Des 2026 09:15",
+                        orderInstant = saved,
+                    ),
+                ),
+                storeSettings = StoreSettings(timeZone = TimeZoneSetting.Wita),
+                now = { now },
+            )
+        }
+
+        composeRule.onNodeWithTag("order-date-row").performClick()
+        composeRule.onNodeWithTag("order-date-confirm").performClick()
+        composeRule.onNodeWithTag("order-save-bar").performClick()
+        composeRule.waitForIdle()
+
+        // Confirming without touching a day must not move the order to today.
+        assertEquals("15 Des 2026 09:15", repository.last?.customer?.dateText)
+        assertEquals(saved, repository.last?.customer?.orderInstant)
     }
 }
