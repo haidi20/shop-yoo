@@ -473,8 +473,8 @@ fn large_files_are_spooled_to_disk_and_still_parse() {
     target.create();
     // Many short orders: the file passes the spool limit without any single
     // multi-megabyte line.
-    let order = "{\"type\":\"order\",\"row\":{\"id\":7,\"customer_name\":\"\",\"customer_phone\":\"\",\"date_text\":\"\",\"mode\":\"\",\"payment_method\":\"\",\"instructions\":\"\",\"discount_idr\":\"\",\"shipping_idr\":\"\",\"tax_percent\":\"\",\"custom_charge_amount\":\"\",\"custom_charge_desc\":\"\",\"grand_total\":0,\"created_at\":0,\"updated_at\":0},\"items\":[]}";
-    let lines: Vec<&str> = (0..300_000).map(|_| order).collect();
+    let order = order_line(7, "19/12/2026", NOW, NOW);
+    let lines: Vec<&str> = (0..300_000).map(|_| order.as_str()).collect();
     let file = backup_file(&lines, "Asia/Makassar", &[]);
     assert!(file.len() > 32 * 1024 * 1024);
     // Own directory: other tests spool in parallel into the shared temp dir.
@@ -590,8 +590,8 @@ fn malformed_lines_are_reported_per_line_and_block_writing() {
 fn duplicate_order_ids_in_one_file_are_rejected() {
     let target = Fixture::new("duplicate");
     target.create();
-    let order = "{\"type\":\"order\",\"row\":{\"id\":7,\"customer_name\":\"\",\"customer_phone\":\"\",\"date_text\":\"\",\"mode\":\"\",\"payment_method\":\"\",\"instructions\":\"\",\"discount_idr\":\"\",\"shipping_idr\":\"\",\"tax_percent\":\"\",\"custom_charge_amount\":\"\",\"custom_charge_desc\":\"\",\"grand_total\":0,\"created_at\":0,\"updated_at\":0},\"items\":[]}";
-    let file = backup_file(&[order, order], "Asia/Makassar", &[]);
+    let order = order_line(7, "19/12/2026", NOW, NOW);
+    let file = backup_file(&[order.as_str(), order.as_str()], "Asia/Makassar", &[]);
     let mut session = ImportSession::open(file).expect("open");
     let preview = session
         .preview(&target.path(), ConflictPolicy::SkipExisting)
@@ -691,7 +691,7 @@ fn bad_qty_and_orphan_items_are_rejected() {
     target.create();
     let order = |qty: i64| {
         format!(
-            "{{\"type\":\"order\",\"row\":{{\"id\":7,\"customer_name\":\"\",\"customer_phone\":\"\",\"date_text\":\"\",\"mode\":\"\",\"payment_method\":\"\",\"instructions\":\"\",\"discount_idr\":\"\",\"shipping_idr\":\"\",\"tax_percent\":\"\",\"custom_charge_amount\":\"\",\"custom_charge_desc\":\"\",\"grand_total\":0,\"created_at\":0,\"updated_at\":0}},\"items\":[{{\"id\":1,\"product_id\":\"1\",\"name\":\"x\",\"price\":1,\"qty\":{qty},\"badge_label\":\"\",\"position\":0}}]}}"
+            "{{\"type\":\"order\",\"row\":{{\"id\":7,\"customer_name\":\"\",\"customer_phone\":\"\",\"date_text\":\"19/12/2026\",\"mode\":\"\",\"payment_method\":\"\",\"instructions\":\"\",\"discount_idr\":\"\",\"shipping_idr\":\"\",\"tax_percent\":\"\",\"custom_charge_amount\":\"\",\"custom_charge_desc\":\"\",\"grand_total\":0,\"created_at\":{NOW},\"updated_at\":{NOW}}},\"items\":[{{\"id\":1,\"product_id\":\"1\",\"name\":\"x\",\"price\":1,\"qty\":{qty},\"badge_label\":\"\",\"position\":0}}]}}"
         )
     };
     for qty in [-1, 1000] {
@@ -731,6 +731,120 @@ fn crlf_lines_and_no_trailing_newline_are_accepted() {
 }
 
 #[test]
+fn order_without_a_stamp_takes_the_printed_clock_in_the_store_zone() {
+    let target = Fixture::new("stamp-from-label");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    let line = order_line(7, "19 Des 2026 08:30", 0, 0);
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    // 08:30 WITA is 00:30 UTC.
+    assert_eq!(order.created_at, 1_797_640_200_000);
+    // A missing `updated_at` never stays 0 either.
+    assert_eq!(order.updated_at, order.created_at);
+    assert_eq!(order.date_text, "19 Des 2026 08:30");
+}
+
+#[test]
+fn printed_day_only_becomes_store_midnight() {
+    let target = Fixture::new("stamp-midnight");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    let line = order_line(7, "19/12/2026", 0, 0);
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    // Midnight WITA is 16:00 UTC the day before.
+    assert_eq!(order.created_at, 1_797_609_600_000);
+    assert_eq!(order.updated_at, order.created_at);
+}
+
+#[test]
+fn unreadable_printed_date_falls_back_to_the_export_stamp() {
+    let target = Fixture::new("stamp-exported-at");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    let line = order_line(7, "kemarin", 0, 0);
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    // `backup_file` writes exported_at = 2026-12-19T08:00:00Z.
+    assert_eq!(order.created_at, 1_797_667_200_000);
+    assert_eq!(order.updated_at, order.created_at);
+    // The unusable label is rebuilt from the stamp in the store zone.
+    assert_eq!(order.date_text, "19/12/2026 16:00");
+}
+
+#[test]
+fn order_without_any_usable_date_is_rejected() {
+    let target = Fixture::new("stamp-missing");
+    target.create();
+    let line = order_line(7, "", 0, 0);
+    // No `exported_at` in the meta line: nothing left to trust.
+    let bytes = backup_file_without_export_stamp(&[line.as_str()]);
+    let mut session = ImportSession::open(bytes).expect("open");
+    let preview = session
+        .preview(&target.path(), ConflictPolicy::SkipExisting)
+        .expect("preview");
+    assert_eq!(preview.counts.error, 1);
+    assert!(preview.errors[0].reason.contains("created_at kosong"));
+    assert!(matches!(
+        session.next_batch(10),
+        Err(TransferError::InvalidRows { .. })
+    ));
+}
+
+#[test]
+fn a_second_based_stamp_is_replaced_by_the_printed_date() {
+    let target = Fixture::new("stamp-seconds");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    // 1_797_681_600 is the epoch *second* of the same instant, not a millis
+    // stamp; taken literally it would sort the order into 1970.
+    let line = order_line(7, "19 Des 2026 08:30", 1_797_681_600, 0);
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    assert_eq!(order.created_at, 1_797_640_200_000);
+}
+
+#[test]
+fn timestamps_written_as_text_are_read_instead_of_rejected() {
+    let target = Fixture::new("stamp-as-text");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    // A third-party file may quote the numbers; the row is still usable.
+    let line = order_line(7, "19 Des 2026 08:30", 0, 0)
+        .replace("\"created_at\":0", "\"created_at\":\"1797681600000\"")
+        .replace("\"updated_at\":0", "\"updated_at\":\"1797681600000\"");
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    assert_eq!(order.created_at, 1_797_681_600_000);
+    assert_eq!(order.updated_at, 1_797_681_600_000);
+}
+
+#[test]
+fn a_row_without_a_label_still_gets_one_from_its_stamp() {
+    let target = Fixture::new("stamp-no-label");
+    let db = target.create();
+    with_store_zone(&db, "Asia/Makassar");
+    drop(db);
+    let line = order_line(7, "", NOW, NOW).replace("\"date_text\":\"\",", "");
+    let file = backup_file(&[line.as_str()], "Asia/Makassar", &[]);
+    let (rows, _) = import_all(&target.path(), file, ConflictPolicy::SkipExisting);
+    let order = first_order(&rows);
+    assert_eq!(order.created_at, NOW);
+    assert_eq!(order.date_text, "19/12/2026 20:00");
+}
+
+#[test]
 fn static_regression_keeps_import_off_the_write_path() {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let import = std::fs::read_to_string(manifest.join("src/transfer/import.rs")).expect("import");
@@ -765,6 +879,23 @@ fn backup_file(lines: &[&str], zone: &str, scope: &[&str]) -> Vec<u8> {
     )];
     let _ = zone;
     payload.extend(lines.iter().map(|line| line.to_string()));
+    finish_backup(payload)
+}
+
+/// Same as [`backup_file`] but without `exported_at`, so a row that lost its
+/// stamp has no fallback left.
+fn backup_file_without_export_stamp(lines: &[&str]) -> Vec<u8> {
+    let mut payload: Vec<String> = vec![
+        "{\"type\":\"meta\",\"format\":\"shop-yoo-data\",\"version\":1,\"db_schema\":17,\
+         \"app_version\":\"test\",\"scope\":[]}"
+            .to_string(),
+    ];
+    payload.extend(lines.iter().map(|line| line.to_string()));
+    finish_backup(payload)
+}
+
+/// Appends the footer and hashes the joined payload.
+fn finish_backup(payload: Vec<String>) -> Vec<u8> {
     let joined = payload.join("\n") + "\n";
     let hash = sha256::hex(joined.as_bytes());
     let footer = format!(
@@ -772,6 +903,38 @@ fn backup_file(lines: &[&str], zone: &str, scope: &[&str]) -> Vec<u8> {
         payload.len()
     );
     (joined + &footer).into_bytes()
+}
+
+/// One JSONL order line with no items, so a test can vary the timestamps.
+fn order_line(id: i64, date_text: &str, created_at: i64, updated_at: i64) -> String {
+    format!(
+        "{{\"type\":\"order\",\"row\":{{\"id\":{id},\"customer_name\":\"\",\"customer_phone\":\"\",\
+         \"date_text\":\"{date_text}\",\"mode\":\"\",\"payment_method\":\"\",\"instructions\":\"\",\
+         \"discount_idr\":\"\",\"shipping_idr\":\"\",\"tax_percent\":\"\",\
+         \"custom_charge_amount\":\"\",\"custom_charge_desc\":\"\",\"grand_total\":0,\
+         \"created_at\":{created_at},\"updated_at\":{updated_at}}},\"items\":[]}}"
+    )
+}
+
+/// Store settings with an explicit zone, so the importer resolves dates in
+/// the same zone the app would.
+fn with_store_zone(db: &Connection, zone: &str) {
+    db.execute(
+        "INSERT OR REPLACE INTO store_settings VALUES
+         (1, 'Cemilin Pempek', '0812', '@cemilin', 1, 0, ?1, NULL, 1)",
+        [zone],
+    )
+    .expect("store zone");
+}
+
+/// The single order every timestamp test writes.
+fn first_order(rows: &[TransferRow]) -> &report_engine::transfer::TransferOrder {
+    rows.iter()
+        .find_map(|row| match row {
+            TransferRow::Order(order) => Some(order),
+            _ => None,
+        })
+        .expect("one order")
 }
 
 /// Writes the rows a real caller (Room) would have written, so the next

@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
-use chrono::{TimeZone, Utc};
+use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rusqlite::Connection;
 
@@ -35,6 +35,14 @@ use super::model::{
     TransferSummary, TransferTableRevision,
 };
 use super::{FORMAT_NAME, FORMAT_VERSION};
+
+/// Month prefixes of a printed `date_text`, Indonesian and English.
+const MONTH_NAMES: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des",
+];
+const MONTH_NAMES_EN: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
 
 /// Errors listed in a preview; the rest is only counted.
 pub const MAX_REPORTED_ERRORS: u32 = 100;
@@ -58,6 +66,14 @@ const MAX_PHONE_CHARS: usize = 32;
 const MAX_PAYMENT_NAME_CHARS: usize = 64;
 /// Largest accepted quantity; the order screen keeps `qty` in `0..=MAX_QTY`.
 const MAX_QTY: i64 = 999;
+/// Oldest `created_at` accepted from a file: 2000-01-01T00:00:00Z.
+///
+/// Zero, negative, and second-based stamps (about `1.7e9`) all fall below it.
+/// An order carrying one would sit outside every report period while still
+/// occupying a row, which is exactly the "imported but invisible" bug.
+const MIN_ORDER_MILLIS: i64 = 946_684_800_000;
+/// Newest `created_at` accepted from a file: 2100-01-01T00:00:00Z.
+const MAX_ORDER_MILLIS: i64 = 4_102_444_800_000;
 /// Badge colors of a product created from the CSV: the peachy default pair
 /// used by the seeded catalog.
 const DEFAULT_BADGE_COLOR1: i64 = 0xFFD6A874_u32 as i64;
@@ -77,6 +93,8 @@ struct Meta {
     db_schema: i32,
     app_version: String,
     exported_at: String,
+    /// `exported_at` as epoch millis, the last fallback for a missing stamp.
+    exported_at_millis: Option<i64>,
     scope: TransferScope,
 }
 
@@ -399,6 +417,11 @@ impl ImportSession {
                 }
             }
         }
+        let exported_at = meta_value
+            .get("exported_at")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string();
         let meta = Meta {
             version,
             db_schema: meta_value
@@ -411,11 +434,8 @@ impl ImportSession {
                 .and_then(JsonValue::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            exported_at: meta_value
-                .get("exported_at")
-                .and_then(JsonValue::as_str)
-                .unwrap_or_default()
-                .to_string(),
+            exported_at_millis: parse_exported_at(&exported_at),
+            exported_at,
             scope,
         };
         Ok(Self {
@@ -464,6 +484,7 @@ impl ImportSession {
                 db_schema: 0,
                 app_version: "Catatan penjualan (CSV)".to_string(),
                 exported_at: String::new(),
+                exported_at_millis: None,
                 // The CSV only carries orders and, when needed, products.
                 scope: TransferScope {
                     orders: true,
@@ -510,13 +531,14 @@ impl ImportSession {
         self.payment_methods = 0;
         self.has_store = false;
         let lookups = Lookups::new(&connection)?;
+        let store_zone = lookups.store_zone();
         let mut seen = Seen::default();
         match self.format {
             SourceFormat::Jsonl => {
                 for index in 1..self.starts.len() - 1 {
                     let text = self.text(index)?;
                     let line_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-                    let parsed = parse_line(&text, &self.meta);
+                    let parsed = parse_line(&text, &self.meta, store_zone);
                     self.decide(index, line_number, parsed, policy, &lookups, &mut seen);
                 }
             }
@@ -531,7 +553,7 @@ impl ImportSession {
                 };
                 // The store zone decides what a date like `1 October 2026`
                 // means; without a store row the device zone is used.
-                let zone = lookups.store_zone().unwrap_or(Tz::UTC);
+                let zone = store_zone.unwrap_or(Tz::UTC);
                 let parsed = csv::parse_sales_csv(&text, zone)?;
                 if parsed.sales.is_empty() && parsed.errors.is_empty() {
                     // Nothing sale-like in the file: same answer as a random
@@ -1076,7 +1098,7 @@ fn sanitize_id(name: &str) -> String {
 }
 
 /// Parses and validates one payload line into its database row.
-fn parse_line(text: &str, meta: &Meta) -> Result<TransferRow, String> {
+fn parse_line(text: &str, meta: &Meta, zone: Option<Tz>) -> Result<TransferRow, String> {
     let value = json::parse(text).map_err(|error| format!("JSON tidak valid: {error}"))?;
     let kind = value
         .get("type")
@@ -1126,7 +1148,7 @@ fn parse_line(text: &str, meta: &Meta) -> Result<TransferRow, String> {
             created_at: required_i64(row, "created_at")?,
         })),
         "order" => {
-            let mut order = parse_order(row)?;
+            let mut order = parse_order(row, meta, zone)?;
             let items = value
                 .get("items")
                 .and_then(JsonValue::as_array)
@@ -1203,12 +1225,32 @@ fn parse_camera(row: &JsonValue) -> Result<TransferCameraProfile, String> {
     })
 }
 
-fn parse_order(row: &JsonValue) -> Result<TransferOrder, String> {
+fn parse_order(row: &JsonValue, meta: &Meta, zone: Option<Tz>) -> Result<TransferOrder, String> {
+    // A file written by another tool may omit the label entirely; it is
+    // derived from `created_at` below, so a missing one is not an error.
+    let label = optional_text(row, "date_text")?.unwrap_or_default();
+    let created_at = resolve_created_at(row, &label, meta, zone)?;
+    // A row written before `updated_at` existed has nothing better than the
+    // instant it was created at; it must never stay 0.
+    let updated_at = match lenient_i64(row, "updated_at") {
+        Some(value) if (MIN_ORDER_MILLIS..=MAX_ORDER_MILLIS).contains(&value) => {
+            value.max(created_at)
+        }
+        _ => created_at,
+    };
+    // The label is only a view of `created_at`. Keep it when it really is a
+    // date, otherwise rebuild it: history and the date filter read this text,
+    // so "kemarin" would hide the order from every day view.
+    let date_text = if parse_date_text(&label, zone).is_some() {
+        label
+    } else {
+        date_text(created_at, zone)
+    };
     Ok(TransferOrder {
         id: required_i64(row, "id")?,
         customer_name: required_string(row, "customer_name")?,
         customer_phone: required_string(row, "customer_phone")?,
-        date_text: required_string(row, "date_text")?,
+        date_text,
         mode: required_string(row, "mode")?,
         payment_method: required_string(row, "payment_method")?,
         instructions: required_string(row, "instructions")?,
@@ -1218,10 +1260,118 @@ fn parse_order(row: &JsonValue) -> Result<TransferOrder, String> {
         custom_charge_amount: required_string(row, "custom_charge_amount")?,
         custom_charge_desc: required_string(row, "custom_charge_desc")?,
         grand_total: required_range(row, "grand_total", 0, i64::MAX)?,
-        created_at: required_i64(row, "created_at")?,
-        updated_at: required_i64(row, "updated_at")?,
+        created_at,
+        updated_at,
         items: Vec::new(),
     })
+}
+
+/// `created_at` of one imported order, never zero.
+///
+/// Order of trust: the stored stamp, then the printed `date_text` in the
+/// store zone, then the file's `exported_at`. Anything else is rejected, so a
+/// row without a usable date can never enter the database and vanish from the
+/// report.
+fn resolve_created_at(
+    row: &JsonValue,
+    date_text: &str,
+    meta: &Meta,
+    zone: Option<Tz>,
+) -> Result<i64, String> {
+    if let Some(value) = lenient_i64(row, "created_at") {
+        if (MIN_ORDER_MILLIS..=MAX_ORDER_MILLIS).contains(&value) {
+            return Ok(value);
+        }
+    }
+    if let Some(millis) = parse_date_text(date_text, zone) {
+        return Ok(millis);
+    }
+    meta.exported_at_millis
+        .filter(|value| (MIN_ORDER_MILLIS..=MAX_ORDER_MILLIS).contains(value))
+        .ok_or_else(|| "created_at kosong dan tanggal tidak bisa dibaca".to_string())
+}
+
+/// Epoch millis written as a number or as digits in a string.
+///
+/// Only the two order timestamps read this way: they are the fields a
+/// hand-edited or third-party file most often gets wrong, and a wrong shape
+/// must fall back to the printed date instead of rejecting a whole order.
+fn lenient_i64(row: &JsonValue, key: &str) -> Option<i64> {
+    match row.get(key)? {
+        JsonValue::Null => None,
+        value => value
+            .as_i64()
+            .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok())),
+    }
+}
+
+/// Epoch millis of a printed date: `19 Des 2026 08:30`, `19/12/2026`,
+/// `2026-12-19`. The clock part defaults to midnight in the store zone.
+fn parse_date_text(text: &str, zone: Option<Tz>) -> Option<i64> {
+    let zone = zone.unwrap_or(Tz::UTC);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (date_part, clock_part) = split_clock(trimmed);
+    let time = match clock_part {
+        None => NaiveTime::MIN,
+        Some(clock) => {
+            let mut pieces = clock.split(':');
+            let hour: u32 = pieces.next()?.parse().ok()?;
+            let minute: u32 = pieces.next()?.parse().ok()?;
+            if pieces.next().is_some() {
+                return None;
+            }
+            NaiveTime::from_hms_opt(hour, minute, 0)?
+        }
+    };
+    let date = parse_printed_date(date_part).or_else(|| csv::parse_named_date(date_part))?;
+    let naive = date.and_time(time);
+    zone.from_local_datetime(&naive)
+        .earliest()
+        .map(|instant| instant.timestamp_millis())
+}
+
+/// `19 Des 2026 08:30` becomes (`19 Des 2026`, `08:30`); a date alone keeps
+/// `None`.
+fn split_clock(text: &str) -> (&str, Option<&str>) {
+    match text.rsplit_once(' ') {
+        Some((date, clock)) if clock.contains(':') => (date.trim(), Some(clock.trim())),
+        _ => (text, None),
+    }
+}
+
+/// `dd MMM yyyy` with an Indonesian or English month prefix.
+fn parse_printed_date(text: &str) -> Option<NaiveDate> {
+    let parts: Vec<&str> = text.split_whitespace().collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let day: u32 = parts[0].parse().ok()?;
+    let month_text = parts[1].to_lowercase();
+    let index = MONTH_NAMES
+        .iter()
+        .position(|name| month_text.starts_with(name))
+        .or_else(|| {
+            MONTH_NAMES_EN
+                .iter()
+                .position(|name| month_text.starts_with(name))
+        })?;
+    let month = u32::try_from(index).ok()? + 1;
+    let year: i32 = parts[2].parse().ok()?;
+    let date = NaiveDate::from_ymd_opt(year, month, day)?;
+    if date.day() != day {
+        return None;
+    }
+    Some(date)
+}
+
+/// `exported_at` of the meta line, `None` when absent or malformed.
+fn parse_exported_at(text: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|instant| instant.timestamp_millis())
 }
 
 fn parse_item(row: &JsonValue, order_id: i64) -> Result<TransferOrderItem, String> {

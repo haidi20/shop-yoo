@@ -197,6 +197,19 @@ Aturan format:
 - Checksum SHA-256 dihitung Rust atas semua baris sebelum `footer`.
 - Kolom historis (`discount_percent` berisi nominal rupiah) dipetakan Rust
   ke nama logis `discount_idr`, tidak dibocorkan ke pengguna.
+- `created_at` dan `updated_at` wajib berisi epoch millis yang masuk akal
+  (2000-01-01 s/d 2100-01-01), boleh sebagai angka atau teks angka. Bila
+  `date_text` tidak ada, label dibangun dari `created_at`. Urutan penentuan
+  `created_at` saat import:
+  1. `created_at` dari file bila di dalam rentang tsb;
+  2. `date_text` baris itu (`19 Des 2026 08:30`, `19/12/2026`,
+     `2026-12-19`; tanpa jam = tengah malam) di zona waktu toko;
+  3. `exported_at` baris `meta`.
+  Bila ketiganya tidak ada, baris **ditolak** (tidak masuk DB) dengan alasan
+  "created_at kosong dan tanggal tidak bisa dibaca". `updated_at` yang
+  kosong/0/di luar rentang selalu disamakan dengan `created_at`, dan nilai
+  yang valid tidak pernah lebih kecil dari `created_at`. `date_text` yang
+  bukan tanggal dibangun ulang dari `created_at` di zona toko.
 
 ## 6. Kontrak FFI (UniFFI)
 
@@ -275,6 +288,9 @@ Pilihan transaksi:
 - Order yang sudah ada dan file lebih lama -> `skip` (default).
 - `REPLACE_ALL` hanya untuk DB kosong atau setelah konfirmasi `GANTI`.
 - Item mengikuti order induknya (CASCADE Room menangani penghapusan).
+- Timestamp tidak pernah di-reset oleh upsert: `created_at` yang sudah ada di
+  Room dipertahankan saat baris di-update (dipakai sebagai kunci "lebih baru"
+  lewat `updated_at`), dan baris tanpa timestamp tidak pernah ditulis.
 
 ## 9. Error terstruktur
 

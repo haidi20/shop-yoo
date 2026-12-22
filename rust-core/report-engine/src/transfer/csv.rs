@@ -742,7 +742,10 @@ fn store_midnight(date: NaiveDate, zone: Tz) -> Option<i64> {
 }
 
 /// `dd/mm/yyyy`, `dd-mm-yyyy`, or `yyyy-mm-dd`; a year below 100 is 20xx.
-fn parse_named_date(text: &str) -> Option<NaiveDate> {
+///
+/// Shared with the JSONL importer, which reads the same shapes from a stored
+/// `date_text` when a row lost its `created_at`.
+pub(crate) fn parse_named_date(text: &str) -> Option<NaiveDate> {
     let text = text.trim();
     let parts: Vec<u32> = text
         .split(['/', '-', '.'])
