@@ -5,11 +5,20 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Customer picked from contacts or typed manually. */
+/**
+ * Customer picked from contacts or typed manually.
+ *
+ * [dateText] is the label on the form and on the receipt. [orderInstant] is
+ * only set when the cashier picked a day on the date row; null keeps the usual
+ * instant ("now" for a new order, `created_at` for an edit), so the form
+ * behaves exactly as before until the row is tapped.
+ */
 data class CustomerInfo(
     val name: String = "",
     val phone: String = "",
     val dateText: String = defaultDateText(),
+    /** Instant the cashier picked; null keeps the stored instant untouched. */
+    val orderInstant: Long? = null,
 )
 
 /** One product in the catalog; thumbnails are drawn, never loaded from disk. */

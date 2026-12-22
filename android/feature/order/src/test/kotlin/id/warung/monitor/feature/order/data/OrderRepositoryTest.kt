@@ -84,6 +84,41 @@ class OrderRepositoryTest {
     }
 
     @Test
+    fun a_picked_date_becomes_created_at_and_survives_reopening() = runTest {
+        val picked = 1_750_000_000_000L
+        val id = repository.save(
+            state().copy(
+                customer = state().customer.copy(
+                    orderInstant = picked,
+                    dateText = "15 Des 2026 14:30",
+                ),
+            ),
+        )
+
+        val row = database.orders().all().single().order
+        assertEquals(picked, row.createdAt)
+        // The label is rebuilt from the instant in the store zone (WITA).
+        assertEquals(
+            TimeZoneSetting.DEFAULT.format(picked),
+            repository.load(id)?.second?.customer?.dateText,
+        )
+        assertEquals(picked, repository.load(id)?.second?.customer?.orderInstant)
+    }
+
+    @Test
+    fun re_saving_an_old_order_without_a_pick_keeps_its_origin_day() = runTest {
+        clock = 1_000L
+        val id = repository.save(state())
+        clock = 9_999_999L
+
+        repository.save(state().copy(paymentMethod = "COD"), id)
+
+        val row = database.orders().all().single().order
+        assertEquals(1_000L, row.createdAt)
+        assertEquals(9_999_999L, row.updatedAt)
+    }
+
+    @Test
     fun saving_with_a_deleted_id_inserts_a_fresh_order() = runTest {
         val id = repository.save(state())
         repository.delete(id)

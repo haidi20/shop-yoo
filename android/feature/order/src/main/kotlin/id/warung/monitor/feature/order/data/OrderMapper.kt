@@ -10,7 +10,10 @@ import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
+import id.warung.monitor.feature.order.domain.formatDayAndClock
+import java.time.ZoneId
 
 /**
  * Maps the screen state to Room rows and back.
@@ -64,6 +67,7 @@ object OrderMapper {
     fun toState(
         saved: OrderWithItems,
         catalog: List<CatalogProduct> = defaultPempekCatalog(),
+        zone: ZoneId = TimeZoneSetting.DEFAULT.zone,
     ): Pair<Long, CreateOrderUiState> {
         val order = saved.order
         val byId = catalog.associateBy { it.id }
@@ -87,7 +91,11 @@ object OrderMapper {
             customer = CustomerInfo(
                 name = order.customerName,
                 phone = order.customerPhone,
-                dateText = order.dateText,
+                // The stored instant is the truth. Rebuilding the label in the
+                // store's zone keeps an edited order's clock time, so picking
+                // another day moves the day only.
+                dateText = formatDayAndClock(order.createdAt, zone),
+                orderInstant = order.createdAt,
             ),
             mode = OrderScreenMode.entries.firstOrNull { it.name == order.mode }
                 ?: OrderScreenMode.CatalogOrder,
@@ -116,14 +124,5 @@ object OrderMapper {
         saved: OrderWithItems,
         store: StoreSettings,
         catalog: List<CatalogProduct> = defaultPempekCatalog(),
-    ): CreateOrderUiState {
-        val state = toState(saved, catalog).second
-        return state.copy(
-            customer = state.customer.copy(
-                // The receipt prints "Tgl Pesanan" with the time in the
-                // store's zone, rebuilt from the stored UTC instant.
-                dateText = store.timeZone.format(saved.order.createdAt),
-            ),
-        )
-    }
+    ): CreateOrderUiState = toState(saved, catalog, store.timeZone.zone).second
 }

@@ -9,6 +9,8 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
+import id.warung.monitor.feature.order.domain.formatDayAndClock
+import id.warung.monitor.feature.order.domain.resolveCreatedAt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -46,22 +48,33 @@ class RoomOrderRepository(
         // Reopening an order should offer the cashier's current catalog for
         // adding more items, while each saved line keeps its stored values.
         val catalog = catalogRepository?.all() ?: defaultPempekCatalog()
-        return OrderMapper.toState(saved, catalog)
+        return OrderMapper.toState(saved, catalog, zone = storeZone())
     }
 
     override suspend fun save(state: CreateOrderUiState, id: Long?): Long {
         val timestamp = now()
         val items = OrderMapper.toItemEntities(state)
+        val existing = id?.let { dao.find(it)?.order }
+        // A picked date wins. Without one, a new order keeps "now" and an edit
+        // keeps the instant it was first saved with, so re-saving a past order
+        // never drags it into today's report.
+        val createdAt = resolveCreatedAt(
+            pickedInstant = state.customer.orderInstant,
+            storedCreatedAt = existing?.createdAt,
+            now = timestamp,
+        )
+        // `created_at` is the truth; the stored label is derived from it in the
+        // store's zone so the list and the receipt never disagree.
+        val label = formatDayAndClock(createdAt, storeZone())
+        val entity = OrderMapper.toEntity(
+            state = state,
+            id = id ?: 0,
+            now = timestamp,
+            createdAt = createdAt,
+        ).copy(dateText = label)
         return if (id == null) {
-            dao.insert(OrderMapper.toEntity(state, 0, timestamp), items)
+            dao.insert(entity, items)
         } else {
-            val existing = dao.find(id)?.order
-            val entity = OrderMapper.toEntity(
-                state = state,
-                id = id,
-                now = timestamp,
-                createdAt = existing?.createdAt ?: timestamp,
-            )
             if (existing != null && dao.replace(entity, items) > 0) {
                 id
             } else {
@@ -69,6 +82,11 @@ class RoomOrderRepository(
             }
         }
     }
+
+    /** Zone used only to turn a picked day into an instant and a label. */
+    private suspend fun storeZone() = TimeZoneSetting.fromSaved(
+        storeDao?.settings()?.timeZone,
+    ).zone
 
     override suspend fun delete(id: Long): Boolean = dao.delete(id) > 0
 

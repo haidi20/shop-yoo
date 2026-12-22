@@ -74,6 +74,15 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
 - Avatar = inisial nama (lingkaran), karena foto profil WhatsApp kontak lain
   **tidak bisa** diambil lewat API resmi Android/WhatsApp.
 - Izin `READ_CONTACTS` dideklarasikan di manifest dan diminta saat picker dipakai.
+- **Tanggal pesanan bisa dipilih.** Baris `Tgl Pesanan` di kartu Pelanggan
+  (`order-date-row`) diketuk untuk membuka date picker Material, jadi kasir bisa
+  mencatat pesanan yang masuk kemarin tanpa harus mengubah jam perangkat.
+  Picker hanya memilih **hari**; jam tetap jam yang sudah tampil di baris itu.
+  Hari di masa depan tidak bisa dipilih.
+- Tanggal pilihan itu menjadi `created_at` (satu-satunya sumber kebenaran untuk
+  Home, riwayat, dan laporan), dan label `dateText` selalu dibangun ulang dari
+  `created_at` di zona toko. Menyimpan ulang pesanan lama tanpa memilih tanggal
+  tidak menggeser `created_at`.
 
 ## 5. Format struk (teks)
 
@@ -308,7 +317,7 @@ halaman "Riwayat pesanan":
 - `OrderShareHelper.shareSavedOrder(context, saved, store)` membangun ulang
   state form dari baris Room (`OrderMapper.toReceiptState`) lalu memakai jalur
   share yang sama dengan form: teks WhatsApp + PNG struk.
-- Format struk tetap mengikuti revisi Gemini (Â§5): judul toko, TikTok/no HP
+- Format struk tetap mengikuti revisi Gemini (§5): judul toko, TikTok/no HP
   sesuai switch, nama pelanggan, no HP, tanggal, pembayaran, produk + qty,
   ongkir/diskon/pajak, total, catatan, lalu ucapan terima kasih.
 - Tanggal struk yang dibagikan dari riwayat ditampilkan menurut zona waktu

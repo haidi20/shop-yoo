@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -52,6 +53,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -96,11 +98,18 @@ import id.warung.monitor.feature.order.domain.OrderScreenMode
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.commitQty
+import id.warung.monitor.feature.order.domain.dayOf
 import id.warung.monitor.feature.order.domain.decideCustomItemSave
 import id.warung.monitor.feature.order.domain.formatIdr
+import id.warung.monitor.feature.order.domain.formatDayAndClock
+import id.warung.monitor.feature.order.domain.instantOnDay
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
+import id.warung.monitor.feature.order.domain.parseOrderDay
+import id.warung.monitor.feature.order.domain.parseOrderInstant
 import id.warung.monitor.feature.order.domain.sanitizeQtyInput
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Confirm-button color for deleting a saved order; matches the other delete dialogs. */
 private val OrderDeleteRed = Color(0xFFD32F2F)
@@ -221,6 +230,7 @@ fun OrdersScreen(
                 }
             },
         )
+        val zone = storeSettings.timeZone.zone
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -232,6 +242,21 @@ fun OrdersScreen(
                     customerName = uiState.customer.name,
                     customerPhone = uiState.customer.phone,
                     dateText = uiState.customer.dateText,
+                    zone = zone,
+                    onPickDate = { day ->
+                        // The wall clock already on screen is kept, so only the
+                        // day moves; the stored instant wins for an edit.
+                        val timeSource = uiState.customer.orderInstant
+                            ?: parseOrderInstant(uiState.customer.dateText, zone)
+                            ?: System.currentTimeMillis()
+                        val instant = instantOnDay(day, timeSource, zone)
+                        uiState = uiState.copy(
+                            customer = uiState.customer.copy(
+                                orderInstant = instant,
+                                dateText = formatDayAndClock(instant, zone),
+                            ),
+                        )
+                    },
                     onNameChange = { name ->
                         uiState = uiState.copy(customer = uiState.customer.copy(name = name))
                     },
@@ -540,10 +565,13 @@ private fun SendToSection(
     customerName: String,
     customerPhone: String,
     dateText: String,
+    zone: ZoneId,
+    onPickDate: (LocalDate) -> Unit,
     onNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onPickContact: () -> Unit,
 ) {
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Pelanggan",
@@ -587,8 +615,45 @@ private fun SendToSection(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(text = dateText, color = colors.textSecondary, fontSize = 13.sp)
+                    // The date row is the only way to back-date an order; the
+                    // label is rebuilt from the stored instant so the form,
+                    // history and report always agree.
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { pickingDate = true }
+                            .testTag("order-date-row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CalendarMonth,
+                            contentDescription = "Pilih tanggal pesanan",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = dateText,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                        )
+                    }
                 }
+            }
+            if (pickingDate) {
+                val today = dayOf(System.currentTimeMillis(), zone)
+                // An imported order can carry a future instant; the picker
+                // refuses those days, so the initial selection is clamped.
+                val initialDay = parseOrderDay(dateText)?.let { picked ->
+                    if (picked.isAfter(today)) today else picked
+                } ?: today
+                OrderDatePickerDialog(
+                    initialDay = initialDay,
+                    latestDay = today,
+                    onDismiss = { pickingDate = false },
+                    onPick = onPickDate,
+                )
             }
             ChargeInputField(
                 colors = colors,
