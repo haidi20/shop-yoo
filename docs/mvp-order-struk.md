@@ -82,7 +82,8 @@ Thumbnail produk digambar sebagai kotak gradien berlabel inisial (mis. `PB`,
   mengedit order lama, picker terbuka pada tanggal order itu, sehingga menekan
   "Pilih" tanpa mengubah apa pun tidak memindahkan order ke hari ini. Picker
   hanya memilih **hari**; jam tetap jam yang sudah tampil di baris itu. Hari di
-  masa depan tidak bisa dipilih.
+  masa depan juga bisa dipilih, misalnya untuk pesanan yang dipesan lebih dulu
+  (pre-order); tidak ada batas atas tanggal.
 - Tanggal pilihan itu menjadi `created_at` (satu-satunya sumber kebenaran untuk
   Home, riwayat, dan laporan), dan label `dateText` selalu dibangun ulang dari
   `created_at` di zona toko. Menyimpan ulang pesanan lama tanpa memilih tanggal

@@ -246,9 +246,9 @@ fun OrdersScreen(
         // New order: the picker preselects today ("hari ini"). Editing an
         // existing order preselects its own day, so confirming without a change
         // never silently moves a past order into today's report.
-        val pickerDay = uiState.customer.orderInstant?.let { saved ->
-            dayOf(saved, zone).let { if (it.isAfter(today)) today else it }
-        } ?: today
+        val savedDay = uiState.customer.orderInstant?.let { dayOf(it, zone) }
+        // The picker accepts future days, so the saved day is used as-is.
+        val pickerDay = savedDay ?: today
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -261,21 +261,26 @@ fun OrdersScreen(
                     customerPhone = uiState.customer.phone,
                     dateText = shownDate,
                     zone = zone,
-                    today = today,
                     pickerDay = pickerDay,
                     onPickDate = { day ->
+                        // Confirming the day the picker already showed is not a
+                        // change, so just opening and closing the picker never
+                        // rewrites `created_at`.
+                        val unchanged = savedDay != null && day == pickerDay
                         // The wall clock already on screen is kept, so only the
                         // day moves; the stored instant wins for an edit.
-                        val timeSource = uiState.customer.orderInstant
-                            ?: parseOrderInstant(shownDate, zone)
-                            ?: bootClock
-                        val instant = instantOnDay(day, timeSource, zone)
-                        uiState = uiState.copy(
-                            customer = uiState.customer.copy(
-                                orderInstant = instant,
-                                dateText = formatDayAndClock(instant, zone),
-                            ),
-                        )
+                        if (!unchanged) {
+                            val timeSource = uiState.customer.orderInstant
+                                ?: parseOrderInstant(shownDate, zone)
+                                ?: bootClock
+                            val instant = instantOnDay(day, timeSource, zone)
+                            uiState = uiState.copy(
+                                customer = uiState.customer.copy(
+                                    orderInstant = instant,
+                                    dateText = formatDayAndClock(instant, zone),
+                                ),
+                            )
+                        }
                     },
                     onNameChange = { name ->
                         uiState = uiState.copy(customer = uiState.customer.copy(name = name))
@@ -586,7 +591,6 @@ private fun SendToSection(
     customerPhone: String,
     dateText: String,
     zone: ZoneId,
-    today: LocalDate,
     pickerDay: LocalDate,
     onPickDate: (LocalDate) -> Unit,
     onNameChange: (String) -> Unit,
@@ -666,7 +670,6 @@ private fun SendToSection(
             if (pickingDate) {
                 OrderDatePickerDialog(
                     initialDay = pickerDay,
-                    latestDay = today,
                     onDismiss = { pickingDate = false },
                     onPick = onPickDate,
                 )

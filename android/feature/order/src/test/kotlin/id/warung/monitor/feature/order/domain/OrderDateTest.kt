@@ -48,6 +48,17 @@ class OrderDateTest {
     }
 
     @Test
+    fun a_future_day_can_be_picked_and_keeps_the_clock_time() {
+        val typed = LocalDate.of(2026, 12, 22).atTime(14, 30).atZone(wita).toInstant().toEpochMilli()
+        val picked = LocalDate.of(2027, 1, 5)
+
+        val instant = instantOnDay(picked, typed, wita)
+
+        assertEquals(picked, dayOf(instant, wita))
+        assertEquals("05 Jan 2027 14:30", formatDayAndClock(instant, wita))
+    }
+
+    @Test
     fun the_same_wall_clock_lands_on_a_different_instant_per_zone() {
         val typed = LocalDate.of(2026, 12, 22).atTime(9, 0).atZone(wita).toInstant().toEpochMilli()
         val picked = LocalDate.of(2026, 12, 15)

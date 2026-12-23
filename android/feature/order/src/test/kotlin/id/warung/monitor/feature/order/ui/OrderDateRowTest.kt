@@ -11,6 +11,7 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.OrderItem
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
+import id.warung.monitor.feature.order.domain.formatDayAndClock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -160,5 +161,60 @@ class OrderDateRowTest {
         // Confirming without touching a day must not move the order to today.
         assertEquals("15 Des 2026 09:15", repository.last?.customer?.dateText)
         assertEquals(saved, repository.last?.customer?.orderInstant)
+    }
+
+    @Test
+    fun opening_and_confirming_the_picker_on_a_future_dated_order_keeps_its_day() {
+        val repository = RecordingRepository()
+        val zone = java.time.ZoneId.of("Asia/Makassar")
+        val now = java.time.LocalDateTime.of(2026, 12, 22, 10, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        // Future days are allowed, so the picker keeps this imported day
+        // selected instead of clamping it to today.
+        val future = java.time.LocalDateTime.of(2027, 1, 5, 9, 0)
+            .atZone(zone).toInstant().toEpochMilli()
+        composeRule.setContent {
+            OrdersScreen(
+                darkTheme = true,
+                repository = repository,
+                initialOrderId = 9L,
+                initialState = initialState.copy(
+                    customer = initialState.customer.copy(
+                        dateText = formatDayAndClock(future, zone),
+                        orderInstant = future,
+                    ),
+                ),
+                storeSettings = StoreSettings(timeZone = TimeZoneSetting.Wita),
+                now = { now },
+            )
+        }
+
+        composeRule.onNodeWithTag("order-date-row").performClick()
+        composeRule.onNodeWithTag("order-date-confirm").performClick()
+        composeRule.onNodeWithTag("order-save-bar").performClick()
+        composeRule.waitForIdle()
+
+        // Opening the picker and confirming must not rewrite the stored day.
+        assertEquals(future, repository.last?.customer?.orderInstant)
+    }
+
+    @Test
+    fun the_picker_opens_on_and_returns_a_day_after_today() {
+        val future = java.time.LocalDate.of(2027, 1, 5)
+        var picked: java.time.LocalDate? = null
+        composeRule.setContent {
+            OrderDatePickerDialog(
+                initialDay = future,
+                onDismiss = {},
+                onPick = { picked = it },
+            )
+        }
+
+        // Future days are not clamped, so a day after today is a normal
+        // selection and confirming keeps it.
+        composeRule.onNodeWithTag("order-date-confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(future, picked)
     }
 }
