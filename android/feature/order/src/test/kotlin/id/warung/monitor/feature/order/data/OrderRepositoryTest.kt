@@ -11,6 +11,10 @@ import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import id.warung.monitor.feature.order.domain.buildOrderText
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
+import id.warung.monitor.feature.order.domain.HistoryFilter
+import id.warung.monitor.feature.order.domain.HomeStats
+import id.warung.monitor.feature.order.domain.dayOf
+import id.warung.monitor.feature.order.domain.instantOnDay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -210,5 +214,192 @@ class OrderRepositoryTest {
         assertTrue(qtyLine.endsWith("160.000"))
         assertTrue(text.contains("*Total Harga : Rp 170.000*"))
         assertTrue(text.endsWith("TERIMA KASIH SUDAH ORDER\n"))
+    }
+
+    @Test
+    fun editing_an_order_replaces_it_in_place_without_duplicating_lines() = runTest {
+        clock = 1_000L
+        val id = repository.save(state())
+        clock = 5_000L
+
+        val edited = state().copy(
+            customer = state().customer.copy(name = "Ahmad Fauzi", phone = "628222"),
+            selectedItems = listOf(OrderItem(state().selectedItems.single().product, 3)),
+            paymentMethod = "COD",
+        )
+        val same = repository.save(edited, id)
+
+        assertEquals(id, same)
+        assertEquals(1, database.orders().count())
+        val saved = database.orders().find(id)!!
+        assertEquals(1, saved.items.size)
+        assertEquals(3, saved.items.single().qty)
+        assertEquals("Ahmad Fauzi", saved.order.customerName)
+        assertEquals("628222", saved.order.customerPhone)
+        // The first save time is the order's day; only the touch time moves.
+        assertEquals(1_000L, saved.order.createdAt)
+        assertEquals(5_000L, saved.order.updatedAt)
+    }
+
+    @Test
+    fun re_saving_a_loaded_order_keeps_its_instant_even_after_the_store_zone_is_read_again() = runTest {
+        val zone = TimeZoneSetting.Wita.zone
+        val saved = java.time.LocalDateTime.of(2026, 12, 15, 9, 15).atZone(zone)
+            .toInstant().toEpochMilli()
+        val id = repository.save(
+            state().copy(
+                customer = state().customer.copy(
+                    dateText = TimeZoneSetting.Wita.format(saved),
+                    orderInstant = saved,
+                ),
+            ),
+        )
+
+        // What the form does when the cashier reopens the order.
+        val reopened = repository.load(id)!!.second
+        clock = 42_000L
+        repository.save(reopened.copy(paymentMethod = "Transfer"), id)
+
+        val row = database.orders().all().single().order
+        assertEquals(saved, row.createdAt)
+        assertEquals(42_000L, row.updatedAt)
+        assertEquals(TimeZoneSetting.Wita.format(saved), row.dateText)
+        assertEquals(saved, repository.load(id)?.second?.customer?.orderInstant)
+    }
+
+    @Test
+    fun picking_another_day_on_an_edit_moves_the_day_but_not_the_clock_time() = runTest {
+        val zone = TimeZoneSetting.Wita.zone
+        val first = java.time.LocalDateTime.of(2026, 12, 15, 14, 30).atZone(zone)
+            .toInstant().toEpochMilli()
+        val id = repository.save(
+            state().copy(
+                customer = state().customer.copy(
+                    dateText = TimeZoneSetting.Wita.format(first),
+                    orderInstant = first,
+                ),
+            ),
+        )
+
+        val reopened = repository.load(id)!!.second
+        val picked = instantOnDay(
+            java.time.LocalDate.of(2026, 12, 20),
+            reopened.customer.orderInstant!!,
+            zone,
+        )
+        clock = 99_000L
+        repository.save(
+            reopened.copy(
+                customer = reopened.customer.copy(
+                    dateText = TimeZoneSetting.Wita.format(picked),
+                    orderInstant = picked,
+                ),
+            ),
+            id,
+        )
+
+        val row = database.orders().all().single().order
+        assertEquals(picked, row.createdAt)
+        assertEquals("20 Des 2026 14:30", row.dateText)
+        assertEquals(99_000L, row.updatedAt)
+    }
+
+    @Test
+    fun a_stale_label_on_the_state_never_becomes_the_stored_date() = runTest {
+        val zone = TimeZoneSetting.Wita.zone
+        val saved = java.time.LocalDateTime.of(2026, 12, 15, 8, 0).atZone(zone)
+            .toInstant().toEpochMilli()
+        val id = repository.save(state().copy(customer = state().customer.copy(orderInstant = saved)))
+
+        // The label is derived from `created_at`; a hand-edited or stale text
+        // on the state cannot overwrite the stored instant.
+        clock = 7_000L
+        repository.save(
+            state().copy(
+                customer = state().customer.copy(
+                    dateText = "01 Jan 2020 11:11",
+                    orderInstant = saved,
+                ),
+            ),
+            id,
+        )
+
+        val row = database.orders().all().single().order
+        assertEquals(saved, row.createdAt)
+        assertEquals(TimeZoneSetting.Wita.format(saved), row.dateText)
+    }
+
+    @Test
+    fun a_new_order_saved_twice_keeps_two_separate_days() = runTest {
+        clock = 1_000L
+        val first = repository.save(state().copy(paymentMethod = "QRIS"))
+        clock = 2_000L
+        val second = repository.save(state().copy(paymentMethod = "COD"))
+
+        assertTrue(first != second)
+        assertEquals(2, database.orders().count())
+        val rows = database.orders().all().associateBy { it.order.id }
+        assertEquals(1_000L, rows[first]?.order?.createdAt)
+        assertEquals(2_000L, rows[second]?.order?.createdAt)
+    }
+
+    @Test
+    fun a_picked_day_reads_as_the_same_day_on_home_history_and_the_report() = runTest {
+        val zone = TimeZoneSetting.Wita.zone
+        // 00:30 WITA on 10 Des is still 9 Des in UTC: the day must follow the
+        // store zone everywhere, never the device or the database's UTC view.
+        val picked = java.time.LocalDateTime.of(2026, 12, 10, 0, 30).atZone(zone)
+            .toInstant().toEpochMilli()
+        val id = repository.save(
+            state().copy(customer = state().customer.copy(orderInstant = picked)),
+        )
+        val orders = repository.observeAll().first()
+
+        assertEquals(picked, orders.single().order.createdAt)
+
+        // Two days after the order, so the seven-day chart covers 10 Des.
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 10, 0).atZone(zone)
+            .toInstant().toEpochMilli()
+        val day = dayOf(picked, zone)
+        val chartDay = HomeStats
+            .from(orders, now = now, zone = zone)
+            .daily
+            .filter { it.day == "10/12" }
+        assertEquals(1, chartDay.single().orderCount)
+
+        assertEquals(
+            listOf(id),
+            HistoryFilter.Date
+                .apply(orders, zone, now, day)
+                .map { it.order.id },
+        )
+        assertTrue(
+            HistoryFilter.Today
+                .apply(orders, zone, now)
+                .isEmpty(),
+        )
+
+        val input = ReportRepository(engine = null).toInputs(orders).single()
+        assertEquals(picked, input.createdAt)
+    }
+
+    @Test
+    fun changing_the_store_zone_relabels_an_order_without_moving_its_instant() = runTest {
+        val wita = TimeZoneSetting.Wita.zone
+        val picked = java.time.LocalDateTime.of(2026, 12, 15, 23, 30).atZone(wita)
+            .toInstant().toEpochMilli()
+        val id = repository.save(
+            state().copy(customer = state().customer.copy(orderInstant = picked)),
+        )
+
+        repository.saveStoreSettings(StoreSettings(timeZone = TimeZoneSetting.Wib))
+        clock = 8_000L
+        val reopened = repository.load(id)!!.second
+        assertEquals("15 Des 2026 22:30", reopened.customer.dateText)
+        repository.save(reopened, id)
+
+        val row = database.orders().all().single().order
+        assertEquals(picked, row.createdAt)
+        assertEquals("15 Des 2026 22:30", row.dateText)
     }
 }
