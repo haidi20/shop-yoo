@@ -12,8 +12,15 @@ backdrop, found by the longest run of near-identical pixels.
 """
 
 import argparse
+import math
 
 from PIL import Image, ImageFilter
+
+
+ADAPTIVE_CANVAS = 432
+ADAPTIVE_SAFE_RADIUS = 132
+ADAPTIVE_CONTENT_MARGIN = 4
+LEGACY_LOGO_RATIO = 0.78
 
 
 def flat_bounds(values, tolerance=10):
@@ -58,6 +65,53 @@ def resize(img, size):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def edge_color(logo):
+    """Average of the opaque artwork edge, used instead of black padding."""
+    sample = resize(logo, 256)
+    w, h = sample.size
+    px = sample.load()
+    band = max(2, min(w, h) // 32)
+    edge = [
+        px[x, y]
+        for y in range(h)
+        for x in range(w)
+        if px[x, y][3] >= 200 and min(x, y, w - 1 - x, h - 1 - y) < band
+    ]
+    if not edge:
+        edge = [px[x, y] for y in range(h) for x in range(w) if px[x, y][3] >= 200]
+    if not edge:
+        return (255, 255, 255)
+    count = len(edge)
+    return tuple(round(sum(color[i] for color in edge) / count) for i in range(3))
+
+
+def adaptive_logo_size(logo, canvas=ADAPTIVE_CANVAS, radius=ADAPTIVE_SAFE_RADIUS):
+    """Largest crisp logo whose opaque pixels stay inside the adaptive safe circle."""
+    w, h = logo.size
+    px = logo.load()
+    max_radius = 0.0
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] >= 128:
+                nx = (x + 0.5) / w - 0.5
+                ny = (y + 0.5) / h - 0.5
+                max_radius = max(max_radius, math.hypot(nx, ny))
+    if max_radius <= 0:
+        return 208
+    return max(1, min(int(canvas * 2 / 3), int((radius - ADAPTIVE_CONTENT_MARGIN) / max_radius)))
+
+
+def opaque_layer(logo, size, crisp_size, fill):
+    """Blurred full-bleed backdrop with the crisp logo centered on top."""
+    base = Image.new("RGB", logo.size, fill)
+    base.paste(logo, (0, 0), logo)
+    blurred = resize(base, size).filter(ImageFilter.GaussianBlur(max(2, round(size / 18))))
+    crisp = resize(logo, crisp_size)
+    offset = (size - crisp_size) // 2
+    blurred.paste(crisp, (offset, offset), crisp)
+    return blurred
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
@@ -72,6 +126,8 @@ def main():
 
     resize(logo, 256).save(args.desktop_icon, optimize=True)
 
+    fill = edge_color(logo)
+
     for folder, size in {
         "mipmap-mdpi": 48,
         "mipmap-hdpi": 72,
@@ -80,28 +136,17 @@ def main():
         "mipmap-xxxhdpi": 192,
     }.items():
         target = f"{args.android_res}/{folder}/ic_launcher.png"
-        resize(logo, size).convert("RGB").save(target, optimize=True)
+        crisp_size = max(1, round(size * LEGACY_LOGO_RATIO))
+        opaque_layer(logo, size, crisp_size, fill).save(target, optimize=True)
         print("wrote", target)
 
-    # Adaptive foreground: 108dp canvas. The logo is 72dp (the visible
-    # circle diameter) so the circle is fully inside the artwork, and the
-    # rest is a blurred continuation of the logo instead of a black ring.
-    canvas = resize(logo, 432).filter(ImageFilter.GaussianBlur(24))
-    crisp = resize(logo, 288)
-    canvas.paste(crisp, ((432 - 288) // 2, (432 - 288) // 2), crisp)
-    px = canvas.load()
-    w, h = canvas.size
-    edge = [px[x, y] for x in range(w) for y in range(h)
-            if px[x, y][3] >= 200 and min(x, y, w - 1 - x, h - 1 - y) < 6]
-    n = max(1, len(edge))
-    fill = tuple(sum(c[i] for c in edge) // n for i in range(3)) + (255,)
-    for y in range(h):
-        for x in range(w):
-            if px[x, y][3] < 8:
-                px[x, y] = fill
+    # Adaptive foreground: 108dp canvas. The crisp logo is sized from its opaque
+    # bounds so every pixel stays inside the 66dp safe circle, while the blurred
+    # full-bleed continuation keeps launcher masks free of black empty space.
+    crisp_size = adaptive_logo_size(logo)
     target = f"{args.android_res}/drawable-nodpi/ic_launcher_foreground.png"
-    canvas.save(target, optimize=True)
-    print("wrote", target)
+    opaque_layer(logo, ADAPTIVE_CANVAS, crisp_size, fill).save(target, optimize=True)
+    print("wrote", target, "crisp", crisp_size)
 
 
 if __name__ == "__main__":
