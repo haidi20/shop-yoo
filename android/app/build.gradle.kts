@@ -22,6 +22,58 @@ val releaseKeystore: Map<String, String>? = rootProject.file("keystore.propertie
     }
     ?.toMap()
 
+// Every packaging build (assemble/bundle/install/package/connected/build)
+// bumps `versionCode` by one and the patch of `versionName` by one, so a newly
+// built APK can always replace the one already installed on a shop phone.
+// `android/version.properties` keeps the last value between runs and CI
+// checkouts; `-PversionCode` and `-PversionName` still override a build, and
+// the override is written back so the next automatic bump continues above it.
+val versionFile = rootProject.file("version.properties")
+val storedVersion: Map<String, String> = versionFile
+    .takeIf { it.isFile }
+    ?.readLines()
+    ?.mapNotNull { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+            null
+        } else {
+            val (key, value) = trimmed.split("=", limit = 2)
+            key.trim() to value.trim()
+        }
+    }
+    ?.toMap()
+    ?: emptyMap()
+val storedVersionCode = storedVersion["versionCode"]?.trim()?.toIntOrNull() ?: 16
+val storedVersionName = storedVersion["versionName"]?.trim()?.takeIf { it.isNotEmpty() } ?: "0.2.10"
+
+fun isAppPackagingTask(taskName: String): Boolean {
+    val module = taskName.substringBeforeLast(':', "")
+    if (module.isNotEmpty() && module != ":app") return false
+    val leaf = taskName.substringAfterLast(':')
+    return leaf == "build" ||
+        leaf.startsWith("assemble") ||
+        leaf.startsWith("bundle") ||
+        leaf.startsWith("install") ||
+        leaf.startsWith("package") ||
+        leaf.startsWith("connected")
+}
+
+fun bumpPatch(versionName: String): String {
+    val parts = versionName.split('.')
+    val patch = parts.lastOrNull()?.toIntOrNull()
+    return if (parts.size >= 3 && patch != null) {
+        (parts.dropLast(1) + (patch + 1).toString()).joinToString(".")
+    } else {
+        "$versionName.1"
+    }
+}
+
+val bumpsVersion = gradle.startParameter.taskNames.any(::isAppPackagingTask)
+val overrideVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+val overrideVersionName = (project.findProperty("versionName") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+val buildVersionCode = overrideVersionCode ?: if (bumpsVersion) storedVersionCode + 1 else storedVersionCode
+val buildVersionName = overrideVersionName ?: if (bumpsVersion) bumpPatch(storedVersionName) else storedVersionName
+
 android {
     namespace = "id.warung.monitor"
     compileSdk = 36
@@ -30,14 +82,11 @@ android {
         applicationId = "id.warung.monitor"
         minSdk = 29
         targetSdk = 36
-        // Nothing has been uploaded to Play Store yet. The test device
-        // already holds versionCode 3, and Android refuses to install a lower
-        // one, so every sideload or upload must keep increasing it.
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 16
+        versionCode = buildVersionCode
         // Seri 0.x selama pilot: patch untuk perbaikan, minor untuk fitur
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.
-        versionName = (project.findProperty("versionName") as String?) ?: "0.2.10"
+        versionName = buildVersionName
         // The on-device benchmark is an instrumented test, so it needs a runner.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -146,6 +195,21 @@ androidComponents {
             // Release: only the per-ABI APKs. Debug: only the universal APK.
             output.enabled.set(if (isRelease) isAbiSplit else !isAbiSplit)
         }
+    }
+}
+
+if (bumpsVersion) {
+    val recordVersionBump = tasks.register("recordVersionBump") {
+        outputs.upToDateWhen { false }
+        doLast {
+            versionFile.writeText(
+                "versionCode=$buildVersionCode\nversionName=$buildVersionName\n",
+                Charsets.UTF_8,
+            )
+        }
+    }
+    tasks.matching { it.name == "preBuild" }.configureEach {
+        dependsOn(recordVersionBump)
     }
 }
 
