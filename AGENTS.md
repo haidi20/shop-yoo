@@ -269,6 +269,14 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     versi lebih tinggi, naikkan `versionCode` di
     `android/app/build.gradle.kts` atau minta pengguna menghapus aplikasi lama,
     dan sebutkan konsekuensinya (data lokal hilang saat uninstall).
+19. **Setiap build wajib menaikkan semua versi.** Setiap build APK/AAB
+    (`assemble*`, `bundle*`, `install*`, `package*`, `build`), terutama release
+    dan mode prod, harus menaikkan `versionCode` dan patch `versionName`
+    sekaligus. Nilai terakhir disimpan di `android/version.properties` dan
+    dinaikkan otomatis oleh `android/app/build.gradle.kts`; jangan mempertahankan
+    atau menurunkan versi build sebelumnya. Override `-PversionCode` /
+    `-PversionName` tetap boleh, dan nilainya ditulis kembali ke
+    `version.properties` supaya build berikutnya melanjutkan di atasnya.
 
 ## 5. Gate verifikasi
 

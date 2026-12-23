@@ -33,7 +33,12 @@ Status: **rencana**. Belum ada APK, workflow rilis, atau model produksi di repo.
 
 Aturan:
 
-- `versionCode` selalu naik; `versionName` mengikuti semver.
+- `versionCode` selalu naik; `versionName` mengikuti semver. Setiap build
+  APK/AAB (`assemble*`, `bundle*`, `install*`, `package*`, `build`) menaikkan
+  `versionCode` +1 dan patch `versionName` +1 secara otomatis; nilai terakhir
+  disimpan di `android/version.properties` dan ditulis ulang oleh
+  `android/app/build.gradle.kts`. Override `-PversionCode`/`-PversionName`
+  menimpa build itu dan ikut disimpan untuk build berikutnya.
 - Schema database dan model harus kompatibel dengan satu versi sebelumnya.
 - Update tidak boleh menghapus PIN, kamera, atau konfigurasi meja.
 - Rollback aplikasi tidak boleh menurunkan schema tanpa migrasi teruji.
@@ -125,7 +130,8 @@ Actions -> `Release APK` -> `Run workflow` (tidak otomatis saat push).
 
 Input:
 
-- `version_name` - opsional, menimpa `versionName` (lewat `-PversionName`).
+- `version_name` - opsional, menimpa `versionName` (lewat `-PversionName`);
+  kosong berarti patch naik otomatis dari `android/version.properties`.
 - `publish_release` - default `true`, membuat GitHub Release dengan APK sebagai
   asset sehingga bisa diunduh langsung dari halaman Releases.
 
@@ -157,6 +163,6 @@ Cara membuat base64 di PowerShell:
 ```
 
 Bila `RELEASE_KEYSTORE_BASE64` kosong, workflow tetap jalan tapi APK ditandatangani
-debug key (muncul warning) dan **tidak boleh dibagikan**. `versionCode` tetap
-dinaikkan manual di `android/app/build.gradle.kts` sesuai aturan §3; bila perlu
-workflow menerima `-PversionCode`.
+debug key (muncul warning) dan **tidak boleh dibagikan**. `versionCode` dan
+`versionName` naik otomatis saat `:app:assembleRelease`; bila perlu workflow
+menerima `-PversionCode` dan `-PversionName` untuk menimpa nilai otomatis.
