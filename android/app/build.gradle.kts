@@ -155,8 +155,24 @@ android {
     // sideloaded for testing; never distribute a debug-signed release APK.
     signingConfigs {
         if (releaseKeystore != null) {
+            val configuredStoreFile = releaseKeystore["storeFile"]?.trim().orEmpty()
+            if (configuredStoreFile.isEmpty()) {
+                throw org.gradle.api.GradleException(
+                    "android/keystore.properties is missing 'storeFile'.",
+                )
+            }
+            val resolvedStoreFile = rootProject.file(configuredStoreFile)
+            if (!resolvedStoreFile.isFile) {
+                throw org.gradle.api.GradleException(
+                    "Keystore file not found for signing config 'release': ${resolvedStoreFile.path}. " +
+                        "'storeFile' in android/keystore.properties is relative to the android/ directory.",
+                )
+            }
             create("release") {
-                storeFile = file(releaseKeystore["storeFile"])
+                // `storeFile` in android/keystore.properties is relative to the
+                // android/ root, matching the release workflow that writes
+                // android/release.jks and storeFile=release.jks.
+                storeFile = resolvedStoreFile
                 storePassword = releaseKeystore["storePassword"]
                 keyAlias = releaseKeystore["keyAlias"]
                 keyPassword = releaseKeystore["keyPassword"]

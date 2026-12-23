@@ -20,6 +20,10 @@ Status: **rencana**. Belum ada APK, workflow rilis, atau model produksi di repo.
   biasa.
 - Simpan salinan recovery key di tempat aman di luar repo; kehilangan key berarti
   tidak bisa memperbarui APK yang sudah terpasang.
+- `storeFile` di `android/keystore.properties` relatif terhadap folder `android/`
+  (misalnya `storeFile=release.jks` berarti `android/release.jks`). Build gagal
+  jelas bila file keystore tidak ditemukan; jangan biarkan build jatuh diam-diam
+  ke debug key saat konfigurasi rilis salah.
 - Aktifkan Play App Signing jika distribusi lewat Play Store.
 - Jangan memakai debug key untuk build yang menyimpan kredensial kamera nyata.
 
@@ -39,6 +43,14 @@ Aturan:
   disimpan di `android/version.properties` dan ditulis ulang oleh
   `android/app/build.gradle.kts`. Override `-PversionCode`/`-PversionName`
   menimpa build itu dan ikut disimpan untuk build berikutnya.
+- Update di tempat hanya diterima Android bila `applicationId`, sertifikat
+  penanda tangan, dan `versionCode` cocok (sertifikat sama, versi lebih tinggi).
+  Sertifikat berbeda menghasilkan `INSTALL_FAILED_UPDATE_INCOMPATIBLE` atau pesan
+  "package conflicts with an existing package"; satu-satunya jalan adalah
+  uninstall yang menghapus data lokal. Debug keystore juga berbeda per mesin,
+  jadi build debug dari mesin lain tidak bisa memperbarui build debug yang sudah
+  terpasang. Selalu bandingkan fingerprint sertifikat APK baru dengan aplikasi
+  yang terpasang sebelum dibagikan.
 - Schema database dan model harus kompatibel dengan satu versi sebelumnya.
 - Update tidak boleh menghapus PIN, kamera, atau konfigurasi meja.
 - Rollback aplikasi tidak boleh menurunkan schema tanpa migrasi teruji.
