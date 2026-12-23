@@ -531,24 +531,7 @@ class MonitorDatabaseMigrationTest {
 
     private fun database(): MonitorDatabase =
         Room.databaseBuilder(context, MonitorDatabase::class.java, TEST_DB)
-            .addMigrations(
-                MonitorDatabase.MIGRATION_1_2,
-                MonitorDatabase.MIGRATION_2_3,
-                MonitorDatabase.MIGRATION_3_4,
-                MonitorDatabase.MIGRATION_4_5,
-                MonitorDatabase.MIGRATION_5_6,
-                MonitorDatabase.MIGRATION_6_7,
-                MonitorDatabase.MIGRATION_7_8,
-                MonitorDatabase.MIGRATION_8_9,
-                MonitorDatabase.MIGRATION_9_10,
-                MonitorDatabase.MIGRATION_10_11,
-                MonitorDatabase.MIGRATION_11_12,
-                MonitorDatabase.MIGRATION_12_13,
-                MonitorDatabase.MIGRATION_13_14,
-                MonitorDatabase.MIGRATION_14_15,
-                MonitorDatabase.MIGRATION_15_16,
-                MonitorDatabase.MIGRATION_16_17,
-            )
+            .addMigrations(*MonitorDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
