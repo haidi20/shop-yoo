@@ -6,7 +6,7 @@ import android.media.ImageReader
 /**
  * JNI bridge for Rust-side video decoder (R-P1-2 B1).
  *
- * Decodes H.264/H.265 NAL bytes via the Rust mock/real decoder and returns a
+ * Decodes H.264/H.265 NAL bytes via the Rust OpenH264 decoder and returns a
  * [DecodeResult] containing width, height, format, and a [java.nio.ByteBuffer]
  * with the frame pixels (RGBA order, matching [PixelFormat.Rgba8]).
  *
@@ -90,8 +90,8 @@ object DecoderJni {
      * Creates an [ImageReader] backed surface sized to the current decode result.
      *
      * Use the returned [PreviewSurface.surface] as a producer surface handle where needed,
-     * and keep [PreviewSurface.imageReader] alive. For the current RGBA mock/Rust path,
-     * the simplest preview is to convert each decoded frame to a [Bitmap] via
+ * and keep [PreviewSurface.imageReader] alive. For the current RGBA decode path,
+ * the simplest preview is to convert each decoded frame to a [Bitmap] via
      * [renderDecodedFrameToBitmap] and display it (e.g. in an ImageView). A fully native
      * ANativeWindow writer that fills the ImageReader surface is a future step.
      */

@@ -407,3 +407,32 @@ Yang tetap belum diverifikasi: run literal 1e9, HP 4 GB fisik, ABI 32-bit,
 soak berjam-jam, dan PSS perangkat. Untuk iOS, hard test Room KMP (50.000
 baris × 3 siklus) dan FFI 50.000 panggilan lulus di simulator; rinciannya ada
 di `docs/ios-migration-log.md`.
+
+### 10.9 Verifikasi ulang setelah perbaikan test (2026-12-26)
+
+Setelah `EngineListenerPanicTest` dan `DecoderJniTest` diperbaiki, build APK
+debug + test APK menaikkan versi dari `24 / 0.2.18` ke `25 / 0.2.19` dan
+dipasang sebagai update tanpa uninstall (`firstInstallTime` tetap
+`2026-12-23 11:05:05`). Suite instrumentation Android lengkap:
+
+```text
+Time: 15.471
+OK (14 tests)
+```
+
+Tiga test (`DevVideoPipelineTest`, `DeviceInferenceBenchmarkTest`,
+`DeviceSoakTest`) tetap assumption-skipped karena model ONNX/video clip belum
+didorong; dua test yang sebelumnya gagal kini lulus.
+
+Logcat `ReportScaleDevice` dari run penuh ini:
+
+```text
+orders=100000 items_per_order=3 file_mb=23.5 rss_before_mb=280.9
+cold: rss_before_mb=280.9 rss_after_mb=282.5 hwm_mb=343.1 delta_mb=1.6 wall_ms=712 cpu_ms=480 scanned=100000 orders=100000 revenue=1300000000
+warm: rss_before_mb=282.5 rss_after_mb=282.7 hwm_mb=343.1 delta_mb=0.3 wall_ms=540 cpu_ms=510 scanned=100000 orders=100000 revenue=1300000000
+device-cpu: cold=4800 ns/order, warm=5100 ns/order
+```
+
+Angka wall/CPU berbeda dari §10.8 karena emulator menjalankan seluruh suite
+dalam satu proses; batas 500 MB tetap terpenuhi. Gate unit test Kotlin
+seluruh modul: 1312 test, 0 gagal; lint 0 error / 48 warning.

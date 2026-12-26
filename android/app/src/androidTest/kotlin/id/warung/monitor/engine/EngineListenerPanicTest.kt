@@ -3,6 +3,7 @@
 import id.warung.monitor.core.Engine
 import id.warung.monitor.core.EngineEvent
 import id.warung.monitor.core.EngineListener
+import id.warung.monitor.core.StreamStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,10 +32,15 @@ class EngineListenerPanicTest {
             })
 
             // Saving a map on a stopped engine is the first-run path; Rust
-            // publishes a stream event, which reaches every listener.
+            // parks the stream at `idle` and publishes that state to every
+            // listener, including the panicking one before the recorder.
             engine.setTables(FIXTURE)
 
             assertTrue("the next listener must still receive events", observed.isNotEmpty())
+            assertTrue(
+                "the published state must match the stopped engine",
+                observed.any { it is EngineEvent.Stream && it.status == StreamStatus.IDLE },
+            )
             assertEquals(1, engine.tables().size)
             engine.stop()
         } finally {

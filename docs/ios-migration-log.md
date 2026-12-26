@@ -38,8 +38,9 @@ perangkat, dan AppIcon 1024 masih menjadi pekerjaan tahap berikutnya.
 
 Pin berada di `android/gradle/libs.versions.toml`. Pada build spike Tahap 0,
 versi Android dan iOS sama: **`versionName 0.2.17` / `versionCode 23`**. Setelah
-build hard test 2026-12-26, keduanya sama di **`versionName 0.2.18` /
-`versionCode 24`** (lihat bagian Hard test di bawah).
+hard test dan perbaikan test 2026-12-26, keduanya sama di **`versionName
+0.2.19` / `versionCode 25`** (lihat bagian Hard test dan Perbaikan test di
+bawah).
 
 ### Implementasi spike
 
@@ -230,6 +231,10 @@ Build Android dijalankan sekali (`:app:assembleDebug
 Aplikasi terpasang di emulator ter-update di tempat: `firstInstallTime` tetap
 `2026-12-23 11:05:05`, tidak ada uninstall.
 
+Tabel di atas adalah run hard test pertama. Setelah perbaikan dua test yang
+gagal, build ulang menaikkan versi ke `25 / 0.2.19` (lihat bagian Perbaikan
+test Android di bawah).
+
 ### Android instrumentation
 
 | Test | Hasil | Bukti |
@@ -247,8 +252,9 @@ warm: rss_before_mb=269.9 rss_after_mb=270.1 hwm_mb=310.6 delta_mb=0.2 wall_ms=2
 device-cpu: cold=2500 ns/order, warm=2400 ns/order
 ```
 
-Dua test gagal karena masalah lama yang tidak terkait perubahan hard test ini
-dan tidak diperbaiki sesuai aturan repo:
+Dua test gagal pada run hard test pertama. Keduanya sudah diperbaiki pada
+2026-12-26 (lihat bagian Perbaikan test Android di bawah); catatan error
+awalnya:
 
 1. `EngineListenerPanicTest` — `AssertionError: the next listener must still
    receive events`. Rust `set_tables` saat engine berhenti tidak lagi
@@ -320,5 +326,63 @@ heap tetap valid; klaim CPU dari run macOS ini tidak dipakai.
   emulator ARM64 API 34 dengan RAM ±6 GB.
 - Tiga test video/ONNX di Android masih skipped sampai model dan video clip
   tersedia di perangkat.
-- Dua kegagalan lama (`EngineListenerPanicTest`, `DecoderJniTest`) tetap
-  tercatat dan menjadi pekerjaan terpisah.
+- Dua kegagalan awal (`EngineListenerPanicTest`, `DecoderJniTest`) sudah
+  diperbaiki; lihat bagian Perbaikan test Android di bawah.
+
+## Perbaikan test Android yang gagal (2026-12-26)
+
+Pencarian skill diulang dengan `find-skills` untuk `rust android jni testing`
+dan `android instrumentation test kotlin`. Tidak ada kandidat dengan instalasi
+1K+ yang mencakup Rust/JNI + Android instrumentation; kandidat terdekat
+(`po4yka/rust-skills@rust-jni` 32, `aeondave/malskill@android-jni-ndk` 27,
+`skydoves/android-testing-skills@running-instrumented-tests-via-adb` 155)
+tidak dipasang karena `find-skills` melarang instalasi tanpa konfirmasi dan
+kualitasnya belum memenuhi ambang. Perbaikan dikerjakan langsung di repo.
+
+### `EngineListenerPanicTest`
+
+Akar masalah: test mengandalkan event `Stream` dari `Engine.set_tables` saat
+engine berhenti, sedangkan Rust setelah perbaikan G-11 tidak mem-publish event
+apa pun saat `running == false`. Perbaikannya di Rust:
+
+- `rust-core/core-ffi/src/api.rs` — `set_tables` saat engine berhenti sekarang
+  mempublikasikan `EngineEvent::Stream { status: Idle }` (status yang memang
+  tersimpan di `health()`), tetap diserialisasi lewat lock `emit` dan dicek
+  ulang agar tidak mengirim `idle` basi setelah `start` bersamaan.
+- Test Rust baru: `saving_a_map_on_a_stopped_engine_announces_idle`.
+- `EngineListenerPanicTest` sekarang juga memastikan listener kedua menerima
+  event `IDLE` setelah listener pertama melempar exception.
+
+### `DecoderJniTest`
+
+Akar masalah: test masih mengirim NAL kosong dan menunggu frame mock 128x96,
+padahal `decoder_bridge.rs` sudah memakai OpenH264 dan input kosong memang
+harus mengembalikan `CCTV_DECODE_ERR_DECODE (-3)`.
+
+- `DecoderJniTest` kini memakai fixture H.264 32x32 valid (118 byte, SPS + PPS
+  + IDR dari encoder OpenH264 yang sama dengan test `stream-engine`) yang
+  berisi setengah merah dan setengah biru; test memverifikasi ukuran 32x32,
+  format RGBA8, alpha 255, dan warna kiri/kanan.
+- Test kedua memastikan input kosong melempar error `Rust decode failed (code
+  -3)` dan tidak dianggap frame.
+- Komentar `DecoderJni.kt` diperbarui: jalur aktif adalah OpenH264, bukan mock.
+
+### Verifikasi ulang
+
+- Android build: `:app:assembleDebug :app:assembleDebugAndroidTest` sukses,
+  versi naik `24 / 0.2.18` → `25 / 0.2.19`. APK dipasang dengan `adb install -r`
+  tanpa uninstall (`firstInstallTime` tetap `2026-12-23 11:05:05`).
+- Instrumentation penuh: `OK (14 tests)`, 0 failed, 0 error. Tiga test yang
+  membutuhkan model/video tetap assumption-skipped (`DevVideoPipelineTest`,
+  `DeviceInferenceBenchmarkTest`, `DeviceSoakTest`), bukan gagal.
+- `ReportScaleDeviceTest` run baru: `cold wall_ms=712`, `warm wall_ms=540`,
+  `hwm_mb=343.1`, delta RSS hangat `0.3 MB`, `4800/5100 ns/order`.
+- Unit test Kotlin seluruh modul: `BUILD SUCCESSFUL`, 1312 test, 0 gagal.
+- `:app:lintDebug`: 0 error, 48 warning (baseline sama).
+- Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings`, `cargo test --workspace` semuanya exit 0; `core-ffi` lib
+  129 test lulus.
+- iOS: `iosApp/project.yml` disamakan ke `0.2.19 / 25`; `xcodegen generate`;
+  `:shared:iosSimulatorArm64Test` sukses; `xcodebuild test` `TEST SUCCEEDED`
+  (50.000 panggilan FFI lulus, 100 ms); Info.plist hasil build berisi
+  `0.2.19 / 25`.

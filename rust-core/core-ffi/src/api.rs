@@ -301,7 +301,7 @@ impl Engine {
             let debounce = self.debounce();
             let generation = self.generation.load(Ordering::Acquire);
             let running = self.running.load(Ordering::Acquire);
-            let already_connected = {
+            let status_to_publish = {
                 let mut state = lock(&self.shared.inner);
                 // Read the status before `install_tables`: the install always
                 // parks the session at `Connecting` for the fresh map.
@@ -309,6 +309,7 @@ impl Engine {
                 state.install_tables(&tables_json, debounce, now)?;
                 if !running {
                     state.stream = StreamStatus::Idle;
+                    Some(StreamStatus::Idle)
                 } else if was_connected {
                     // The transport never went down. Keep it `Connected` and
                     // revive the new machines that `install_tables` froze;
@@ -316,14 +317,25 @@ impl Engine {
                     // stays `unknown` until a frame really observes it.
                     state.stream = StreamStatus::Connected;
                     state.unfreeze_stream(now);
+                    None
+                } else {
+                    Some(StreamStatus::Connecting)
                 }
-                was_connected
             };
             // A map saved while the stream is already connected must not
             // publish `Connecting`: nothing about the transport changed, and
             // the UI would flash a reconnect banner on every polygon save.
-            if running && !already_connected {
-                self.publish_stream_checked(generation, StreamStatus::Connecting);
+            if let Some(status) = status_to_publish {
+                if running {
+                    self.publish_stream_checked(generation, status);
+                } else {
+                    let _emit = lock(&self.emit);
+                    // A concurrent start may have moved the session while the
+                    // state lock was released; never publish a stale `idle`.
+                    if !self.running.load(Ordering::Acquire) && self.stream_is(StreamStatus::Idle) {
+                        self.publish_stream(StreamStatus::Idle);
+                    }
+                }
             }
             Ok(())
         })
@@ -1500,6 +1512,25 @@ mod tests {
                 status: StreamStatus::Connecting
             }]
         );
+    }
+
+    #[test]
+    fn saving_a_map_on_a_stopped_engine_announces_idle() {
+        let engine = Engine::new();
+        let recorder = Arc::new(RecordingListener::default());
+        engine.subscribe(Arc::clone(&recorder) as Arc<dyn EngineListener>);
+
+        engine.set_tables(ONE_TABLE.to_string()).expect("valid map");
+
+        let events = lock(&recorder.events);
+        assert_eq!(
+            events.as_slice(),
+            &[EngineEvent::Stream {
+                status: StreamStatus::Idle
+            }]
+        );
+        drop(events);
+        assert_eq!(engine.health().unwrap().stream, StreamStatus::Idle);
     }
 
     #[test]
