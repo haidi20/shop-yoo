@@ -2,6 +2,7 @@ package id.warung.monitor.feature.order.data
 
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferCancelHandle
 import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
@@ -47,11 +48,18 @@ class ReportTransferRepository(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
-    fun previewExport(request: TransferExportRequest): TransferExportPreview? =
-        engine?.previewExport(request)
+    suspend fun previewExport(request: TransferExportRequest): TransferExportPreview? =
+        withContext(dispatcher) { engine?.previewExport(request) }
 
-    suspend fun export(request: TransferExportRequest, outFd: Long): TransferExportResult? =
-        withContext(dispatcher) { engine?.export(request, outFd) }
+    fun newCancelHandle(): TransferCancelHandle? = engine?.newCancelHandle()
+
+    suspend fun export(
+        request: TransferExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult? = withContext(dispatcher) {
+        engine?.export(request, outFd, cancel)
+    }
 
     /**
      * Copies the SAF file to the cache and opens it in Rust.

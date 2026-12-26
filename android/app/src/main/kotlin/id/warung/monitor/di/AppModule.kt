@@ -31,13 +31,17 @@ import id.warung.monitor.feature.cameras.ui.CameraScanSource
 import id.warung.monitor.feature.cameras.ui.ConnectionTestSource
 import id.warung.monitor.data.DemoEngineStatusSource
 import id.warung.monitor.data.DeviceSettingsStore
+import id.warung.monitor.data.ErrorMappingReportEngine
+import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.data.KeystoreCameraSecretStore
 import id.warung.monitor.data.RoomDataEraser
 import id.warung.monitor.data.RoomDeviceSettingsStore
 import id.warung.monitor.data.RoomTableMappingSource
 import id.warung.monitor.data.RustEngineEventSource
 import id.warung.monitor.data.RustEngineStatusSource
+import id.warung.monitor.data.RustReportEngine
 import id.warung.monitor.data.RustStreamFailureReporter
+import id.warung.monitor.data.RustTransferEngine
 import id.warung.monitor.engine.AndroidDeviceLoadSource
 import id.warung.monitor.engine.DeviceLoadSource
 import id.warung.monitor.engine.EngineStartPlanner
@@ -55,9 +59,14 @@ import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.ReportRepository
+import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.RoomPaymentMethodRepository
 import id.warung.monitor.feature.order.data.RoomCatalogRepository
 import id.warung.monitor.feature.order.data.RoomOrderRepository
+import id.warung.monitor.feature.order.data.TransferWriter
+import id.warung.monitor.feature.order.domain.ReportEngine
+import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.home.domain.CameraSecretReader
 import id.warung.monitor.feature.home.domain.DetectionPollThrottle
 import id.warung.monitor.feature.home.domain.EngineAnalysisSource
@@ -137,6 +146,32 @@ object AppModule {
         storeSettingsDao: StoreSettingsDao,
         catalogRepository: CatalogRepository,
     ): OrderRepository = RoomOrderRepository(dao, storeSettingsDao, catalogRepository)
+
+    @Provides
+    @Singleton
+    fun provideReportEngine(): ReportEngine =
+        ErrorMappingReportEngine(RustReportEngine())
+
+    @Provides
+    @Singleton
+    fun provideReportRepository(engine: ReportEngine): ReportRepository =
+        ReportRepository(engine)
+
+    @Provides
+    @Singleton
+    fun provideTransferEngine(): TransferEngine =
+        ErrorMappingTransferEngine(RustTransferEngine())
+
+    @Provides
+    @Singleton
+    fun provideTransferWriter(database: MonitorDatabase): TransferWriter = TransferWriter(database)
+
+    @Provides
+    @Singleton
+    fun provideReportTransferRepository(
+        engine: TransferEngine,
+        writer: TransferWriter,
+    ): ReportTransferRepository = ReportTransferRepository(engine = engine, writer = writer)
 
     @Provides
     @Singleton

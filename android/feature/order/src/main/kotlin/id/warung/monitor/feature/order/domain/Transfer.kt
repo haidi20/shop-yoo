@@ -282,6 +282,16 @@ class TransferFailure(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
+/** A transfer stopped because its [TransferCancelHandle] was cancelled. */
+class TransferCancelled(
+    message: String = "Proses dibatalkan",
+) : Exception(message)
+
+/** Handle that stops an export between database pages. */
+interface TransferCancelHandle {
+    fun cancel()
+}
+
 /**
  * Import/export work, implemented by the Rust engine in the app module.
  *
@@ -290,11 +300,21 @@ class TransferFailure(
 interface TransferEngine {
     fun previewExport(request: TransferExportRequest): TransferExportPreview
 
+    /** Creates a fresh cancellation handle for the next [export] call. */
+    fun newCancelHandle(): TransferCancelHandle = object : TransferCancelHandle {
+        override fun cancel() = Unit
+    }
+
     /**
      * Streams the export to [outFd], a SAF `ParcelFileDescriptor` the caller
-     * keeps open until this returns.
+     * keeps open until this returns. [cancel] stops the read between pages
+     * and surfaces as [TransferCancelled].
      */
-    fun export(request: TransferExportRequest, outFd: Long): TransferExportResult
+    fun export(
+        request: TransferExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult
 
     /** Opens and verifies a backup file already copied to the app cache. */
     fun openImport(path: String): ImportSession

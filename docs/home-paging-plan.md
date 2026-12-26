@@ -1,6 +1,7 @@
 # Rencana Paging Home dan Riwayat (Batas Kotlin)
 
-Status: **rencana, belum dikerjakan** (ditulis 2026-12-21).
+Status: **selesai dikerjakan (2026-12-27)** dengan **Opsi B: manual Flow keyset**,
+tanpa menambah dependensi Paging 3.
 
 Dokumen ini menjawab satu pertanyaan: kalau DB lokal berisi ratusan ribu sampai
 1 juta order, jalur mana yang masih aman di Kotlin dan jalur mana yang harus
@@ -8,13 +9,14 @@ tetap di Rust. Kesimpulannya dua baris:
 
 - **Laporan tetap di Rust.** Memindahkan agregasi laporan ke Kotlin tidak
   direkomendasikan, sekalipun memakai chunk.
-- **Home dan riwayat justru belum aman hari ini.** Chunking/paging memang
-  jawabannya, tetapi di layar itu, bukan di laporan.
+- **Home dan riwayat sebelumnya belum aman** karena `observeAll` tanpa `LIMIT`.
+  Sekarang jalur itu memakai SQL agregat + keyset paging; angka heap 1 juta
+  order tetap **belum diverifikasi** (§8).
 
 Bukti angka laporan ada di `docs/report-scale-simulation.md`. Dokumen ini
 melengkapi sisi yang belum pernah diukur: daftar order yang dibaca Kotlin.
 
-## 1. Temuan: Home membaca seluruh tabel
+## 1. Temuan awal: Home membaca seluruh tabel (sudah diperbaiki)
 
 Rantai yang berjalan sekarang:
 
@@ -97,22 +99,25 @@ lambat dan lebih rapuh daripada yang sudah ada.
 
 ### 6.1 Statistik Home pindah ke SQL
 
-`HomeStats.from(orders)` sekarang menurunkan empat angka dari list penuh.
-Semuanya bisa dijawab SQL:
+`HomeStats.from(orders)` dulu menurunkan empat angka dari list penuh. Sekarang
+`HomeStats.from(OrderTotals, List<OrderChartPoint>)` menerima hasil SQL:
 
 ```sql
--- total dan omset (opsional dibatasi rentang yang sama dengan filter layar)
-SELECT COUNT(*), COALESCE(SUM(grand_total), 0) FROM orders;
-
--- pelanggan unik: nomor telepon berbeda + order tanpa nomor
-SELECT COUNT(DISTINCT lower(trim(customer_phone)))
-FROM orders WHERE trim(customer_phone) <> '';
-SELECT COUNT(*) FROM orders WHERE trim(customer_phone) = '';
+-- total, omset, pelanggan unik, dan order tanpa nomor: satu baris
+SELECT COUNT(*) AS orderCount,
+       COALESCE(SUM(grand_total), 0) AS revenue,
+       COUNT(DISTINCT CASE
+           WHEN TRIM(customer_phone) <> '' THEN LOWER(TRIM(customer_phone))
+       END) AS distinctPhones,
+       COALESCE(SUM(CASE
+           WHEN TRIM(customer_phone) = '' THEN 1 ELSE 0 END), 0) AS anonymousOrders
+FROM orders;
 
 -- grafik 7 hari: satu query, GROUP BY hari lokal
 -- (batas hari dihitung Kotlin dari zona toko, sama seperti rentang laporan)
 SELECT created_at, grand_total FROM orders
-WHERE created_at >= ? AND created_at < ?;
+WHERE created_at >= ? AND created_at < ?
+ORDER BY created_at ASC, id ASC;
 ```
 
 Untuk grafik, 7 hari terakhir biasanya hanya ratusan baris, jadi query rentang
@@ -121,27 +126,27 @@ kontrak yang sama seperti laporan.
 
 ### 6.2 Daftar order pakai keyset paging
 
-Dua pilihan, dengan rekomendasi di urutan pertama.
+Dua pilihan; yang dipakai adalah Opsi B.
 
-| Opsi | Cara | Kelebihan | Kekurangan |
-| --- | --- | --- | --- |
-| **A (disarankan)** | Paging 3 (`androidx.paging:paging-runtime` + `paging-compose`) dengan `PagingSource` keyset | bawaan Compose, `load`/`refresh` sudah ditangani, tidak perlu menulis state mesin sendiri | menambah satu dependensi inti (butuh catatan di `docs/`) |
-| B | `Flow` manual: `LIMIT 50` + `WHERE (updated_at, id) < (?, ?)`, dipicu saat item terakhir terlihat | tanpa dependensi baru | harus menulis sendiri state loading/end-of-list dan penanganan sisipan baris baru |
+| Opsi | Cara | Status |
+| --- | --- | --- |
+| A | Paging 3 (`androidx.paging:paging-runtime` + `paging-compose`) dengan `PagingSource` keyset | Tidak dipakai: menambah dependensi inti tanpa kebutuhan mendesak |
+| B | `OrderPager` manual: `LIMIT 50` + keyset `(created_at, id)` + `HistoryFilter.window`, dipicu saat item terakhir terlihat | **Dipakai** (2026-12-27) |
 
 Query keyset yang dipakai (memakai index yang sudah ada):
 
 ```sql
 SELECT * FROM orders
-WHERE (updated_at, id) < (:cursorUpdatedAt, :cursorId)
-ORDER BY updated_at DESC, id DESC
+WHERE created_at >= :start AND created_at < :end
+  AND (created_at, id) < (:cursorCreatedAt, :cursorId)
+ORDER BY created_at DESC, id DESC
 LIMIT :pageSize;
 ```
 
-Catatan penting untuk layar riwayat: filter tanggal sebaiknya menjadi bagian
-`WHERE` (memakai `index_orders_created_at_id`), bukan `filter` di memori
-seperti `HistoryFilter.apply` sekarang. Kalau filter tetap di memori, paging
-akan memberi halaman yang setelah difilter bisa kosong, dan pengguna melihat
-"tidak ada pesanan" padahal ada.
+Filter tanggal sudah menjadi bagian `WHERE` lewat `HistoryFilter.window`
+(memakai `index_orders_created_at_id`); `HistoryFilter.apply` di memori sudah
+dihapus. Jumlah header sekarang berasal dari `COUNT(*)` SQL, bukan `size`
+halaman yang baru dimuat.
 
 ### 6.3 Tiga hal yang harus dihindari
 
@@ -167,6 +172,9 @@ persetujuan, karena menghapus riwayat penjualan adalah keputusan pemilik.
 
 ## 8. Cara mengukur sebelum dan sesudah
 
+Status 2026-12-27: implementasi dan test sudah selesai. Baseline 1 juta order
+**belum diukur**; angka di bawah tetap target, bukan hasil.
+
 | Ukuran | Cara | Target |
 | --- | --- | --- |
 | Puncak heap Home | `Debug.getMemoryInfo`/`Runtime.totalMemory` saat membuka Home pada fixture 1 juta order | turun dari baseline penuh ke < 20 MB |
@@ -180,24 +188,25 @@ benar-benar dijalankan; pola pengukuran bisa mengikuti
 
 ## 9. Tahapan
 
-| Tahap | Isi | Perkiraan |
+| Tahap | Isi | Status |
 | --- | --- | --- |
-| 0 | Ukur baseline: buka Home dengan fixture 1 juta order, catat heap dan waktu | 1 jam |
-| 1 | `HomeStats` dari SQL (COUNT/SUM/DISTINCT + grafik rentang 7 hari) | 2 jam |
-| 2 | Riwayat: keyset paging (opsi A atau B) + filter tanggal masuk `WHERE` | 3-4 jam |
-| 3 | Test + gate (`:app:testDebugUnitTest`, `:app:lintDebug`) | 1-2 jam |
+| 0 | Ukur baseline: buka Home dengan fixture 1 juta order, catat heap dan waktu | Belum (angka belum diverifikasi) |
+| 1 | `HomeStats` dari SQL (COUNT/SUM/DISTINCT + grafik rentang 7 hari) | Selesai |
+| 2 | Riwayat: keyset paging Opsi B + filter tanggal masuk `WHERE` | Selesai |
+| 3 | Test + gate (`:core:database:testDebugUnitTest`, `:feature:order:testDebugUnitTest`, `:app:testDebugUnitTest`, `:app:lintDebug`) | Selesai |
 
-Tahap 1 saja sudah menghilangkan O(N) terbesar di Home, karena statistik
-adalah bagian yang dihitung setiap kali layar dibuka.
+Tahap 1-3 sudah selesai; tahap 0 (pengukuran baseline 1 juta order) masih
+terbuka.
 
 ## 10. Risiko
 
-- **Sisipan baris baru saat paging.** Order baru dengan `updated_at` lebih
-  besar bisa menggeser halaman. Keyset menanganinya lebih baik daripada
-  `OFFSET`, tetapi daftar bisa terasa "mundur" bila pengguna sedang scroll
-  dalam saat order baru disimpan. Mitigasi: `refresh` saat layar kembali
-  fokus, bukan saat scroll.
-- **Filter di memori.** Selama filter tanggal masih `HistoryFilter.apply`,
-  paging tidak akan benar. Keduanya harus dikerjakan bersamaan.
-- **Dependensi baru.** Paging 3 adalah pustaka inti; menambahkannya butuh
-  catatan alasan di `docs/` sesuai `AGENTS.md` §3.
+- **Sisipan baris baru saat paging.** Order baru dengan `created_at` lebih besar
+  bisa menggeser halaman. Keyset mencegah duplikat/lewatan, tetapi daftar bisa
+  terasa "mundur" bila pengguna sedang scroll dalam saat order baru disimpan.
+  Home/riwayat me-refresh saat `observeRevision` berubah; posisi scroll tidak
+  dikunci ke item lama.
+- **Filter di memori (sudah ditutup).** Filter tanggal kini masuk `WHERE` lewat
+  `HistoryFilter.window`; `HistoryFilter.apply` sudah dihapus sehingga halaman
+  tidak kosong palsu.
+- **State paging manual (Opsi B).** Tidak ada dependensi Paging 3; state
+  loading/end-of-list dirawat `OrderPager` dan diuji di `OrderPagerTest`.

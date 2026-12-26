@@ -494,6 +494,10 @@ abstract class MonitorDatabase : RoomDatabase() {
         fun create(context: Context): MonitorDatabase =
             Room.databaseBuilder(context, MonitorDatabase::class.java, NAME)
                 .addMigrations(*MIGRATIONS)
+                // The Rust report reader opens this file read-only from another
+                // thread; WAL keeps readers and Room writers from blocking each
+                // other instead of relying on the framework's AUTOMATIC choice.
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
     }
 }

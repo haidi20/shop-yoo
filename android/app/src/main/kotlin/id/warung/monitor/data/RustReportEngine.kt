@@ -5,19 +5,14 @@ import id.warung.monitor.core.ProductReport as FfiProductReport
 import id.warung.monitor.core.ProductSales as FfiProductSales
 import id.warung.monitor.core.ReportCancelToken as FfiReportCancelToken
 import id.warung.monitor.core.ReportException as FfiReportError
-import id.warung.monitor.core.ReportItemInput as FfiItemInput
-import id.warung.monitor.core.ReportOrderInput as FfiOrderInput
 import id.warung.monitor.core.ReportPeriod as FfiPeriod
 import id.warung.monitor.core.PeriodBounds as FfiPeriodBounds
 import id.warung.monitor.core.ReportPreset as FfiPreset
 import id.warung.monitor.core.ReportResult as FfiReportResult
 import id.warung.monitor.core.TransactionReport as FfiTransactionReport
 import id.warung.monitor.core.reportPeriodBounds
-import id.warung.monitor.core.summarizeFromDb
 import id.warung.monitor.core.summarizeFromDbBounds
 import id.warung.monitor.core.summarizeFromDbBoundsCancellable
-import id.warung.monitor.core.summarizeProducts
-import id.warung.monitor.core.summarizeTransactions
 import id.warung.monitor.feature.order.domain.DailyTotal
 import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
@@ -26,8 +21,6 @@ import id.warung.monitor.feature.order.domain.ReportCancelHandle
 import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportFailure
-import id.warung.monitor.feature.order.domain.ReportItemInput
-import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.ReportResult
@@ -49,30 +42,6 @@ class RustReportEngine : ReportEngine {
             endMillis = bounds.endMillis,
             zoneId = bounds.zoneId,
         )
-    }
-
-    override fun summarizeTransactions(
-        period: ReportPeriod,
-        orders: List<ReportOrderInput>,
-    ): TransactionReport =
-        reportCall { summarizeTransactions(period.toFfi(), orders.map { it.toFfi() }) }.toDomain()
-
-    override fun summarizeProducts(
-        period: ReportPeriod,
-        orders: List<ReportOrderInput>,
-    ): ProductReport =
-        reportCall { summarizeProducts(period.toFfi(), orders.map { it.toFfi() }) }.toDomain()
-
-    override fun summarizeFromDb(
-        dbPath: String,
-        period: ReportPeriod,
-        hiddenProductIds: Set<String>,
-    ): ReportResult = reportCall {
-        summarizeFromDb(
-            dbPath = dbPath,
-            period = period.toFfi(),
-            hiddenProductIds = hiddenProductIds.toList(),
-        ).toDomain()
     }
 
     override fun summarizeFromDbBounds(
@@ -158,24 +127,6 @@ internal fun PeriodBounds.toFfi(): FfiPeriodBounds = FfiPeriodBounds(
     startMillis = startMillis,
     endMillis = endMillis,
     zoneId = zoneId,
-)
-
-private fun ReportOrderInput.toFfi(): FfiOrderInput = FfiOrderInput(
-    id = id,
-    createdAt = createdAt,
-    grandTotal = grandTotal,
-    customerName = customerName,
-    paymentMethod = paymentMethod,
-    items = items.map { item ->
-        FfiItemInput(
-            productId = item.productId,
-            name = item.name,
-            badgeLabel = item.badgeLabel,
-            unitPrice = item.unitPrice,
-            qty = item.qty.toUInt(),
-            visible = item.visible,
-        )
-    },
 )
 
 private fun FfiTransactionReport.toDomain(): TransactionReport = TransactionReport(

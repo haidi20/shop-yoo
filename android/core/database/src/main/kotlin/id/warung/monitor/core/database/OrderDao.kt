@@ -20,11 +20,70 @@ interface OrderDao {
 
     @Transaction
     @Query("SELECT * FROM orders ORDER BY updated_at DESC")
-    fun observeAll(): Flow<List<OrderWithItems>>
-
-    @Transaction
-    @Query("SELECT * FROM orders ORDER BY updated_at DESC")
     suspend fun all(): List<OrderWithItems>
+
+    /** One-row refresh trigger: never reads rows or `order_items`. */
+    @Query("SELECT COUNT(*) AS count, COALESCE(MAX(updated_at), 0) AS newest FROM orders")
+    fun observeRevision(): Flow<OrderRevision>
+
+    @Query(
+        """
+        SELECT COUNT(*) AS orderCount,
+               COALESCE(SUM(grand_total), 0) AS revenue,
+               COUNT(DISTINCT CASE
+                   WHEN TRIM(customer_phone) <> '' THEN LOWER(TRIM(customer_phone))
+               END) AS distinctPhones,
+               COALESCE(SUM(CASE
+                   WHEN TRIM(customer_phone) = '' THEN 1 ELSE 0
+               END), 0) AS anonymousOrders
+        FROM orders
+        """,
+    )
+    fun observeTotals(): Flow<OrderTotals>
+
+    @Query(
+        """
+        SELECT created_at AS createdAt, grand_total AS grandTotal
+        FROM orders
+        WHERE created_at >= :start AND created_at < :end
+        ORDER BY created_at ASC, id ASC
+        """,
+    )
+    fun observeChart(start: Long, end: Long): Flow<List<OrderChartPoint>>
+
+    /** First keyset page of orders whose `created_at` is inside `[start, end)`. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM orders
+        WHERE created_at >= :start AND created_at < :end
+        ORDER BY created_at DESC, id DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun pageFirst(start: Long, end: Long, limit: Int): List<OrderWithItems>
+
+    /** Next keyset page after `(cursorCreatedAt, cursorId)`, newest first. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM orders
+        WHERE created_at >= :start AND created_at < :end
+          AND (created_at, id) < (:cursorCreatedAt, :cursorId)
+        ORDER BY created_at DESC, id DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun pageAfter(
+        start: Long,
+        end: Long,
+        cursorCreatedAt: Long,
+        cursorId: Long,
+        limit: Int,
+    ): List<OrderWithItems>
+
+    @Query("SELECT COUNT(*) FROM orders WHERE created_at >= :start AND created_at < :end")
+    suspend fun countInRange(start: Long, end: Long): Int
 
     @Transaction
     @Query("SELECT * FROM orders WHERE id = :id")
@@ -90,3 +149,29 @@ interface OrderDao {
         return updated
     }
 }
+
+/** Single-row summary used to refresh derived screens without loading orders. */
+data class OrderRevision(
+    val count: Long,
+    val newest: Long,
+)
+
+/** Aggregate totals for the Home cards, computed in SQLite. */
+data class OrderTotals(
+    val orderCount: Int = 0,
+    val revenue: Long = 0,
+    val distinctPhones: Int = 0,
+    val anonymousOrders: Int = 0,
+)
+
+/** One order's contribution to the 7-day chart, inside the requested range. */
+data class OrderChartPoint(
+    val createdAt: Long,
+    val grandTotal: Long,
+)
+
+/** Keyset position for paging ordered by `(created_at DESC, id DESC)`. */
+data class OrderCursor(
+    val createdAt: Long,
+    val id: Long,
+)

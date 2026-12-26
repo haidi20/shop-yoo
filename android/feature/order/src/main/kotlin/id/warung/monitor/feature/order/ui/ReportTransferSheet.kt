@@ -72,6 +72,7 @@ sealed interface ExportSheetState {
     data class Ready(val preview: TransferExportPreview?) : ExportSheetState
     data object Saving : ExportSheetState
     data class Saved(val fileName: String, val bytes: Long, val lines: Int) : ExportSheetState
+    data object Cancelled : ExportSheetState
     data class Failed(val message: String) : ExportSheetState
 }
 
@@ -162,6 +163,7 @@ fun ExportDataSheet(
     onFormatChange: (TransferFormat) -> Unit,
     onScopeChange: (TransferExportScope) -> Unit,
     onPickLocation: () -> Unit,
+    onCancel: () -> Unit,
     onDismiss: () -> Unit,
     colors: OrderColors,
 ) {
@@ -287,6 +289,14 @@ fun ExportDataSheet(
                     tag = "export-saved",
                 )
             }
+            ExportSheetState.Cancelled -> {
+                ResultBox(
+                    title = "Ekspor dibatalkan",
+                    detail = "Ekspor dihentikan; berkas yang terlanjur dibuat mungkin belum lengkap.",
+                    colors = colors,
+                    tag = "export-cancelled",
+                )
+            }
             is ExportSheetState.Failed -> {
                 ResultBox(
                     title = "Gagal menyimpan",
@@ -300,12 +310,20 @@ fun ExportDataSheet(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
-            TextButton(
-                onClick = onDismiss,
-                enabled = state !is ExportSheetState.Saving,
-                modifier = Modifier.testTag("export-close"),
-            ) {
-                Text("Tutup")
+            if (state is ExportSheetState.Saving) {
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("export-cancel"),
+                ) {
+                    Text("Batalkan")
+                }
+            } else {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("export-close"),
+                ) {
+                    Text("Tutup")
+                }
             }
             if (state !is ExportSheetState.Saved) {
                 Button(

@@ -13,7 +13,8 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use rusqlite::Connection;
 
-use crate::db::{map_sql_error, open_read_only, MAX_PAGES, PAGE_SIZE};
+use crate::cancel::CancelToken;
+use crate::db::{check_range, map_sql_error, open_read_only, MAX_PAGES, PAGE_SIZE};
 use crate::period::{parse_zone, period_bounds};
 
 use super::base64::encode as base64;
@@ -31,12 +32,27 @@ use super::{FORMAT_NAME, FORMAT_VERSION};
 pub fn export_data(
     options: &ExportOptions,
     out: &mut dyn Write,
+    cancel: &CancelToken,
 ) -> Result<ExportSummary, TransferError> {
-    let connection = open_read_only(Path::new(&options.db_path))?;
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
     let zone = parse_zone(&options.period.zone_id)?;
     let bounds = period_bounds(&options.period)?;
+    check_range(&bounds)?;
+    let connection = open_read_only(Path::new(&options.db_path))?;
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
     if !options.jsonl {
-        return write_csv(out, &connection, &bounds, zone, &options.hidden_product_ids);
+        return write_csv(
+            out,
+            &connection,
+            &bounds,
+            zone,
+            &options.hidden_product_ids,
+            cancel,
+        );
     }
     let store = read_store_settings(&connection, options.include_logo)?;
     let catalog_meta = read_catalog_meta(&connection)?;
@@ -66,13 +82,15 @@ pub fn export_data(
         device,
         cameras,
         revisions,
+        cancel,
     )
 }
 
 /// Counts what would be exported, for the preview text in the sheet.
 pub fn preview_export(options: &ExportOptions) -> Result<ExportPreview, TransferError> {
-    let connection = open_read_only(Path::new(&options.db_path))?;
     let bounds = period_bounds(&options.period)?;
+    check_range(&bounds)?;
+    let connection = open_read_only(Path::new(&options.db_path))?;
     let (orders, items) = count_orders(&connection, bounds.start_millis, bounds.end_millis)?;
     let products: i64 = connection
         .query_row(
@@ -324,7 +342,11 @@ fn write_jsonl(
     device: Option<TransferDeviceSettings>,
     cameras: Vec<TransferCameraProfile>,
     revisions: Vec<TransferTableRevision>,
+    cancel: &CancelToken,
 ) -> Result<ExportSummary, TransferError> {
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
     let mut writer = JsonlWriter::new(out);
     let mut scope: Vec<&str> = vec!["orders", "catalog", "payment_methods", "store_settings"];
     if store.as_ref().is_some_and(|row| row.logo.is_some()) {
@@ -422,6 +444,9 @@ fn write_jsonl(
             return Err(TransferError::MalformedRow {
                 reason: "pagination did not terminate".to_string(),
             });
+        }
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
         }
         let page = read_order_page(connection, bounds.start_millis, bounds.end_millis, cursor)?;
         let Some(last) = page.last().map(|order| (order.created_at, order.id)) else {
@@ -725,7 +750,11 @@ fn write_csv(
     bounds: &crate::model::PeriodBounds,
     zone: Tz,
     hidden_product_ids: &[String],
+    cancel: &CancelToken,
 ) -> Result<ExportSummary, TransferError> {
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
     let hidden: std::collections::HashSet<&str> =
         hidden_product_ids.iter().map(String::as_str).collect();
     // BOM so Excel detects UTF-8, then ';' as the Indonesian list separator.
@@ -743,6 +772,9 @@ fn write_csv(
             return Err(TransferError::MalformedRow {
                 reason: "pagination did not terminate".to_string(),
             });
+        }
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
         }
         let page = read_order_page(connection, bounds.start_millis, bounds.end_millis, cursor)?;
         let Some(last) = page.last().map(|order| (order.created_at, order.id)) else {
@@ -765,6 +797,9 @@ fn write_csv(
         }
         cursor = Some(last);
     }
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
     let header = "\nProduk\nproduct_id;nama;badge;qty;omzet\n";
     out.write_all(header.as_bytes())
         .map_err(|_| TransferError::OutputUnavailable)?;
@@ -781,6 +816,9 @@ fn write_csv(
         .query(rusqlite::params![bounds.start_millis, bounds.end_millis])
         .map_err(map_sql_error)?;
     while let Some(row) = rows.next().map_err(map_sql_error)? {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
         let id: String = row.get(0).map_err(map_sql_error)?;
         let name: String = row.get(1).map_err(map_sql_error)?;
         let badge: String = row.get(2).map_err(map_sql_error)?;

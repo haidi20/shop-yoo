@@ -245,6 +245,7 @@ fun ReportScreen(
                     onFormatChange = transfer.onExportFormatChange,
                     onScopeChange = transfer.onExportScopeChange,
                     onPickLocation = transfer.onPickExportLocation,
+                    onCancel = transfer.onCancelExport,
                     onDismiss = transfer.onDismissExport,
                     colors = colors,
                 )
@@ -356,6 +357,7 @@ data class ReportTransferHost(
     val onExportFormatChange: (TransferFormat) -> Unit,
     val onExportScopeChange: (TransferExportScope) -> Unit,
     val onPickExportLocation: () -> Unit,
+    val onCancelExport: () -> Unit,
     val onPickImportFile: () -> Unit,
     val onImportPolicyChange: (TransferConflictPolicy) -> Unit,
     val onImportConfirmTextChange: (String) -> Unit,

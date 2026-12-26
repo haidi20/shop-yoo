@@ -57,12 +57,7 @@ import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
-import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.ui.OrderRoute
-import id.warung.monitor.data.RustReportEngine
-import id.warung.monitor.data.RustTransferEngine
-import id.warung.monitor.data.ErrorMappingReportEngine
-import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
 import id.warung.monitor.service.NotificationPermission
@@ -121,7 +116,10 @@ class MainActivity : ComponentActivity() {
     lateinit var paymentMethodRepository: PaymentMethodRepository
 
     @Inject
-    lateinit var database: MonitorDatabase
+    lateinit var reportRepository: ReportRepository
+
+    @Inject
+    lateinit var transferRepository: ReportTransferRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -143,14 +141,9 @@ class MainActivity : ComponentActivity() {
                     repository = orderRepository,
                     catalogRepository = catalogRepository,
                     paymentMethodRepository = paymentMethodRepository,
-                    reportRepository = ReportRepository(
-                        engine = ErrorMappingReportEngine(RustReportEngine()),
-                    ),
+                    reportRepository = reportRepository,
                     reportDbPath = reportDbPath,
-                    transferRepository = ReportTransferRepository(
-                        engine = ErrorMappingTransferEngine(RustTransferEngine()),
-                        writer = TransferWriter(database),
-                    ),
+                    transferRepository = transferRepository,
                     appVersion = BuildConfig.VERSION_NAME,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = !darkTheme },

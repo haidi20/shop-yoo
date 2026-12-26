@@ -259,7 +259,7 @@ fn read_report(
 /// leap-year picker range is `366` such spans. Days are rounded to the nearest
 /// whole day so a local day that is 23 or 25 hours long at a DST change still
 /// counts as one day instead of being rejected by a rounding edge.
-fn check_range(bounds: &PeriodBounds) -> Result<(), ReportError> {
+pub fn check_range(bounds: &PeriodBounds) -> Result<(), ReportError> {
     let span = bounds.end_millis.saturating_sub(bounds.start_millis);
     if span <= 0 {
         // Empty or inverted windows read nothing; not a length error.

@@ -1,8 +1,8 @@
 # Batas Rust dan Kotlin: yang sudah tepat dan yang belum
 
-Status: 2026-12-21. Dokumen kerja, bukan ADR. Setiap butir menyebut berkas dan
-baris yang bisa diperiksa ulang hari ini. Angka yang belum diukur ditulis
-**belum diverifikasi**, bukan dikarang.
+Status: 2026-12-27. Dokumen kerja, bukan ADR. Temuan F-01…F-11 sudah ditambal;
+uraian "Kode sekarang" di §3 dipertahankan sebagai catatan asal. Angka yang
+belum diukur ditulis **belum diverifikasi**, bukan dikarang.
 
 Tujuan dokumen ini menjawab tiga pertanyaan sekaligus:
 
@@ -62,12 +62,12 @@ Semua butir di bawah ini diverifikasi langsung di kode, bukan dari catatan lama.
 | --- | --- | --- |
 | `SELECT` kolom eksplisit, bukan `SELECT *` | `rust-core/report-engine/src/db.rs:52`, `:61` | Halaman tetap kecil; kolom yang tidak dipakai laporan tidak pernah dibaca |
 | Keyset paging, bukan `OFFSET` | `db.rs:69-77` (`ORDERS_PAGE_SQL`) | Biaya per halaman konstan; `OFFSET` akan makin lambat makin dalam |
-| Item diambil per halaman, bukan per order | `db.rs:350` (`order_id IN (...)`) | Satu query per halaman, bukan N query |
+| Item diambil per halaman, bukan per order | `db.rs:356` (`order_id IN (...)`) | Satu query per halaman, bukan N query |
 | Halaman dibuang setelah dilipat ke akumulator | `db.rs:203-232` (`read_report`) | Puncak heap datar; ini inti bukti skala |
 | Akumulator berplafon | `db.rs:39`, `:42`, `:25` | Daftar transaksi dibatasi 200 baris, grup produk 5.000, halaman 500 |
 | Batas keras jumlah halaman | `db.rs:27` (`MAX_PAGES = 200_000`) | Kursor rusak tidak bisa berputar selamanya |
-| Cap rentang 366 hari sebelum baris pertama | `db.rs:256-275` (`check_range`) | Rentang tidak wajar ditolak murah, bukan setelah scan |
-| Buka read-only tanpa pernah membuat/migrasi file | `db.rs:166-194` | Memenuhi aturan "Room satu-satunya penulis" |
+| Cap rentang 366 hari sebelum baris pertama | `db.rs:262-275` (`check_range`) | Rentang tidak wajar ditolak murah, bukan setelah scan |
+| Buka read-only tanpa pernah membuat/migrasi file | `db.rs:167-194` | Memenuhi aturan "Room satu-satunya penulis" |
 | `busy_timeout` 5 dtk + `cache_size` dibatasi | `db.rs:176-182` | Tidak menggantung saat Room menulis; cache SQLite tidak menutupi memori sendiri |
 | Cek `user_version` 8..=17 | `db.rs:21-23`, `:183-192` | Skema tak dikenal gagal jelas, bukan membaca kolom yang salah |
 | Pembatalan dicek di antara halaman | `db.rs:227-229` | Pindah filter tidak meninggalkan pass lama berjalan |
@@ -76,9 +76,9 @@ Semua butir di bawah ini diverifikasi langsung di kode, bukan dari catatan lama.
 
 | Yang dilakukan | Bukti | Kenapa tepat |
 | --- | --- | --- |
-| Export streaming per halaman | `rust-core/report-engine/src/transfer/export.rs:464-478` | File besar tidak pernah ditahan di memori |
-| Export memilih kolom lengkap (15 kolom) | `export.rs:473-475` | **Sengaja**: file backup harus bisa dipulihkan utuh. Jangan "dioptimalkan" jadi 5 kolom |
-| Import sebagai sesi bertahap, bukan satu panggilan raksasa | `rust-core/core-ffi/src/transfer.rs:600`, `:630`, `:635` | Preview → `next_batch` → tulis Room → `acknowledge`; crash di tengah meninggalkan prefix konsisten |
+| Export streaming per halaman | `rust-core/report-engine/src/transfer/export.rs:440-465`, `:769-799` | File besar tidak pernah ditahan di memori |
+| Export memilih kolom lengkap (15 kolom) | `export.rs:498-500` | **Sengaja**: file backup harus bisa dipulihkan utuh. Jangan "dioptimalkan" jadi 5 kolom |
+| Import sebagai sesi bertahap, bukan satu panggilan raksasa | `rust-core/core-ffi/src/transfer.rs:602`, `:632`, `:637` | Preview → `next_batch` → tulis Room → `acknowledge`; crash di tengah meninggalkan prefix konsisten |
 | Format dideteksi dari isi, bukan ekstensi | `docs/laporan-import-export.md` §8.3 | `.jsonl` hasil rename tetap terbaca |
 
 ### 2.3 Kotlin: yang memang tipis
@@ -87,8 +87,8 @@ Semua butir di bawah ini diverifikasi langsung di kode, bukan dari catatan lama.
 | --- | --- | --- |
 | Batas periode diputuskan sekali lalu dikirim verbatim | `android/feature/order/src/main/kotlin/id/warung/monitor/feature/order/ui/ReportLoad.kt:95-111` | Komentar kodenya eksplisit: Rust tidak menurunkan ulang `WHERE` |
 | Dua tab berbagi satu pass bila periodenya sama | `ReportLoad.kt:112-131` | Tidak membaca DB dua kali untuk rentang identik |
-| Hasil lama tetap tampil saat refresh | `OrderRoute.kt:167-171` | Menghindari kedip "Memuat" yang dulu merusak tampilan filter |
-| Pembatalan per pembacaan (token baru tiap pass) | `ReportLoad.kt:99-101`, `RustReportEngine.kt:90-105` | Rancangannya benar: token yang sudah dibatalkan tidak meracuni pembacaan berikutnya. **Tetapi belum aktif di produksi** karena decorator memutus rantainya (lihat F-09). Baru dihitung "tepat" setelah F-09 dan F-10 lulus |
+| Hasil lama tetap tampil saat refresh | `OrderRoute.kt:171-174` | Menghindari kedip "Memuat" yang dulu merusak tampilan filter |
+| Pembatalan per pembacaan (token baru tiap pass) | `ReportLoad.kt:99-101`, `RustReportEngine.kt:59-74`, `EngineErrorMapping.kt` | Rancangannya benar: token yang sudah dibatalkan tidak meracuni pembacaan berikutnya. Sejak F-09/F-10, decorator meneruskan `newCancelHandle`/`summarizeFromDbBoundsCancellable` dan `ReportCancelled` lolos apa adanya; dijaga `RustEngineErrorMappingTest` |
 
 ## 3. Kode yang belum tepat
 
@@ -101,6 +101,22 @@ Cara membaca tiap butir:
   dipakai repo (tanpa pustaka baru).
 - **Cara membuktikan perbaikan** - test yang gagal sebelum dan lulus sesudah.
   Tanpa ini, perbaikan tidak bisa diverifikasi dan mudah muncul lagi.
+
+**Status penambalan (2026-12-27): semua F-01…F-11 selesai.** Uraian di bawah
+adalah catatan temuan awal, bukan daftar pekerjaan yang masih terbuka.
+
+| Butir | Status | Bukti utama |
+| --- | --- | --- |
+| F-09 | Selesai | `EngineErrorMapping.kt` meneruskan `newCancelHandle` dan `summarizeFromDbBoundsCancellable`; `RustEngineErrorMappingTest` |
+| F-10 | Selesai | `reportGuard` meloloskan `ReportCancelled`; `RustEngineErrorMappingTest` |
+| F-11 | Selesai | `TransferCancelHandle`/`TransferCancelled` + tombol Batal; `ExportDataSheetTest`, `RustEngineErrorMappingTest` |
+| F-01 | Selesai | `ReportEngine`/`TransferEngine` jadi singleton Hilt di `AppModule.kt`; `MainActivity.kt` menerima repository lewat injeksi |
+| F-02 | Selesai | `previewExport` suspend + `withContext(dispatcher)`; `ReportTransferRepositoryTest` memakai `RecordingDispatcher` |
+| F-03 | Selesai | `export_data(options, out, cancel)` + cancel token FFI + tombol Batal; test Rust `transfer` dan UI `ExportDataSheetTest` |
+| F-04 | Selesai | `check_range` dipakai bersama preview/export; test 400 hari di `rust-core/report-engine/tests/transfer.rs` |
+| F-05, F-06 | Selesai | API laporan in-memory dan `summarizeFromDb` sudah dihapus dari Kotlin; test `feature:order` hijau |
+| F-07 | Selesai | `observeRevision` 1 baris, `observeTotals`/`observeChart` SQL, `pageFirst`/`pageAfter` keyset, `HistoryFilter.window`, `OrderPager`; `observeAll` sudah dihapus |
+| F-08 | Selesai | `MonitorDatabase.create` memakai `WRITE_AHEAD_LOGGING`; `MonitorDatabaseJournalTest` memeriksa `PRAGMA journal_mode = wal` |
 
 ### F-09 (P0) Pembatalan laporan mati di lapisan decorator
 
@@ -675,15 +691,18 @@ Angka anggaran yang mengikat, beserta alat ukur dan cara gagalnya, ada di
 Yang perlu dibaca dari §9 sebelum menyentuh jalur laporan: laporan 5 juta order
 sudah lulus anggaran memori (0,36 MB dari batas 20 MB) dan waktu (22,61 dtk dari
 batas 30 dtk); sementara export, Home/riwayat, import, PSS perangkat, dan ABI
-32-bit belum punya angka sehingga belum boleh diklaim aman. Dua di antaranya
-adalah bug yang sudah dicatat, bukan sekadar belum diukur: `previewExport` di
-main thread (F-02) dan export tanpa cancel (F-03).
+32-bit belum punya angka sehingga belum boleh diklaim aman. Dua bug yang dulu
+tercatat (`previewExport` di main thread, F-02; export tanpa cancel, F-03) sudah
+ditambal dan dijaga test, jadi pengukuran export kini bisa dihentikan aman.
 
 Ambang yang berlaku per jalur (laporan, export, import, APK) beserta angka
 terukurnya ada di tabel §9.1; yang belum punya angka ada di §9.4. Jangan
 menambahkan tabel angka baru di bagian lain dokumen ini — perbarui §9.1.
 
 ## 6. Rencana penambalan
+
+**Status 2026-12-27:** semua butir 1-8 sudah dikerjakan dan gate Rust + Kotlin
+hijau. Daftar ini dipertahankan sebagai urutan keputusan.
 
 Satu butir = satu commit, gate Rust + Kotlin hijau, tanpa mengubah
 `feature:katalog`/`feature:struk`.
@@ -744,7 +763,7 @@ menghemat biner dan menghindari salinan data melewati FFI.
 | `core:database` (Room, migrasi, tulis) | Kotlin | Satu-satunya penulis DB (AGENTS.md §4 butir 6) | Dipertahankan |
 | `feature:order` form, katalog, struk, pembelian | Kotlin | Ukuran data wajar; agregasi Home pindah ke SQL, bukan Rust | Dipertahankan |
 | `core:network` / `core:sync` (Ktor, outbox, heartbeat) | Kotlin | I/O jaringan, bukan CPU; pindah ke Rust tidak menambah nilai | Dipertahankan |
-| Statistik Home & riwayat order | Kotlin (SQL agregat) | Bukan laporan; solusinya `LIMIT`/paging + query agregat, bukan Rust | Diperbaiki (F-07) |
+| Statistik Home & riwayat order | Kotlin (SQL agregat) | Bukan laporan; solusinya `LIMIT`/paging + query agregat, bukan Rust | Selesai (F-07): SQL agregat + keyset paging manual (Opsi B) |
 
 ### 8.1 Konsekuensi yang mengikat
 
@@ -803,15 +822,15 @@ bila heap hidup melewati `HARD_CAP`, dan `:591` memastikan `BUDGET < HARD_CAP`.
 | Waktu laporan, 1 juta order | **< 10 dtk** (host) | < 5 dtk | **4,46 dtk** | `tests/scale.rs` |
 | Waktu laporan, 5 juta order | **< 30 dtk** (host) | < 25 dtk | **22,61 dtk** | `tests/scale.rs` |
 | Frame drop saat ganti filter | **0 frame > 32 ms** | 0 | **belum diverifikasi** | Perfetto / `android-profiler` |
-| `previewExport` di main thread | **0 pemanggilan** | 0 | **belum** (F-02 masih bug) | test: panggil dari `Dispatchers.Main` harus gagal |
-| Export bisa dibatalkan | **wajib** bila > 3 dtk | ada tombol Batal | **belum** (F-03) | test UI + FFI cancel token |
+| `previewExport` di main thread | **0 pemanggilan** | 0 | **0 panggilan di Main**; `withContext(dispatcher)` teruji | `ReportTransferRepositoryTest` (`RecordingDispatcher`) |
+| Export bisa dibatalkan | **wajib** bila > 3 dtk | ada tombol Batal | **ada** tombol Batal + token FFI | `ExportDataSheetTest`, `transfer.rs` |
 | Indikator progres muncul | ≤ **0,5 dtk** setelah aksi | ≤ 0,3 dtk | **belum diukur** | `transferFeedback`/`rememberTransferElapsed` |
 | Ukuran APK per ABI | **≤ 65 MB** | ≤ 62 MB | 61-63 MB (3 ABI) | `assembleRelease` split ABI |
 | `libcore_ffi.so` per ABI | **≤ 6 MB** | ≤ 5 MB | 4,25-5,62 MB | `build-rust.ps1` output |
 | Import 10 ribu order | **< 10 dtk** | < 3 dtk | **belum diukur** | test import |
 | Index `orders(created_at, id)` | **wajib ada** | — | ada; tanpa index 83x lebih lambat (55,70 vs 4,37 dtk) | `EXPLAIN QUERY PLAN` |
-| Pemicu reload laporan (`observeRevision`) | **1 baris, tanpa `order_items`** | 1 baris | **belum ada** (masih `observeAll`, F-07) | test DAO: kolom hasil = 2 |
-| `PRAGMA journal_mode` DB produksi | **`wal`** | `wal` | **belum ditegakkan** (F-08) | test Robolectric atas file DB |
+| Pemicu reload laporan (`observeRevision`) | **1 baris, tanpa `order_items`** | 1 baris | **ada**: 2 kolom (`count`, `newest`) | `OrderDaoTest` |
+| `PRAGMA journal_mode` DB produksi | **`wal`** | `wal` | **`wal`** | `MonitorDatabaseJournalTest` (file DB Robolectric) |
 
 ### 9.2 Arti "sangat berat" dalam angka
 
@@ -855,5 +874,7 @@ Disebutkan supaya tidak terlihat lengkap padahal belum:
 - **Import 10 ribu order**: waktu dan memori belum diukur sama sekali.
 - **Jank saat ganti filter**: butuh trace Perfetto di perangkat; unit test hanya
   bisa membuktikan "tidak ada pembacaan di main thread".
-- **Export 1 juta order**: belum diukur sampai F-03 (cancel) selesai, karena
-  mengukur operasi yang tidak bisa dihentikan itu berisiko mengunci perangkat uji.
+- **Export 1 juta order**: belum diukur; cancel sudah tersedia (F-03), jadi
+  pengukuran bisa dihentikan aman, tetapi hasilnya belum dicatat di sini.
+- **Heap/waktu Home 1 juta order**: SQL agregat + keyset paging sudah ada, tetapi
+  baseline 1 juta order belum diukur (`docs/home-paging-plan.md` §8).

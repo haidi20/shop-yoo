@@ -5,13 +5,16 @@ import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.REPORT_LOAD_FAILED_MESSAGE
+import id.warung.monitor.feature.order.domain.ReportCancelHandle
+import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportFailure
-import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportResult
 import id.warung.monitor.feature.order.domain.TransactionReport
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferCancelHandle
+import id.warung.monitor.feature.order.domain.TransferCancelled
 import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
@@ -39,30 +42,25 @@ class ErrorMappingReportEngine(
     override fun periodBounds(period: ReportPeriod): PeriodBounds =
         reportGuard { delegate.periodBounds(period) }
 
-    override fun summarizeTransactions(
-        period: ReportPeriod,
-        orders: List<ReportOrderInput>,
-    ): TransactionReport = reportGuard { delegate.summarizeTransactions(period, orders) }
-
-    override fun summarizeProducts(
-        period: ReportPeriod,
-        orders: List<ReportOrderInput>,
-    ): ProductReport = reportGuard { delegate.summarizeProducts(period, orders) }
-
-    override fun summarizeFromDb(
-        dbPath: String,
-        period: ReportPeriod,
-        hiddenProductIds: Set<String>,
-    ): ReportResult = reportGuard {
-        delegate.summarizeFromDb(dbPath, period, hiddenProductIds)
-    }
-
     override fun summarizeFromDbBounds(
         dbPath: String,
         bounds: PeriodBounds,
         hiddenProductIds: Set<String>,
     ): ReportResult = reportGuard {
         delegate.summarizeFromDbBounds(dbPath, bounds, hiddenProductIds)
+    }
+
+    override fun newCancelHandle(): ReportCancelHandle = reportGuard {
+        delegate.newCancelHandle()
+    }
+
+    override fun summarizeFromDbBoundsCancellable(
+        dbPath: String,
+        bounds: PeriodBounds,
+        hiddenProductIds: Set<String>,
+        cancel: ReportCancelHandle,
+    ): ReportResult = reportGuard {
+        delegate.summarizeFromDbBoundsCancellable(dbPath, bounds, hiddenProductIds, cancel)
     }
 }
 
@@ -74,8 +72,15 @@ class ErrorMappingTransferEngine(
     override fun previewExport(request: TransferExportRequest): TransferExportPreview =
         transferGuard { delegate.previewExport(request) }
 
-    override fun export(request: TransferExportRequest, outFd: Long): TransferExportResult =
-        transferGuard { delegate.export(request, outFd) }
+    override fun newCancelHandle(): TransferCancelHandle = transferGuard {
+        delegate.newCancelHandle()
+    }
+
+    override fun export(
+        request: TransferExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult = transferGuard { delegate.export(request, outFd, cancel) }
 
     override fun openImport(path: String): ImportSession =
         transferGuard { GuardedImportSession(delegate.openImport(path)) }
@@ -104,6 +109,8 @@ internal inline fun <T> reportGuard(block: () -> T): T = try {
     throw cancelled
 } catch (already: ReportFailure) {
     throw already
+} catch (cancelled: ReportCancelled) {
+    throw cancelled
 } catch (error: Exception) {
     Log.d(REPORT_TAG, "report call failed", error)
     throw ReportFailure(error.toUserMessage("Laporan gagal dihitung"), error)
@@ -119,6 +126,8 @@ internal inline fun <T> transferGuard(block: () -> T): T = try {
     throw cancelled
 } catch (already: TransferFailure) {
     throw already
+} catch (cancelled: TransferCancelled) {
+    throw cancelled
 } catch (error: Exception) {
     Log.d(TRANSFER_TAG, "transfer call failed", error)
     throw TransferFailure(error.toUserMessage("Proses data gagal"), error)

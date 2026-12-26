@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import android.net.Uri
 import android.provider.OpenableColumns
-import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.core.database.OrderRevision
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.ImportWriteFailure
 import id.warung.monitor.feature.order.data.ReportTransferRepository
@@ -32,13 +32,14 @@ import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.StoreSettings
+import id.warung.monitor.feature.order.domain.TransferCancelHandle
+import id.warung.monitor.feature.order.domain.TransferCancelled
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
 import id.warung.monitor.feature.order.domain.toUserMessage
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
@@ -86,9 +87,10 @@ fun OrderRoute(
     var logoReturn by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
     var formState by remember { mutableStateOf(CreateOrderUiState()) }
     var formId by remember { mutableStateOf<Long?>(null) }
-    val fallbackOrders = remember { MutableStateFlow<List<OrderWithItems>>(emptyList()) }
-    val ordersFlow = remember(repository) { repository?.observeAll() ?: fallbackOrders }
-    val orders by ordersFlow.collectAsState(initial = emptyList())
+    val revisionFlow = remember(repository) {
+        repository?.observeRevision() ?: flowOf(OrderRevision(0, 0))
+    }
+    val revision by revisionFlow.collectAsState(initial = OrderRevision(0, 0))
     val storeFlow = remember(repository) {
         repository?.observeStoreSettings() ?: flowOf(StoreSettings())
     }
@@ -125,6 +127,7 @@ fun OrderRoute(
     val context = LocalContext.current
     var exportOpen by remember { mutableStateOf(false) }
     var exportState by remember { mutableStateOf<ExportSheetState>(ExportSheetState.Idle) }
+    var exportCancel by remember { mutableStateOf<TransferCancelHandle?>(null) }
     var exportFormat by remember { mutableStateOf(TransferFormat.Csv) }
     var exportScope by remember { mutableStateOf(TransferExportScope()) }
     var importOpen by remember { mutableStateOf(false) }
@@ -140,13 +143,12 @@ fun OrderRoute(
         catalog.orEmpty().filterNot { it.showInReport }.map { it.id }.toSet()
     }
     // One read per tab: Rust opens the database read-only, so Kotlin never
-    // sees an order list for the report. `observeAll` stays for Home and
-    // History; its newest row is only a refresh trigger here.
-    val ordersRevision = orders.size to orders.firstOrNull()?.order?.updatedAt
+    // sees an order list for the report. `revision` is a single-row aggregate
+    // trigger (COUNT + MAX(updated_at)), not the full orders table.
     LaunchedEffect(
         reportRepository,
         reportDbPath,
-        ordersRevision,
+        revision,
         transactionsPeriod,
         productsPeriod,
         store.timeZone,
@@ -242,11 +244,14 @@ fun OrderRoute(
 
     fun refreshExportPreview() {
         val request = exportRequest() ?: return
-        exportState = runCatching { transferRepository?.previewExport(request) }
-            .fold(
-                onSuccess = { ExportSheetState.Ready(it) },
-                onFailure = { ExportSheetState.Failed(it.toUserMessage("Gagal membaca data")) },
-            )
+        exportState = ExportSheetState.Idle
+        scope.launch {
+            exportState = runCatching { transferRepository?.previewExport(request) }
+                .fold(
+                    onSuccess = { ExportSheetState.Ready(it) },
+                    onFailure = { ExportSheetState.Failed(it.toUserMessage("Gagal membaca data")) },
+                )
+        }
     }
 
     fun releaseImport() {
@@ -262,16 +267,24 @@ fun OrderRoute(
     ) { uri: Uri? ->
         val request = exportRequest()
         if (uri == null || request == null) return@rememberLauncherForActivityResult
+        val repository = transferRepository
+        val cancel = repository?.newCancelHandle()
+        if (repository == null || cancel == null) {
+            exportState = ExportSheetState.Failed("Mesin laporan tidak tersedia")
+            return@rememberLauncherForActivityResult
+        }
+        exportCancel = cancel
         exportState = ExportSheetState.Saving
         scope.launch {
             val result = runCatching {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "wt")
                     ?: error("Lokasi simpan tidak bisa dibuka")
                 descriptor.use { pfd ->
-                    transferRepository?.export(request, pfd.fd.toLong())
+                    repository.export(request, pfd.fd.toLong(), cancel)
                         ?: error("Mesin laporan tidak tersedia")
                 }
             }
+            exportCancel = null
             exportState = result.fold(
                 onSuccess = { summary ->
                     ExportSheetState.Saved(
@@ -281,7 +294,11 @@ fun OrderRoute(
                     )
                 },
                 onFailure = { error ->
-                    ExportSheetState.Failed(error.toUserMessage("Gagal menyimpan"))
+                    if (error is TransferCancelled) {
+                        ExportSheetState.Cancelled
+                    } else {
+                        ExportSheetState.Failed(error.toUserMessage("Gagal menyimpan"))
+                    }
                 },
             )
         }
@@ -354,7 +371,8 @@ fun OrderRoute(
         Box(modifier = Modifier.weight(1f)) {
             when (OrderDestination.valueOf(destination)) {
                 OrderDestination.Home -> HomeOrdersScreen(
-                    orders = orders,
+                    repository = repository,
+                    revision = revision,
                     store = effectiveStore,
                     darkTheme = darkTheme,
                     onOpenOrder = { id -> openSavedOrder(id) },
@@ -380,7 +398,8 @@ fun OrderRoute(
                     onDeleted = { destination = OrderDestination.Home.name },
                 )
                 OrderDestination.History -> OrderHistoryScreen(
-                    orders = orders,
+                    repository = repository,
+                    revision = revision,
                     darkTheme = darkTheme,
                     timeZone = effectiveStore.timeZone,
                     store = effectiveStore,
@@ -438,7 +457,7 @@ fun OrderRoute(
                     productsPeriod = productsPeriod,
                     catalog = catalog.orEmpty(),
                     zoneId = effectiveStore.timeZone.zoneId,
-                    hasAnyOrders = orders.isNotEmpty(),
+                    hasAnyOrders = revision.count > 0L,
                     darkTheme = darkTheme,
                     loadState = reportState,
                     onRetry = { reportRetry += 1 },
@@ -468,7 +487,10 @@ fun OrderRoute(
                                 importState = ImportUiState.Idle
                             },
                             onDismissExport = {
-                                if (exportState !is ExportSheetState.Saving) exportOpen = false
+                                if (exportState !is ExportSheetState.Saving) {
+                                    exportOpen = false
+                                    exportCancel = null
+                                }
                             },
                             onDismissImport = {
                                 if (importState !is ImportUiState.Importing) {
@@ -488,6 +510,7 @@ fun OrderRoute(
                             onPickExportLocation = {
                                 createExportFile.launch(defaultExportName(exportFormat))
                             },
+                            onCancelExport = { exportCancel?.cancel() },
                             onPickImportFile = {
                                 importState = ImportUiState.Picking
                                 openImportFile.launch(arrayOf("*/*"))

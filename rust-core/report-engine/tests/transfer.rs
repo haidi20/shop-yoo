@@ -8,13 +8,14 @@
 //! cargo test --release -p report-engine --test transfer -- --ignored --test-threads=1
 //! ```
 
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use report_engine::transfer::{
     export_data, preview_export, ConflictPolicy, ExportOptions, ImportSession, TransferAction,
     TransferError, TransferRow,
 };
-use report_engine::{ReportPeriod, ReportPreset};
+use report_engine::{CancelToken, ReportPeriod, ReportPreset};
 use rusqlite::Connection;
 
 /// The crate hash helper, reached through the public transfer module.
@@ -29,10 +30,10 @@ fn all_period() -> ReportPeriod {
     ReportPeriod {
         preset: ReportPreset::Range,
         start_epoch_day: Some(report_engine::date_to_epoch_day(
-            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).expect("date"),
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("date"),
         )),
         end_epoch_day: Some(report_engine::date_to_epoch_day(
-            chrono::NaiveDate::from_ymd_opt(2030, 12, 31).expect("date"),
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 31).expect("date"),
         )),
         zone_id: "Asia/Makassar".to_string(),
         now_millis: NOW,
@@ -177,8 +178,32 @@ fn export_options(db_path: &str, jsonl: bool) -> ExportOptions {
 
 fn export(db_path: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    export_data(&export_options(db_path, true), &mut out).expect("export");
+    export_data(
+        &export_options(db_path, true),
+        &mut out,
+        &CancelToken::new(),
+    )
+    .expect("export");
     out
+}
+
+struct CancelOnOrderWrite<'a> {
+    out: Vec<u8>,
+    cancel: &'a CancelToken,
+}
+
+impl Write for CancelOnOrderWrite<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.windows(12).any(|window| window == b"\"type\":\"orde") {
+            self.cancel.cancel();
+        }
+        self.out.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Import every batch into the fixture, returning the rows written.
@@ -420,7 +445,12 @@ fn csv_export_has_bom_semicolons_and_integer_money() {
     // Keep the writer connection open so the WAL and -shm file exist.
     let _source_db = source.seeded();
     let mut out = Vec::new();
-    let summary = export_data(&export_options(&source.path(), false), &mut out).expect("csv");
+    let summary = export_data(
+        &export_options(&source.path(), false),
+        &mut out,
+        &CancelToken::new(),
+    )
+    .expect("csv");
     assert_eq!(&out[..3], b"\xEF\xBB\xBF");
     let text = String::from_utf8(out).expect("utf8");
     assert!(text.contains("id;tanggal;pelanggan;metode_bayar;jumlah_item;total"));
@@ -450,7 +480,7 @@ fn csv_quotes_separators_and_skips_hidden_products() {
     let mut out = Vec::new();
     let mut options = export_options(&source.path(), false);
     options.hidden_product_ids = vec!["2".to_string()];
-    export_data(&options, &mut out).expect("csv");
+    export_data(&options, &mut out, &CancelToken::new()).expect("csv");
     let text = String::from_utf8(out).expect("utf8");
     assert!(text.contains("\"Ani; \"\"warung\"\"\""), "{text}");
 }
@@ -465,6 +495,86 @@ fn preview_counts_what_would_be_exported() {
     assert_eq!(preview.items, 1);
     assert_eq!(preview.products, 1);
     assert!(preview.estimated_bytes > 0);
+}
+
+#[test]
+fn export_stops_with_cancelled_after_the_current_page() {
+    let source = Fixture::new("cancel-export");
+    let _source_db = source.seeded();
+    let cancel = CancelToken::new();
+    let mut writer = CancelOnOrderWrite {
+        out: Vec::new(),
+        cancel: &cancel,
+    };
+
+    let error = export_data(&export_options(&source.path(), true), &mut writer, &cancel)
+        .expect_err("cancelled export must not finish");
+
+    assert_eq!(error, TransferError::Cancelled);
+    assert_eq!(
+        String::from_utf8(writer.out)
+            .expect("utf8")
+            .matches("\"type\":\"order\"")
+            .count(),
+        1,
+        "the page being written finishes, then the next page must not start"
+    );
+}
+
+#[test]
+fn a_pre_cancelled_export_writes_nothing() {
+    let source = Fixture::new("pre-cancelled-export");
+    let _source_db = source.seeded();
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut out = Vec::new();
+
+    let error = export_data(&export_options(&source.path(), true), &mut out, &cancel)
+        .expect_err("pre-cancelled export must stop immediately");
+
+    assert_eq!(error, TransferError::Cancelled);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn export_and_preview_reject_400_days_before_writing() {
+    let source = Fixture::new("range-limit-export");
+    let _source_db = source.seeded();
+    let mut options = export_options(&source.path(), true);
+    options.period = ReportPeriod {
+        preset: ReportPreset::Range,
+        start_epoch_day: Some(report_engine::date_to_epoch_day(
+            chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("start"),
+        )),
+        end_epoch_day: Some(report_engine::date_to_epoch_day(
+            chrono::NaiveDate::from_ymd_opt(2027, 2, 4).expect("end"),
+        )),
+        zone_id: "Asia/Makassar".to_string(),
+        now_millis: NOW,
+    };
+    let mut out = Vec::new();
+
+    let export_error = export_data(&options, &mut out, &CancelToken::new())
+        .expect_err("export must share the report range cap");
+
+    assert_eq!(
+        export_error,
+        TransferError::RangeTooLong {
+            days: 400,
+            max_days: 366,
+        }
+    );
+    assert!(
+        out.is_empty(),
+        "range check must happen before a byte is written"
+    );
+    assert_eq!(
+        preview_export(&options).expect_err("preview must share the range cap"),
+        TransferError::RangeTooLong {
+            days: 400,
+            max_days: 366,
+        }
+    );
 }
 
 #[test]

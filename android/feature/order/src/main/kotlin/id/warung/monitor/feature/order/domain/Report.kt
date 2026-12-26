@@ -41,30 +41,6 @@ data class PeriodBounds(
     val zoneId: String = "",
 )
 
-/** One product line sent to the engine. */
-data class ReportItemInput(
-    val productId: String,
-    val name: String,
-    val badgeLabel: String,
-    val unitPrice: Long,
-    val qty: Int,
-    /**
-     * Whether the product is counted in the Products tab. The Transactions
-     * tab always counts the line.
-     */
-    val visible: Boolean = true,
-)
-
-/** One saved order sent to the engine. */
-data class ReportOrderInput(
-    val id: Long,
-    val createdAt: Long,
-    val grandTotal: Long,
-    val customerName: String,
-    val paymentMethod: String,
-    val items: List<ReportItemInput>,
-)
-
 /** One day of the daily breakdown. */
 data class DailyTotal(
     val date: String,
@@ -162,20 +138,6 @@ interface ReportCancelHandle {
  */
 interface ReportEngine {
     fun periodBounds(period: ReportPeriod): PeriodBounds
-    fun summarizeTransactions(period: ReportPeriod, orders: List<ReportOrderInput>): TransactionReport
-    fun summarizeProducts(period: ReportPeriod, orders: List<ReportOrderInput>): ProductReport
-
-    /**
-     * Reads the database at [dbPath] read-only and returns both tabs.
-     *
-     * [hiddenProductIds] are catalog products the cashier hid from the
-     * Products tab. Implementations must never receive order lists here.
-     */
-    fun summarizeFromDb(
-        dbPath: String,
-        period: ReportPeriod,
-        hiddenProductIds: Set<String>,
-    ): ReportResult
 
     /**
      * Reads [dbPath] read-only for the window Kotlin already decided.

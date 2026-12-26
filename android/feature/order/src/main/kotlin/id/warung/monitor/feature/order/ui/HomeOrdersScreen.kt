@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,10 +28,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,15 +53,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.warung.monitor.core.database.OrderRevision
+import id.warung.monitor.core.database.OrderTotals
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.LogoImage
+import id.warung.monitor.feature.order.data.OrderPageState
+import id.warung.monitor.feature.order.data.OrderPager
+import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.DailySales
 import id.warung.monitor.feature.order.domain.HomeStats
 import id.warung.monitor.feature.order.domain.HistoryFilter
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.formatIdr
+import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Home tab: totals, the daily order chart, and the saved-order list below it.
@@ -66,26 +79,69 @@ import java.time.LocalDate
  */
 @Composable
 fun HomeOrdersScreen(
-    orders: List<OrderWithItems>,
+    repository: OrderRepository? = null,
+    revision: OrderRevision = OrderRevision(0, 0),
     store: StoreSettings = StoreSettings(),
     darkTheme: Boolean = true,
+    now: () -> Long = { System.currentTimeMillis() },
     onOpenOrder: (Long) -> Unit,
     onOpenLogo: () -> Unit = {},
     onOpenReport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    val stats = HomeStats.from(orders, zone = store.timeZone.zone)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pager = remember(repository) { repository?.let { OrderPager(it, scope) } }
+    val pageFlow = remember(pager) { pager?.state ?: flowOf(OrderPageState()) }
+    val page by pageFlow.collectAsState(initial = OrderPageState())
+    val totalsFlow = remember(repository) {
+        repository?.observeTotals() ?: flowOf(OrderTotals())
+    }
+    val totals by totalsFlow.collectAsState(initial = OrderTotals())
+    val zone = store.timeZone.zone
+    val nowMillis = now()
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val chartStart = remember(zone, today) {
+        today.minusDays((HomeStats.CHART_DAYS - 1).toLong())
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+    val chartEnd = remember(zone, today) {
+        today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+    val chartFlow = remember(repository, chartStart, chartEnd) {
+        repository?.observeChart(chartStart, chartEnd) ?: flowOf(emptyList())
+    }
+    val chart by chartFlow.collectAsState(initial = emptyList())
+    val statsNow = remember(zone, today) {
+        today.atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+    val stats = remember(totals, chart, statsNow, zone) {
+        HomeStats.from(totals, chart, now = statsNow, zone = zone)
+    }
     // "Hari ini" is the default because it is what a cashier checks most.
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
     var pickedDate by rememberSaveable { mutableStateOf<Long?>(null) }
     val date = pickedDate?.let { LocalDate.ofEpochDay(it) }
-    val visibleOrders = remember(orders, filter, store.timeZone, date) {
-        filter.apply(orders, store.timeZone.zone, date = date)
+    LaunchedEffect(pager, filter, date, store.timeZone, revision, today) {
+        pager?.refresh(filter.window(zone, nowMillis, date))
+    }
+    val listState = rememberLazyListState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore, page.hasMore, page.loading, page.loadingMore) {
+        if (shouldLoadMore && page.hasMore && !page.loading && !page.loadingMore) {
+            pager?.loadMore()
+        }
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
@@ -206,25 +262,36 @@ fun HomeOrdersScreen(
                 )
             }
         }
-        if (visibleOrders.isEmpty()) {
+        if (page.orders.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (orders.isEmpty()) {
-                            "Belum ada transaksi. Tekan tombol + untuk membuat pesanan."
-                        } else {
-                            "Tidak ada transaksi ${filter.emptySuffix}."
-                        },
-                        color = colors.textSecondary,
-                        fontSize = 14.sp,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = when {
+                                page.error != null -> page.error.orEmpty()
+                                page.loading -> "Memuat transaksi..."
+                                revision.count == 0L ->
+                                    "Belum ada transaksi. Tekan tombol + untuk membuat pesanan."
+                                else -> "Tidak ada transaksi ${filter.emptySuffix}."
+                            },
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                        )
+                        if (page.error != null) {
+                            TextButton(
+                                onClick = { pager?.refresh(filter.window(zone, nowMillis, date)) },
+                            ) {
+                                Text("Coba lagi", color = colors.accent)
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            items(visibleOrders, key = { it.order.id }) { saved ->
+            items(page.orders, key = { it.order.id }) { saved ->
                 HistoryRow(
                     colors = colors,
                     saved = saved,
@@ -232,6 +299,33 @@ fun HomeOrdersScreen(
                     onShare = { OrderShareHelper.shareSavedOrder(context, saved, store) },
                 )
                 HorizontalDivider(color = colors.divider, thickness = 1.dp)
+            }
+            if (page.loadingMore) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Memuat lebih banyak...",
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+            page.error?.let { error ->
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(text = error, color = colors.textSecondary, fontSize = 13.sp)
+                        TextButton(onClick = { pager?.loadMore() }) {
+                            Text("Coba lagi", color = colors.accent)
+                        }
+                    }
+                }
             }
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }

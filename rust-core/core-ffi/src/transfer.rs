@@ -8,10 +8,11 @@
 //! batches to Room in a transaction, and renders the preview.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 use report_engine::transfer as engine;
 
-use crate::report::{ReportError, ReportPeriod};
+use crate::report::{ReportCancelToken, ReportError, ReportPeriod};
 
 /// Failure of an import or export, already grouped for the UI.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -558,6 +559,7 @@ fn guard<T>(operation: impl FnOnce() -> Result<T, TransferError>) -> Result<T, T
 pub fn export_data(
     options: TransferExportOptions,
     out_fd: i64,
+    cancel: Arc<ReportCancelToken>,
 ) -> Result<TransferExportSummary, TransferError> {
     guard(|| {
         #[cfg(unix)]
@@ -582,7 +584,7 @@ pub fn export_data(
             std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_handle(handle as *mut _) })
         };
         let mut writer = &*file;
-        let summary = engine::export_data(&options.to_engine(), &mut writer)?;
+        let summary = engine::export_data(&options.to_engine(), &mut writer, &cancel.inner)?;
         Ok(summary.into())
     })
 }

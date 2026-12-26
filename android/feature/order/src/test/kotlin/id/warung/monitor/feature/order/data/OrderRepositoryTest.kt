@@ -3,6 +3,9 @@ package id.warung.monitor.feature.order.data
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.core.database.OrderCursor
+import id.warung.monitor.core.database.OrderEntity
+import id.warung.monitor.core.database.OrderRevision
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
@@ -55,6 +58,31 @@ class OrderRepositoryTest {
         selectedItems = listOf(OrderItem(defaultPempekCatalog().first(), 2)),
         paymentMethod = "QRIS",
         shippingIdr = "10000",
+    )
+
+    private suspend fun seedOrder(
+        createdAt: Long,
+        total: Long = 10_000L,
+        phone: String = "628111",
+        updatedAt: Long = createdAt,
+    ): Long = database.orders().insert(
+        OrderEntity(
+            customerName = "Pelanggan",
+            customerPhone = phone,
+            dateText = "",
+            mode = "CatalogOrder",
+            paymentMethod = "QRIS",
+            instructions = "",
+            discountIdr = "",
+            shippingIdr = "",
+            taxPercent = "",
+            customChargeAmount = "",
+            customChargeDesc = "",
+            grandTotal = total,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        ),
+        emptyList(),
     )
 
     @Test
@@ -134,12 +162,84 @@ class OrderRepositoryTest {
     }
 
     @Test
-    fun delete_removes_the_order_from_the_history_flow() = runTest {
+    fun delete_removes_the_order_from_storage() = runTest {
         val id = repository.save(state())
 
         assertTrue(repository.delete(id))
         assertNull(repository.load(id))
-        assertEquals(0, repository.observeAll().first().size)
+        assertEquals(0, database.orders().all().size)
+    }
+
+    @Test
+    fun revision_tracks_saved_and_deleted_orders() = runTest {
+        assertEquals(OrderRevision(0L, 0L), repository.observeRevision().first())
+
+        clock = 1_000L
+        val id = repository.save(state())
+        assertEquals(OrderRevision(1L, 1_000L), repository.observeRevision().first())
+
+        clock = 2_000L
+        repository.save(state().copy(paymentMethod = "COD"), id)
+        assertEquals(OrderRevision(1L, 2_000L), repository.observeRevision().first())
+
+        assertTrue(repository.delete(id))
+        assertEquals(OrderRevision(0L, 0L), repository.observeRevision().first())
+    }
+
+    @Test
+    fun revision_ignores_an_older_edit_that_keeps_the_newest_timestamp() = runTest {
+        val first = seedOrder(createdAt = 100L, updatedAt = 1_000L)
+        seedOrder(createdAt = 200L, updatedAt = 5_000L)
+        val before = repository.observeRevision().first()
+
+        val row = database.orders().find(first)!!.order
+        database.orders().updateOrder(row.copy(updatedAt = 1_500L, paymentMethod = "COD"))
+
+        assertEquals(OrderRevision(2L, 5_000L), before)
+        assertEquals(before, repository.observeRevision().first())
+    }
+
+    @Test
+    fun totals_are_aggregated_in_sql() = runTest {
+        seedOrder(createdAt = 100L, total = 10_000L, phone = "628111")
+        seedOrder(createdAt = 200L, total = 20_000L, phone = " 628111 ")
+        seedOrder(createdAt = 300L, total = 5_000L, phone = "628222")
+        seedOrder(createdAt = 400L, total = 7_000L, phone = "")
+
+        val totals = repository.observeTotals().first()
+
+        assertEquals(4, totals.orderCount)
+        assertEquals(42_000L, totals.revenue)
+        assertEquals(2, totals.distinctPhones)
+        assertEquals(1, totals.anonymousOrders)
+    }
+
+    @Test
+    fun chart_and_keyset_pages_stay_inside_the_requested_window() = runTest {
+        val oldest = seedOrder(createdAt = 100L, total = 1_000L)
+        val sameTimeLow = seedOrder(createdAt = 200L, total = 2_000L)
+        val sameTimeHigh = seedOrder(createdAt = 200L, total = 3_000L)
+        val newest = seedOrder(createdAt = 300L, total = 4_000L)
+        seedOrder(createdAt = 400L, total = 5_000L)
+        seedOrder(createdAt = 50L, total = 6_000L)
+
+        assertEquals(4, repository.countOrders(100L, 400L))
+
+        val chart = repository.observeChart(100L, 400L).first()
+        assertEquals(
+            listOf(100L to 1_000L, 200L to 2_000L, 200L to 3_000L, 300L to 4_000L),
+            chart.map { it.createdAt to it.grandTotal },
+        )
+
+        val pageOne = repository.pageOrders(100L, 400L, cursor = null, limit = 2)
+        assertEquals(listOf(newest, sameTimeHigh), pageOne.map { it.order.id })
+
+        val cursor = OrderCursor(pageOne.last().order.createdAt, pageOne.last().order.id)
+        val pageTwo = repository.pageOrders(100L, 400L, cursor = cursor, limit = 2)
+        assertEquals(listOf(sameTimeLow, oldest), pageTwo.map { it.order.id })
+
+        val lastCursor = OrderCursor(pageTwo.last().order.createdAt, pageTwo.last().order.id)
+        assertTrue(repository.pageOrders(100L, 400L, cursor = lastCursor, limit = 2).isEmpty())
     }
 
     @Test
@@ -353,34 +453,36 @@ class OrderRepositoryTest {
         val id = repository.save(
             state().copy(customer = state().customer.copy(orderInstant = picked)),
         )
-        val orders = repository.observeAll().first()
-
-        assertEquals(picked, orders.single().order.createdAt)
 
         // Two days after the order, so the seven-day chart covers 10 Des.
         val now = java.time.LocalDateTime.of(2026, 12, 12, 10, 0).atZone(zone)
             .toInstant().toEpochMilli()
         val day = dayOf(picked, zone)
-        val chartDay = HomeStats
-            .from(orders, now = now, zone = zone)
+
+        val chartStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val chartEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val chart = repository.observeChart(chartStart, chartEnd).first()
+        val totals = repository.observeTotals().first()
+        val statsDay = HomeStats
+            .from(totals, chart, now = now, zone = zone)
             .daily
             .filter { it.day == "10/12" }
-        assertEquals(1, chartDay.single().orderCount)
+        assertEquals(1, statsDay.single().orderCount)
+        assertEquals(1, chart.size)
 
+        val dateWindow = HistoryFilter.Date.window(zone, now, day)!!
         assertEquals(
             listOf(id),
-            HistoryFilter.Date
-                .apply(orders, zone, now, day)
+            repository
+                .pageOrders(dateWindow.start, dateWindow.end, cursor = null, limit = 50)
                 .map { it.order.id },
         )
+        val todayWindow = HistoryFilter.Today.window(zone, now)!!
         assertTrue(
-            HistoryFilter.Today
-                .apply(orders, zone, now)
+            repository
+                .pageOrders(todayWindow.start, todayWindow.end, cursor = null, limit = 50)
                 .isEmpty(),
         )
-
-        val input = ReportRepository(engine = null).toInputs(orders).single()
-        assertEquals(picked, input.createdAt)
     }
 
     @Test

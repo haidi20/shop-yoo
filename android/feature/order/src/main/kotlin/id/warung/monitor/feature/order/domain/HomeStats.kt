@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.domain
 
-import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.core.database.OrderChartPoint
+import id.warung.monitor.core.database.OrderTotals
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -13,7 +14,7 @@ data class DailySales(
 )
 
 /**
- * Numbers shown on Home, computed once from the saved orders.
+ * Numbers shown on Home, built from SQL aggregates instead of a full order list.
  *
  * A customer is one distinct saved phone number; orders without a phone
  * count as one customer per order so the number never undercounts walk-ins.
@@ -28,42 +29,35 @@ data class HomeStats(
         const val CHART_DAYS: Int = 7
 
         fun from(
-            orders: List<OrderWithItems>,
+            totals: OrderTotals,
+            chart: List<OrderChartPoint>,
             now: Long = System.currentTimeMillis(),
             zone: ZoneId = TimeZoneSetting.DEFAULT.zone,
-        ): HomeStats {
-            val phones = orders.mapNotNull { saved ->
-                saved.order.customerPhone.trim().ifBlank { null }?.lowercase()
-            }.distinct()
-            val anonymous = orders.count { it.order.customerPhone.isBlank() }
-            val daily = dailySales(orders, now, zone)
-            return HomeStats(
-                orderCount = orders.size,
-                customerCount = phones.size + anonymous,
-                revenue = orders.sumOf { it.order.grandTotal },
-                daily = daily,
-            )
-        }
+        ): HomeStats = HomeStats(
+            orderCount = totals.orderCount,
+            customerCount = totals.distinctPhones + totals.anonymousOrders,
+            revenue = totals.revenue,
+            daily = dailySales(chart, now, zone),
+        )
 
-        /** Orders per day for the last [CHART_DAYS] days, oldest first. */
+        /** Points per day for the last [CHART_DAYS] days, oldest first. */
         private fun dailySales(
-            orders: List<OrderWithItems>,
+            points: List<OrderChartPoint>,
             now: Long,
             zone: ZoneId,
         ): List<DailySales> {
             val formatter = DateTimeFormatter.ofPattern("dd/MM")
             val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val byDay = points.groupBy { point ->
+                Instant.ofEpochMilli(point.createdAt).atZone(zone).toLocalDate()
+            }
             return (CHART_DAYS - 1 downTo 0).map { offset ->
                 val day = today.minusDays(offset.toLong())
-                val dayOrders = orders.filter { saved ->
-                    Instant.ofEpochMilli(saved.order.createdAt)
-                        .atZone(zone)
-                        .toLocalDate() == day
-                }
+                val dayPoints = byDay[day].orEmpty()
                 DailySales(
                     day = day.format(formatter),
-                    orderCount = dayOrders.size,
-                    revenue = dayOrders.sumOf { it.order.grandTotal },
+                    orderCount = dayPoints.size,
+                    revenue = dayPoints.sumOf { it.grandTotal },
                 )
             }
         }

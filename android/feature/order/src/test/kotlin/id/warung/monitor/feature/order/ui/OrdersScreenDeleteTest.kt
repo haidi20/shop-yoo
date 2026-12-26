@@ -5,6 +5,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import id.warung.monitor.core.database.OrderChartPoint
+import id.warung.monitor.core.database.OrderCursor
+import id.warung.monitor.core.database.OrderRevision
+import id.warung.monitor.core.database.OrderTotals
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
@@ -29,7 +33,19 @@ class OrdersScreenDeleteTest {
 
     private class RecordingRepository : OrderRepository {
         val deleted = mutableListOf<Long>()
-        override fun observeAll(): Flow<List<OrderWithItems>> = flowOf(emptyList())
+        override fun observeRevision(): Flow<OrderRevision> = flowOf(OrderRevision(0, 0))
+        override fun observeTotals(): Flow<OrderTotals> = flowOf(OrderTotals())
+        override fun observeChart(
+            start: Long,
+            end: Long,
+        ): Flow<List<OrderChartPoint>> = flowOf(emptyList())
+        override suspend fun countOrders(start: Long, end: Long): Int = 0
+        override suspend fun pageOrders(
+            start: Long,
+            end: Long,
+            cursor: OrderCursor?,
+            limit: Int,
+        ): List<OrderWithItems> = emptyList()
         override suspend fun load(id: Long): Pair<Long, CreateOrderUiState>? = null
         override suspend fun save(state: CreateOrderUiState, id: Long?): Long = id ?: 1L
         override suspend fun delete(id: Long): Boolean {

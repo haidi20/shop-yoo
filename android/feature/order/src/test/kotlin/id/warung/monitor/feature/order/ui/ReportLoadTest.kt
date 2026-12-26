@@ -2,14 +2,13 @@ package id.warung.monitor.feature.order.ui
 
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.domain.PeriodBounds
-import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.ReportCancelHandle
 import id.warung.monitor.feature.order.domain.ReportCancelled
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.ReportFailure
-import id.warung.monitor.feature.order.domain.ReportOrderInput
 import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportResult
+import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.TransactionReport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -61,25 +60,6 @@ class ReportLoadTest {
                 endMillis = period.preset.ordinal.toLong() + 1,
                 zoneId = period.zoneId,
             )
-
-        override fun summarizeTransactions(
-            period: ReportPeriod,
-            orders: List<ReportOrderInput>,
-        ): TransactionReport = answer(period).transactions
-
-        override fun summarizeProducts(
-            period: ReportPeriod,
-            orders: List<ReportOrderInput>,
-        ): ProductReport = answer(period).products
-
-        override fun summarizeFromDb(
-            dbPath: String,
-            period: ReportPeriod,
-            hiddenProductIds: Set<String>,
-        ): ReportResult {
-            calls += 1
-            return answer(period)
-        }
 
         // The loader must send the window it got from `periodBounds`, so the
         // fake rebuilds the same period key instead of ignoring the bounds.

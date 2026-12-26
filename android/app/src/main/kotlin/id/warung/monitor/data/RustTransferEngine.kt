@@ -3,6 +3,7 @@ package id.warung.monitor.data
 import id.warung.monitor.core.ConflictPolicy as FfiConflictPolicy
 import id.warung.monitor.core.ExportFormat as FfiExportFormat
 import id.warung.monitor.core.ImportSession as FfiImportSession
+import id.warung.monitor.core.ReportCancelToken as FfiReportCancelToken
 import id.warung.monitor.core.TransferBatch as FfiBatch
 import id.warung.monitor.core.TransferCatalogMeta as FfiCatalogMeta
 import id.warung.monitor.core.TransferCatalogProduct as FfiCatalogProduct
@@ -25,6 +26,8 @@ import id.warung.monitor.core.exportData
 import id.warung.monitor.core.previewExport
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.TransferBatch
+import id.warung.monitor.feature.order.domain.TransferCancelHandle
+import id.warung.monitor.feature.order.domain.TransferCancelled
 import id.warung.monitor.feature.order.domain.TransferCameraProfile
 import id.warung.monitor.feature.order.domain.TransferCatalogMeta
 import id.warung.monitor.feature.order.domain.TransferCatalogProduct
@@ -67,8 +70,19 @@ class RustTransferEngine : TransferEngine {
         )
     }
 
-    override fun export(request: TransferExportRequest, outFd: Long): TransferExportResult {
-        val summary = transferCall { exportData(options = request.toFfi(), outFd = outFd) }
+    override fun newCancelHandle(): TransferCancelHandle =
+        RustTransferCancelHandle(FfiReportCancelToken())
+
+    override fun export(
+        request: TransferExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult {
+        val token = (cancel as? RustTransferCancelHandle)?.token
+            ?: throw TransferFailure("Handle pembatalan tidak dikenal")
+        val summary = transferCall {
+            exportData(options = request.toFfi(), outFd = outFd, cancel = token)
+        }
         return TransferExportResult(
             bytes = summary.bytes.toLong(),
             lines = summary.lines.toInt(),
@@ -79,6 +93,14 @@ class RustTransferEngine : TransferEngine {
 
     override fun openImport(path: String): ImportSession = transferCall {
         FfiImportSession.open(path).let(::FfiImportSessionWrapper)
+    }
+}
+
+private class RustTransferCancelHandle(
+    val token: FfiReportCancelToken,
+) : TransferCancelHandle {
+    override fun cancel() {
+        token.cancel()
     }
 }
 
@@ -132,6 +154,8 @@ private class FfiImportSessionWrapper(
 
 private inline fun <T> transferCall(block: () -> T): T = try {
     block()
+} catch (error: FfiTransferError.Cancelled) {
+    throw TransferCancelled()
 } catch (error: FfiTransferError) {
     throw TransferFailure(error.userMessage(), error)
 } catch (error: Throwable) {

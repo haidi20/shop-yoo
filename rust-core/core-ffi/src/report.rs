@@ -282,7 +282,7 @@ pub fn report_period_bounds(period: ReportPeriod) -> Result<PeriodBounds, Report
 /// token.
 #[derive(Debug, Clone, uniffi::Object)]
 pub struct ReportCancelToken {
-    inner: engine::CancelToken,
+    pub(crate) inner: engine::CancelToken,
 }
 
 #[uniffi::export]

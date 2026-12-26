@@ -1,6 +1,10 @@
 package id.warung.monitor.feature.order.data
 
 import id.warung.monitor.core.database.OrderDao
+import id.warung.monitor.core.database.OrderChartPoint
+import id.warung.monitor.core.database.OrderCursor
+import id.warung.monitor.core.database.OrderRevision
+import id.warung.monitor.core.database.OrderTotals
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
@@ -17,7 +21,16 @@ import kotlinx.coroutines.flow.map
 
 /** Local CRUD for saved orders, backed by Room. */
 interface OrderRepository {
-    fun observeAll(): Flow<List<OrderWithItems>>
+    fun observeRevision(): Flow<OrderRevision>
+    fun observeTotals(): Flow<OrderTotals>
+    fun observeChart(start: Long, end: Long): Flow<List<OrderChartPoint>>
+    suspend fun countOrders(start: Long, end: Long): Int
+    suspend fun pageOrders(
+        start: Long,
+        end: Long,
+        cursor: OrderCursor?,
+        limit: Int,
+    ): List<OrderWithItems>
     suspend fun load(id: Long): Pair<Long, CreateOrderUiState>?
     suspend fun save(state: CreateOrderUiState, id: Long? = null): Long
     suspend fun delete(id: Long): Boolean
@@ -41,7 +54,26 @@ class RoomOrderRepository(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : OrderRepository {
 
-    override fun observeAll(): Flow<List<OrderWithItems>> = dao.observeAll()
+    override fun observeRevision(): Flow<OrderRevision> = dao.observeRevision()
+
+    override fun observeTotals(): Flow<OrderTotals> = dao.observeTotals()
+
+    override fun observeChart(start: Long, end: Long): Flow<List<OrderChartPoint>> =
+        dao.observeChart(start, end)
+
+    override suspend fun countOrders(start: Long, end: Long): Int =
+        dao.countInRange(start, end)
+
+    override suspend fun pageOrders(
+        start: Long,
+        end: Long,
+        cursor: OrderCursor?,
+        limit: Int,
+    ): List<OrderWithItems> = if (cursor == null) {
+        dao.pageFirst(start, end, limit)
+    } else {
+        dao.pageAfter(start, end, cursor.createdAt, cursor.id, limit)
+    }
 
     override suspend fun load(id: Long): Pair<Long, CreateOrderUiState>? {
         val saved = dao.find(id) ?: return null

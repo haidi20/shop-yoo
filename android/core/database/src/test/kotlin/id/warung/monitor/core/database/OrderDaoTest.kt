@@ -106,12 +106,112 @@ class OrderDaoTest {
     }
 
     @Test
-    fun observe_all_returns_newest_update_first() = runTest {
+    fun all_returns_newest_update_first() = runTest {
         dao.insert(order(1_000L, updatedAt = 10L), emptyList())
         dao.insert(order(2_000L, updatedAt = 20L), emptyList())
 
-        val all = dao.observeAll().first()
+        val all = dao.all()
         assertEquals(listOf(2_000L, 1_000L), all.map { it.order.grandTotal })
+    }
+
+    @Test
+    fun revision_is_one_row_with_count_and_newest_update() = runTest {
+        val empty = dao.observeRevision().first()
+        assertEquals(0L, empty.count)
+        assertEquals(0L, empty.newest)
+
+        dao.insert(order(1_000L, updatedAt = 10L), listOf(item("Pempek", 1)))
+        dao.insert(order(2_000L, updatedAt = 30L), listOf(item("Kerupuk", 2)))
+        dao.insert(order(3_000L, updatedAt = 20L), emptyList())
+
+        val revision = dao.observeRevision().first()
+        assertEquals(3L, revision.count)
+        assertEquals(30L, revision.newest)
+    }
+
+    @Test
+    fun totals_count_revenue_distinct_phones_and_anonymous_orders() = runTest {
+        dao.insert(order(10_000L).copy(customerPhone = "628111"), emptyList())
+        dao.insert(order(20_000L).copy(customerPhone = " 628111 "), emptyList())
+        dao.insert(order(5_000L).copy(customerPhone = "628222"), emptyList())
+        dao.insert(order(7_000L).copy(customerPhone = ""), emptyList())
+        dao.insert(order(3_000L).copy(customerPhone = "   "), emptyList())
+
+        val totals = dao.observeTotals().first()
+
+        assertEquals(5, totals.orderCount)
+        assertEquals(45_000L, totals.revenue)
+        assertEquals(2, totals.distinctPhones)
+        assertEquals(2, totals.anonymousOrders)
+    }
+
+    @Test
+    fun totals_on_empty_table_are_zero() = runTest {
+        val totals = dao.observeTotals().first()
+
+        assertEquals(0, totals.orderCount)
+        assertEquals(0L, totals.revenue)
+        assertEquals(0, totals.distinctPhones)
+        assertEquals(0, totals.anonymousOrders)
+    }
+
+    @Test
+    fun chart_returns_points_inside_the_half_open_range_oldest_first() = runTest {
+        dao.insert(order(1_000L).copy(createdAt = 100L), emptyList())
+        dao.insert(order(2_000L).copy(createdAt = 200L), emptyList())
+        dao.insert(order(3_000L).copy(createdAt = 300L), emptyList())
+
+        val chart = dao.observeChart(100L, 300L).first()
+
+        assertEquals(
+            listOf(100L to 1_000L, 200L to 2_000L),
+            chart.map { it.createdAt to it.grandTotal },
+        )
+    }
+
+    @Test
+    fun keyset_paging_walks_created_at_desc_then_id_desc_without_gaps_or_repeats() = runTest {
+        val first = dao.insert(order(1_000L).copy(createdAt = 100L), emptyList())
+        val second = dao.insert(order(2_000L).copy(createdAt = 200L), emptyList())
+        val third = dao.insert(order(3_000L).copy(createdAt = 200L), emptyList())
+        val fourth = dao.insert(
+            order(4_000L).copy(createdAt = 300L),
+            listOf(item("Pempek", 1)),
+        )
+        dao.insert(order(5_000L).copy(createdAt = 400L), emptyList())
+        dao.insert(order(6_000L).copy(createdAt = 50L), emptyList())
+
+        val pageOne = dao.pageFirst(100L, 400L, limit = 2)
+        assertEquals(listOf(fourth, third), pageOne.map { it.order.id })
+        assertEquals(1, pageOne.first().items.size)
+
+        val pageTwo = dao.pageAfter(
+            start = 100L,
+            end = 400L,
+            cursorCreatedAt = 200L,
+            cursorId = third,
+            limit = 2,
+        )
+        assertEquals(listOf(second, first), pageTwo.map { it.order.id })
+
+        val pageThree = dao.pageAfter(
+            start = 100L,
+            end = 400L,
+            cursorCreatedAt = 100L,
+            cursorId = first,
+            limit = 2,
+        )
+        assertEquals(emptyList<Long>(), pageThree.map { it.order.id })
+    }
+
+    @Test
+    fun count_in_range_matches_the_same_half_open_window() = runTest {
+        dao.insert(order(1_000L).copy(createdAt = 100L), emptyList())
+        dao.insert(order(2_000L).copy(createdAt = 300L), emptyList())
+        dao.insert(order(3_000L).copy(createdAt = 300L), emptyList())
+        dao.insert(order(4_000L).copy(createdAt = 400L), emptyList())
+
+        assertEquals(3, dao.countInRange(100L, 400L))
     }
 
     @Test
