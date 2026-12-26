@@ -424,6 +424,14 @@ android/app/src/
 Dependensi test: `kotlinx-coroutines-test` + `turbine`, `junit5`/`junit4`, `truth`/`assertk`,
 Room in-memory, dan fake `Clock`. Tidak ada `Thread.sleep`.
 
+- `./gradlew test` menjalankan unit test debug dan release. Modul `feature/*` memasang
+  `ui-test-manifest` sebagai `testImplementation` agar `androidx.activity.ComponentActivity`
+  tersedia untuk Robolectric di kedua varian tanpa ikut ke manifest rilis; modul `app`
+  tetap `debugImplementation` karena instrumentation test memakai `ComponentActivity`
+  lewat `ActivityScenario`.
+- `DevSeedTest` memakai `assumeTrue(BuildConfig.DEV_MODE)` sehingga di-skip pada varian
+  release (seed memang hanya aktif di build debug), tetapi tetap berjalan penuh di debug.
+
 ### 4.2 UI (`test/kotlin` + `androidTest/kotlin`)
 
 | File produksi | File test | Jenis | Perilaku |

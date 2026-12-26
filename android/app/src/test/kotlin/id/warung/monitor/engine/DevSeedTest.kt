@@ -1,5 +1,6 @@
 package id.warung.monitor.engine
 
+import id.warung.monitor.BuildConfig
 import id.warung.monitor.core.model.CameraId
 import id.warung.monitor.core.model.CameraLabel
 import id.warung.monitor.core.model.CameraProfile
@@ -12,6 +13,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +33,11 @@ class DevSeedTest {
     private val dispatcher = UnconfinedTestDispatcher()
     private val cameras = InMemoryCameraRepository()
     private val tables = InMemoryTableConfigRepository(clock = { 7L })
+
+    @Before
+    fun requireDevMode() {
+        assumeTrue("DevSeed only runs in debug builds", BuildConfig.DEV_MODE)
+    }
 
     private fun seed() = DevSeed(
         cameras = cameras,
