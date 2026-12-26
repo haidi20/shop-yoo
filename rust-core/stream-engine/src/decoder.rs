@@ -155,6 +155,9 @@ mod tests {
     use openh264::encoder::{Encoder, EncoderConfig};
     use openh264::formats::YUVBuffer;
 
+    const SHARED_H264_FIXTURE: &[u8] =
+        include_bytes!("../../../contracts/fixtures/media/decoder-160x96.h264");
+
     fn encode_solid(width: u32, height: u32, value: u8) -> Vec<u8> {
         let rgb = vec![value; (width * height * 3) as usize];
         let api = openh264::OpenH264API::from_source();
@@ -172,6 +175,43 @@ mod tests {
         let mut dec = RustVideoDecoder::new();
         assert!(dec.decode_h264(&[]).unwrap().is_none());
         assert!(dec.decode_h264_rgb8(&[]).unwrap().is_none());
+    }
+
+    #[test]
+    fn shared_h264_fixture_decodes_to_rgba_with_expected_colours() {
+        let mut decoder = RustVideoDecoder::new();
+        let frame = decoder
+            .decode_h264(SHARED_H264_FIXTURE)
+            .expect("decode")
+            .expect("one frame");
+        assert_eq!(frame.format, PixelFormat::Rgba8);
+        assert_eq!((frame.width, frame.height), (160, 96));
+        assert_eq!(frame.data.len(), 160 * 96 * 4);
+        assert!(
+            frame.data.len() > 128 * 96 * 4,
+            "shared fixture must exceed the old 128x96 mock buffer"
+        );
+        let pixel = |x: u32, y: u32| {
+            let offset = ((y * frame.width + x) * 4) as usize;
+            [
+                frame.data[offset],
+                frame.data[offset + 1],
+                frame.data[offset + 2],
+                frame.data[offset + 3],
+            ]
+        };
+        let left = pixel(20, 48);
+        let right = pixel(140, 48);
+        assert_eq!(left[3], 255, "OpenH264 RGBA output should be opaque");
+        assert_eq!(right[3], 255, "OpenH264 RGBA output should be opaque");
+        assert!(
+            left[0] > left[2],
+            "left half should stay red-dominant: {left:?}"
+        );
+        assert!(
+            right[2] > right[0],
+            "right half should stay blue-dominant: {right:?}"
+        );
     }
 
     #[test]

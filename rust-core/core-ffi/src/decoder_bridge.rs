@@ -144,6 +144,15 @@ where
         Ok(Some(f)) => f,
         Ok(None) | Err(_) => return CCTV_DECODE_ERR_DECODE,
     };
+    // SAFETY: `out_w`, `out_h`, and `out_format` were checked non-null above
+    // and the caller guarantees they are writable. Reporting the dimensions
+    // even when the buffer is too small lets callers size their next buffer or
+    // report a useful error.
+    unsafe {
+        *out_w = frame.width;
+        *out_h = frame.height;
+        *out_format = frame.format.as_c_code();
+    }
     if frame.data.len() > out_buf_cap {
         return CCTV_DECODE_ERR_BUFFER_TOO_SMALL;
     }
@@ -151,9 +160,6 @@ where
     // length was checked above.
     unsafe {
         std::ptr::copy_nonoverlapping(frame.data.as_ptr(), out_buf, frame.data.len());
-        *out_w = frame.width;
-        *out_h = frame.height;
-        *out_format = frame.format.as_c_code();
     }
     CCTV_DECODE_OK
 }
@@ -161,6 +167,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SHARED_H264_FIXTURE: &[u8] =
+        include_bytes!("../../../contracts/fixtures/media/decoder-160x96.h264");
 
     #[test]
     fn zeroed_buffers_are_rejected_without_a_pointer() {
@@ -233,5 +242,54 @@ mod tests {
         // Empty input produces no frame; the C ABI reports it as a decode error
         // so a caller never mistakes a zero-filled buffer for a real picture.
         assert_eq!(rc, CCTV_DECODE_ERR_DECODE);
+    }
+
+    #[test]
+    fn shared_fixture_decodes_through_the_c_abi_and_reports_size_when_buffer_is_small() {
+        let mut out = vec![0u8; 160 * 96 * 4];
+        let mut w = 0u32;
+        let mut h = 0u32;
+        let mut fmt = 0u32;
+        let rc = unsafe {
+            cctv_rust_decode_h264(
+                SHARED_H264_FIXTURE.as_ptr(),
+                SHARED_H264_FIXTURE.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut w,
+                &mut h,
+                &mut fmt,
+            )
+        };
+        assert_eq!(rc, CCTV_DECODE_OK);
+        assert_eq!((w, h, fmt), (160, 96, 2));
+        let left = ((48u32 * 160 + 20) * 4) as usize;
+        let right = ((48u32 * 160 + 140) * 4) as usize;
+        assert!(
+            out[left] > out[left + 2],
+            "left half should stay red-dominant"
+        );
+        assert!(
+            out[right + 2] > out[right],
+            "right half should stay blue-dominant"
+        );
+
+        let mut too_small = [0u8; 16];
+        let mut small_w = 0u32;
+        let mut small_h = 0u32;
+        let mut small_fmt = 0u32;
+        let rc = unsafe {
+            cctv_rust_decode_h264(
+                SHARED_H264_FIXTURE.as_ptr(),
+                SHARED_H264_FIXTURE.len(),
+                too_small.as_mut_ptr(),
+                too_small.len(),
+                &mut small_w,
+                &mut small_h,
+                &mut small_fmt,
+            )
+        };
+        assert_eq!(rc, CCTV_DECODE_ERR_BUFFER_TOO_SMALL);
+        assert_eq!((small_w, small_h, small_fmt), (160, 96, 2));
     }
 }

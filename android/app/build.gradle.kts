@@ -141,6 +141,7 @@ android {
     sourceSets["main"].kotlin.srcDir("build/generated/uniffi/kotlin")
     sourceSets["test"].kotlin.srcDir("src/test/kotlin")
     sourceSets["androidTest"].kotlin.srcDir("src/androidTest/kotlin")
+    sourceSets["androidTest"].assets.srcDir(rootProject.file("../contracts/fixtures/media"))
 
     testOptions {
         unitTests.isIncludeAndroidResources = true

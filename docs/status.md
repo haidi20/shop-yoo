@@ -403,7 +403,7 @@ terdistribusi sebagai berikut:
 
 Yang tetap **belum** diputuskan atau belum dibuktikan:
 
-- Pipeline video mengikuti ADR 0009 (Diterima, Opsi B: Rust penuh). Preview/deteksi satu jalur decoder Rust (OpenH264 untuk H.264) + ANativeWindow/Surface; `core-ffi::decoder_bridge` memanggil `stream-engine::RustVideoDecoder` (bukan mock). R-P1-2 inti selesai; uji kamera EZVIZ H.264 nyata dan uji klip H.264 valid masih dianjurkan.
+- Pipeline video mengikuti ADR 0009 (Diterima, Opsi B: Rust penuh). Preview/deteksi satu jalur decoder Rust (OpenH264 untuk H.264) + ANativeWindow/Surface; `core-ffi::decoder_bridge` memanggil `stream-engine::RustVideoDecoder` (bukan mock). R-P1-2 inti selesai; fixture H.264 valid 160x96 sudah diuji di Rust dan JNI (`DecoderJniTest`), sedangkan uji kamera EZVIZ H.264 nyata tetap dianjurkan.
 - Kontrak `push_frame` sudah diputuskan dan diuji (RGB888 copy, max width 640, caller
   `Dispatchers.Default`; lihat `rust-scaffold.md` 7.1 dan 5 test FFI), tetapi
   `DirectByteBuffer`/pointer tanpa copy belum dipilih dan belum boleh disebut zero-copy
@@ -412,9 +412,8 @@ Yang tetap **belum** diputuskan atau belum dibuktikan:
   service yang harus hidup berjam-jam.
 - Dispatch callback Rust lintas thread: antrean background, penulisan Room, lalu
   `Dispatchers.Main` hanya untuk update UI.
-- Decoder H.264/H.265 konkret dan integrasi RTSP -> decode -> AI -> UI.
+- Decoder H.265 konkret dan integrasi penuh RTSP -> decode -> AI -> UI (decoder H.264/OpenH264 dan jembatan FFI/JNI sudah ada dan diuji).
 - Model kamera, firmware, codec, path RTSP final, dan batas sesi kamera.
 - Anchor deteksi: pusat kotak atau titik kaki.
 - Implementasi server, JSON Schema, dan workflow CI.
 - Build APK, lint, test Compose/instrumented, test perangkat fisik, dan akurasi lapangan.
-

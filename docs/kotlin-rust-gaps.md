@@ -159,7 +159,7 @@ G-19 sudah ditambal** dan dijaga test host
 (`EngineErrorClassificationTest`, `EngineFramePumpFailureTest`, `EngineProviderRetryTest`,
 `TableEventRecorderTest`, `InferenceCadenceTest`, `EngineFramePumpTest`,
 `RustEngineStatusSourceTest`, `EngineAssetPathsTest`) atau test Rust (`api.rs` panic listener dan `set_tables`)
-serta instrumented (`EngineAbiTest`). Catatan jujur per butir:
+serta instrumented (`EngineAbiTest`, `EngineListenerPanicTest`). Catatan jujur per butir:
 
 - G-05 menghitung kegagalan dan mengekspos `EngineFramePump.state`, dan banner Home untuk
   status `Failing` sudah dipasang: `FramePumpHealthSource` memetakan state pompa ke
@@ -253,7 +253,7 @@ jalan untuk uji lain.
 | Ganti kamera: frame generasi lama ditolak | test `core-ffi` (`generation`) | `RustCameraSession` (fake engine) | Risiko nyata ada di FFI; layak ditambah di `EngineAbiTest` setelah G-01 |
 | `report_stream_error` -> semua meja `unknown` | test `core-ffi` | hanya jalur `NotRunning` | Tambah jalur berjalan setelah G-01 |
 | Frame dengan ukuran salah ditolak | `RgbFrame::new` (test `core-ffi`) | belum | Sekarang `push_frame` menolak karena `NotRunning` lebih dulu, jadi tidak bisa diuji tanpa model |
-| Listener yang panic tidak merusak engine | `dispatch` + `catch_unwind` | belum | **Bisa diuji sekarang** di `EngineAbiTest` (listener Kotlin yang melempar) |
+| Listener yang panic tidak merusak engine | `dispatch` + `catch_unwind` | `EngineListenerPanicTest` (instrumented) | **Selesai**: listener Kotlin yang melempar tidak memutus engine; listener berikutnya tetap menerima `StreamStatus.IDLE` |
 | Arti `frames_dropped` | test sampler `core-ffi` | dipakai di heartbeat tanpa penjelasan | Perbaiki bersama G-10 |
 | Urutan `Connecting` sebelum `Connected` | test `core-ffi` | belum | Butuh model |
 | p50/p95 reset per sesi | test `core-ffi` | dibaca `SoakDeviceSampler` | Tambah assertion di laporan soak |
@@ -315,4 +315,3 @@ D:\app\sdk\platform-tools\adb.exe -s 127.0.0.1:5555 shell am instrument -w `
   (`rust-core/core-ffi/tests/kotlin_contract.rs`,
   `android/app/src/androidTest/kotlin/id/warung/monitor/engine/EngineAbiTest.kt`) belum
   di-commit saat dokumen ini ditulis; keduanya menjadi dasar perluasan matriks §4.
-

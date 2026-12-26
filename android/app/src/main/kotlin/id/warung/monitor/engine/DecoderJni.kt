@@ -6,13 +6,12 @@ import android.media.ImageReader
 /**
  * JNI bridge for Rust-side video decoder (R-P1-2 B1).
  *
- * Decodes H.264/H.265 NAL bytes via the Rust OpenH264 decoder and returns a
- * [DecodeResult] containing width, height, format, and a [java.nio.ByteBuffer]
- * with the frame pixels (RGBA order, matching [PixelFormat.Rgba8]).
+ * Decodes H.264 NAL bytes via the Rust OpenH264 decoder and returns a
+ * [DecodeResult] containing width, height, format, and the RGBA frame pixels.
  *
- * The native side (decoder_jni.cpp) resolves `cctv_rust_decode_h264`/`_h265`
- * from libcore_ffi.so with dlopen; when the symbol is absent it returns a local
- * structured mock frame, so this class is usable before the Rust .so is packaged.
+ * The native side (decoder_jni.cpp) resolves `cctv_rust_decode_h264` from
+ * libcore_ffi.so with dlopen. Both native libraries are required; there is
+ * no mock fallback, so a missing library or symbol fails loudly.
  */
 object DecoderJni {
 
@@ -30,18 +29,22 @@ object DecoderJni {
         val width: Int,
         /** Video height in pixels. */
         val height: Int,
-        /** Pixel format: 1 = I420 (planar YUV 4:2:0), 2 = Rgba8. */
+        /** Pixel format emitted by the decoder: 2 = Rgba8. */
         val format: Int,
-        /** ByteBuffer containing pixel data (row-major, stride = width * 4 for RGBA). */
-        val byteBuffer: java.nio.ByteBuffer,
-    )
+        /** Pixel bytes (row-major, stride = width * 4 for RGBA). */
+        val bytes: ByteArray,
+    ) {
+        /** ByteBuffer view over [bytes]. */
+        val byteBuffer: java.nio.ByteBuffer
+            get() = java.nio.ByteBuffer.wrap(bytes)
+    }
 
     /**
-     * Decode a single H.264 or H.265 NAL unit.
+     * Decode a single H.264 NAL unit / access unit with Rust OpenH264.
      *
      * @param nalBytes raw NAL unit bytes (start code included if applicable)
-     * @return [DecodeResult] with frame dimensions and pixel buffer. Throws
-     *   [RuntimeException] if the native decoder reports an error.
+     * @return [DecodeResult] with frame dimensions and RGBA pixels. Throws
+     *   [RuntimeException] if the native decoder is unavailable or reports an error.
      */
     external fun decodeNative(nalBytes: ByteArray): DecodeResult
 
@@ -61,13 +64,16 @@ object DecoderJni {
         val h = result.height
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(w * h)
-        val buffer = result.byteBuffer
-        buffer.rewind()
+        val bytes = result.bytes
+        require(bytes.size >= w * h * 4) {
+            "DecodeResult has ${bytes.size} bytes, expected ${w * h * 4}"
+        }
         for (i in pixels.indices) {
-            val r = buffer.get().toInt() and 0xFF
-            val g = buffer.get().toInt() and 0xFF
-            val b = buffer.get().toInt() and 0xFF
-            val a = buffer.get().toInt() and 0xFF
+            val offset = i * 4
+            val r = bytes[offset].toInt() and 0xFF
+            val g = bytes[offset + 1].toInt() and 0xFF
+            val b = bytes[offset + 2].toInt() and 0xFF
+            val a = bytes[offset + 3].toInt() and 0xFF
             pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
         }
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
@@ -135,7 +141,7 @@ object DecoderJni {
      * rendering to a [Bitmap] and notifying via [onFrame].
      *
      * This is a convenience bridge for the current Kotlin-side decode pipeline
-     * (where pixels are in [DecodeResult.byteBuffer]). For true zero-copy into an
+     * (where pixels are in [DecodeResult.bytes]). For true zero-copy into an
      * ANativeWindow owned by the ImageReader, a native implementation that writes
      * directly to the Surface buffer would be required.
      *

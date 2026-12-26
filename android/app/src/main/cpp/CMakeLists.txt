@@ -3,8 +3,9 @@
 # R-P1-2 (B1): JNI wrapper bridging Kotlin <-> Rust (core_ffi cdylib).
 # Builds libdecoder_jni.so (loaded in Kotlin as "decoder_jni"). The bridge
 # resolves cctv_rust_decode_h264/_h265 from libcore_ffi.so at runtime via
-# dlopen/dlsym, so this module compiles and loads even before the Rust .so is
-# packaged; without it the bridge falls back to a local structured mock frame.
+# dlopen/dlsym. Both libraries are required at runtime; if libcore_ffi.so or
+# the Rust symbols are missing, decodeNative throws instead of fabricating a
+# mock frame.
 project(cctv_decoder_jni LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -22,7 +23,7 @@ target_link_libraries(decoder_jni log dl)
 # Rust core_ffi (libcore_ffi.so) packaging notes
 # ---------------------------------------------------------------------------
 # The Rust cdylib is NOT linked at build time; it is resolved at runtime with
-# dlopen("libcore_ffi.so"). To get the real Rust mock decoder in the APK:
+# dlopen("libcore_ffi.so"). To get the real Rust decoder in the APK:
 #   1) From rust-core/ build Android cdylibs with cargo-ndk, e.g.:
 #        cargo ndk --target aarch64-linux-android build --release
 #        cargo ndk --target armeabi-v7a-linux-androideabi build --release
@@ -33,4 +34,4 @@ target_link_libraries(decoder_jni log dl)
 #      (aarch64-linux-android -> arm64-v8a, armeabi-v7a-linux-androideabi ->
 #       armeabi-v7a, x86_64-linux-android -> x86_64).
 #   3) Kotlin calls System.loadLibrary("core_ffi") before "decoder_jni".
-# If jniLibs is absent the bridge still builds and returns the local mock.
+# If jniLibs is absent the bridge still builds, but decodeNative fails loudly.

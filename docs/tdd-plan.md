@@ -63,9 +63,10 @@ Aturan tegas:
 - Kotlin **tidak** menghitung status meja. Kotlin hanya menampilkan `TableStatus` yang
   datang dari FFI.
 - Kotlin **tidak** melakukan ONNX atau menghitung status. Kontrak FFI menerima frame
-  RGB melalui `push_frame`, tetapi aplikasi Kotlin yang membuka preview dan
-  mengirim frame belum ada. Target "preview memakai surface milik engine" belum
-  diputuskan; lihat ADR 0009.
+  RGB melalui `push_frame`; `EngineFramePump` sudah mengirim frame dari preview
+  Media3/`TextureView` ke Rust (jalur hybrid sementara). Target "preview memakai
+  surface milik engine" sudah diputuskan ADR 0009 (Opsi B: Rust penuh), tetapi
+  wiring preview produksi ke decoder Rust belum selesai.
 - Validasi poligon di UI hanya untuk UX (misal minimal 3 titik); validasi otoritatif
   tetap di `spatial-engine`.
 
@@ -109,6 +110,7 @@ File implementasi dan pasangan test target:
 | `src/rtsp_client.rs` | `tests/rtsp_client_mock.rs` | connect, timeout, putus di tengah, kamera tak terjangkau, 401 tanpa retry storm, credential redaction, `Closed` saat kamera menutup stream |
 | `src/error.rs` | `tests/error_classification.rs` | error I/O menjadi `Unreachable`, `Timeout`, `AuthFailed`, `Protocol`; tanpa URL/kredensial |
 | `src/metrics.rs` | `tests/stream_metrics.rs` | hitung fps_in, reconnect count, last_frame_age |
+| `src/decoder.rs` | unit di file (fixture bersama `contracts/fixtures/media/decoder-160x96.h264`) | decode H.264 OpenH264 ke RGBA8/RGB888, input kosong `Ok(None)`, H.265 error, warna frame terjaga |
 | `src/lib.rs` | `tests/public_api.rs` | API publik stabil; `Source` enum |
 
 Test yang ditandai `#[ignore]` (job soak, bukan CI biasa):
@@ -226,7 +228,7 @@ dipasang statis, dan test memeriksa transisi status.
 
 | Tingkat | Cara | Yang dibuktikan |
 | --- | --- | --- |
-| Rust integration (target) | `file_source` membaca klip pendek dari `testdata/videos/` | decode + sampling + debounce tanpa jaringan; decoder konkret dan test integrasi belum ada |
+| Rust integration (target) | `file_source` membaca klip pendek dari `testdata/videos/` | decode + sampling + debounce tanpa jaringan; decoder konkret (`RustVideoDecoder`) dan fixture H.264 bersama sudah ada, tetapi `file_source` end-to-end dengan klip panjang belum |
 | Rust golden | frame hasil ekstraksi + model dummy | pra/pasca-proses deterministik |
 | Android instrumented | engine asli + klip pendek, UI palsu | warna meja berubah sesuai `expected/*.json` |
 | Manual | klip di `assets` lewat build `debug` | demo ke pemilik warung tanpa CCTV |
@@ -336,6 +338,7 @@ Kasus wajib (tabel keputusan):
 | `src/callback.rs` | `tests/event_dispatch.rs` | event hanya saat berubah, urutan terjaga, listener lambat tidak memblokir engine |
 | `src/panic_guard.rs` | `tests/panic_boundary.rs` | panic di worker tidak melintasi FFI, dikembalikan sebagai error |
 | `src/runtime.rs` | `tests/runtime_shutdown.rs` | Tokio runtime berhenti bersih, tidak ada thread menggantung |
+| `src/decoder_bridge.rs` | unit di file (fixture bersama `contracts/fixtures/media/decoder-160x96.h264`) | C ABI decode H.264/RGBA8, kode error `-1..-4`, dimensi dilaporkan saat buffer terlalu kecil |
 
 Tambahan kontrak frame dan status:
 
@@ -360,8 +363,12 @@ bagian 7.1:
   `width * height * 3` yang overflow, tanpa panic.
 - Frame yang datang saat inferensi berjalan **menunggu** lock detektor; laju dibatasi
   `inference_fps` dan pump 2 FPS. Tidak ada antrean tak terbatas.
-- Preview dan inferensi memakai satu decoder (Media3) selama jalur hybrid; decoder Rust
-  tetap menunggu ADR 0009.
+- Preview masih memakai Media3 dan inferensi menerima frame RGB dari `EngineFramePump`
+  (jalur hybrid sementara, 2 FPS). ADR 0009 sudah memilih Opsi B (Rust penuh);
+  decoder Rust `stream-engine::RustVideoDecoder` (OpenH264, H.264) +
+  `core-ffi::decoder_bridge` + JNI `DecoderJni` sudah ada dan diuji dengan fixture
+  bersama `contracts/fixtures/media/decoder-160x96.h264`, tetapi belum disambungkan
+  ke sesi preview produksi.
 
 Test pengunci: lima test FFI di `core-ffi/src/api.rs` dan
 `a_frame_is_pushed_off_the_main_thread` di `:app`. Yang masih butuh perangkat: capture

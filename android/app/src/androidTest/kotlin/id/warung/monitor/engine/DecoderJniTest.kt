@@ -1,7 +1,7 @@
 ﻿package id.warung.monitor.engine
 
 import android.graphics.Bitmap
-import java.util.Base64
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -17,16 +17,17 @@ import org.junit.Test
  * dlopen), and converts the returned RGBA frame to a Bitmap. It needs no
  * camera, no model, and no permission - just the packaged native libraries.
  *
- * The fixture is a 32x32 H.264 access unit produced by the same OpenH264
- * encoder used in `stream-engine` tests: the left half is red-dominant, the
- * right half blue-dominant, with a horizontal green ramp. The Rust decoder
- * must return that real 32x32 RGBA8 frame instead of the old 128x96 mock.
+ * The fixture is shared with the Rust decoder tests from
+ * `contracts/fixtures/media/decoder-160x96.h264`: a 160x96 H.264 access unit
+ * produced by OpenH264, with a red-dominant left half and a blue-dominant right
+ * half. At 160x96 RGBA it is larger than the former 128x96 mock buffer, so this
+ * test also guards the dynamic JNI output buffer.
  */
 class DecoderJniTest {
 
     @Test
     fun decodeNative_decodes_a_real_h264_access_unit_to_rgba() {
-        val result = DecoderJni.decodeNative(Base64.getDecoder().decode(H264_FIXTURE_BASE64))
+        val result = DecoderJni.decodeNative(sharedFixtureBytes())
 
         assertEquals("decoded width", EXPECTED_WIDTH, result.width)
         assertEquals("decoded height", EXPECTED_HEIGHT, result.height)
@@ -51,8 +52,8 @@ class DecoderJniTest {
             "the frame must not be a single flat colour",
             distinctColourCount(bitmap) > 1,
         )
-        val left = bitmap.getPixel(4, 16)
-        val right = bitmap.getPixel(27, 16)
+        val left = bitmap.getPixel(20, 48)
+        val right = bitmap.getPixel(140, 48)
         assertTrue(
             "left half should stay red-dominant",
             ((left ushr 16) and 0xFF) > (left and 0xFF),
@@ -76,9 +77,16 @@ class DecoderJniTest {
         }
     }
 
+    private fun sharedFixtureBytes(): ByteArray =
+        InstrumentationRegistry.getInstrumentation()
+            .context
+            .assets
+            .open(FIXTURE_ASSET)
+            .use { it.readBytes() }
+
     private fun distinctColourCount(bitmap: Bitmap): Int {
         val colours = HashSet<Int>()
-        // Sample a sparse grid; the gradient guarantees several distinct colours.
+        // Sample a sparse grid; the two colour halves guarantee distinct colours.
         var y = 0
         while (y < bitmap.height) {
             var x = 0
@@ -92,13 +100,8 @@ class DecoderJniTest {
     }
 
     private companion object {
-        const val EXPECTED_WIDTH = 32
-        const val EXPECTED_HEIGHT = 32
-
-        /** 32x32 H.264 access unit from OpenH264 Encoder (SPS + PPS + IDR). */
-        const val H264_FIXTURE_BASE64 =
-            "AAAAAWdC0AuMjUSkA8IhGoAAAAABaM48gAAAAAFluAAEAAAJ/D4Q/DUHQABAR46C/HQuOgvi" +
-                "AAEAABAXiAAFgABBSi4pi4pimKYpin//+Go6APjoL46Fx0F8QAAgAAIQEQAAsAAIZMUxTFMU" +
-                "xTFMUxTTI2nN4A=="
+        const val EXPECTED_WIDTH = 160
+        const val EXPECTED_HEIGHT = 96
+        const val FIXTURE_ASSET = "decoder-160x96.h264"
     }
 }
