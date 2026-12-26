@@ -295,6 +295,13 @@ Hasil: keputusan **lanjut CMP**. Bukti lengkap ada di
 `expect/actual`; `report-ffi` memakai SQLite sistem agar tidak bentrok dengan
 SQLite bundled Room; warning linker libicu iOS 16.0 masih terbuka.
 
+Harness hard test awal sudah tersedia sejak 2026-12-26:
+`android/shared/src/iosTest/.../ProbeDatabaseHardTest.kt` (Room KMP 50.000
+baris × 3 siklus lewat `:shared:iosSimulatorArm64Test`) dan target Xcode
+`ShopYooTests` dengan `ReportFfiHardTests.swift` (50.000 panggilan UniFFI).
+Keduanya lulus di simulator; angka dan batasannya ada di
+[`ios-migration-log.md`](ios-migration-log.md).
+
 ### Tahap 1 — Fondasi KMP dan domain bersama (3–5 hari)
 
 - [ ] Ubah `core:database`, `core:ui`, dan `feature:order` menjadi modul KMP

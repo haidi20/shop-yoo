@@ -36,8 +36,10 @@ perangkat, dan AppIcon 1024 masih menjadi pekerjaan tahap berikutnya.
 | Room KMP | 2.8.5 | Sama dengan Room Android yang sudah dipakai |
 | SQLite Bundled | 2.6.2 | Driver Room KMP di iOS |
 
-Pin berada di `android/gradle/libs.versions.toml`. Versi Android dan iOS saat
-log ini ditulis sudah sama: **`versionName 0.2.17` / `versionCode 23`**.
+Pin berada di `android/gradle/libs.versions.toml`. Pada build spike Tahap 0,
+versi Android dan iOS sama: **`versionName 0.2.17` / `versionCode 23`**. Setelah
+build hard test 2026-12-26, keduanya sama di **`versionName 0.2.18` /
+`versionCode 24`** (lihat bagian Hard test di bawah).
 
 ### Implementasi spike
 
@@ -185,3 +187,138 @@ Android dari `22 / 0.2.16` menjadi `23 / 0.2.17`; project iOS lalu disamakan ke
 - Tahap berikutnya adalah Tahap 1: konversi `core:database`, `core:ui`, dan
   `feature:order` menjadi KMP di tempat, mulai dari domain murni dan test
   `commonTest`.
+
+## Hard test Android + iOS (2026-12-26)
+
+Tugas ini menjalankan hard test nyata di emulator Android dan simulator iOS,
+bukan hanya unit test host. Pencarian skill memakai `find-skills`; tidak ada
+skill pihak ketiga yang dipasang.
+
+### Pencarian skill dengan `find-skills`
+
+Skill `find-skills` dimuat dari `~/.agents/skills/find-skills/SKILL.md`, lalu
+pencarian dijalankan dengan `npx --yes skills find` untuk kueri `android ios
+testing`, `kotlin multiplatform testing`, `android instrumentation test`, `ios
+xctest`, `mobile e2e testing`, dan `stress testing`.
+
+Kandidat yang muncul:
+
+| Kandidat | Instalasi | Alasan tidak dipakai |
+| --- | --- | --- |
+| `skydoves/android-testing-skills@running-instrumented-tests-via-adb` | ±155 | Hanya Android/adb, bukan KMP+iOS |
+| `dpearson2699/swift-ios-skills@swift-testing` | ±5K | Umum Swift, bukan hard test KMP lintas platform |
+| `limrun-inc/skills@limrun-xcode` | ±49K | Bergantung layanan cloud iOS |
+| Kandidat KMP lain | <100 | Kualitas/pemeliharaan belum meyakinkan |
+
+Karena `find-skills` melarang instalasi tanpa konfirmasi eksplisit pengguna dan
+tidak ada kandidat yang mencakup hard test KMP + Android + iOS sekaligus,
+harness repo langsung yang dipakai. Ini sesuai aturan repo: test tetap ditambah
+di dekat kode yang diuji.
+
+### Lingkungan dan versi
+
+| Komponen | Nilai |
+| --- | --- |
+| Android | Emulator `sdk_gphone64_arm64`, API 34, RAM ±6 GB, `/data` bebas ±4,5 GB |
+| Android terpasang | `versionCode 24`, `versionName 0.2.18-dev`; update dengan `adb install -r` tanpa uninstall |
+| iOS | Simulator iPhone 17 Pro, iOS 26.5, `arm64` |
+| iOS terpasang | `CFBundleShortVersionString 0.2.18`, `CFBundleVersion 24` |
+| Versi build | Naik dari `23 / 0.2.17` menjadi `24 / 0.2.18` |
+
+Build Android dijalankan sekali (`:app:assembleDebug
+:app:assembleDebugAndroidTest`) dan menaikkan versi sesuai aturan repo.
+Aplikasi terpasang di emulator ter-update di tempat: `firstInstallTime` tetap
+`2026-12-23 11:05:05`, tidak ada uninstall.
+
+### Android instrumentation
+
+| Test | Hasil | Bukti |
+| --- | --- | --- |
+| `ReportScaleDeviceTest` (`scaleOrders=100000`) | **Lulus** | 1 test, 6,687 dtk; `scanned=100000`, `orders=100000`, `revenue=1300000000`, puncak <500 MB |
+| `ReceiptWallDeviceTest` | **Lulus** | 4/4 test |
+| `EngineAbiTest` | **Lulus** | 3/3 test |
+
+Logcat `ReportScaleDevice` dari emulator ARM64:
+
+```text
+orders=100000 items_per_order=3 file_mb=23.5
+cold: rss_before_mb=267.6 rss_after_mb=269.9 hwm_mb=310.6 delta_mb=2.3 wall_ms=257 cpu_ms=250 scanned=100000 orders=100000 revenue=1300000000
+warm: rss_before_mb=269.9 rss_after_mb=270.1 hwm_mb=310.6 delta_mb=0.2 wall_ms=246 cpu_ms=240
+device-cpu: cold=2500 ns/order, warm=2400 ns/order
+```
+
+Dua test gagal karena masalah lama yang tidak terkait perubahan hard test ini
+dan tidak diperbaiki sesuai aturan repo:
+
+1. `EngineListenerPanicTest` — `AssertionError: the next listener must still
+   receive events`. Rust `set_tables` saat engine berhenti tidak lagi
+   mem-publish event `Stream`, sedangkan test masih mengharapkan event lama.
+2. `DecoderJniTest` — `RuntimeException: decodeNative: Rust decode failed (code
+   -3)`. Test mengirim NAL kosong dan mengharapkan mock frame, tetapi decoder
+   OpenH264 mengembalikan `CCTV_DECODE_ERR_DECODE` sebelum fallback mock.
+
+Tiga test perangkat **skipped**, bukan lulus: `DevVideoPipelineTest`,
+`DeviceInferenceBenchmarkTest`, dan `DeviceSoakTest` berhenti di `Assume` karena
+model ONNX/ONNX runtime/video clip belum didorong ke perangkat
+(`assumption failed: push the model first (tools/device-soak.ps1)`).
+
+### iOS simulator
+
+1. Room KMP hard test lewat Gradle:
+
+```bash
+cd android
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+  ./gradlew :shared:iosSimulatorArm64Test --console=plain
+# => BUILD SUCCESSFUL
+```
+
+`ProbeDatabaseHardTest`: 50.000 baris × 3 siklus, buka ulang database, cek
+baris awal/akhir. XML test: `tests=1, failures=0, errors=0, time=1.365s`.
+Stdout: `SHOPYOO_HARD_IOS room rows=50000 cycles=3 elapsed_ms=1372`.
+
+2. XCTest Swift + UniFFI lewat Xcode:
+
+```bash
+cd iosApp
+xcodegen generate
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -configuration Debug -sdk iphonesimulator \
+  -destination 'platform=iOS Simulator,id=72338FCA-E997-442C-A4EA-F41A4E907FB8' \
+  -derivedDataPath build/DerivedData
+# => TEST SUCCEEDED
+```
+
+Target baru `ShopYooTests` menjalankan `ReportFfiHardTests`:
+
+- `testReportFfiProbeSurvivesABurstOfFiftyThousandCalls` lulus (0,103 dtk),
+  stdout `SHOPYOO_HARD_IOS rust_ffi iterations=50000 elapsed_ms=101`.
+- `testReportFfiProbeRejectsAnUnknownZone` lulus (0,005 dtk).
+
+Info.plist hasil build terverifikasi: `CFBundleIdentifier = id.warung.monitor`,
+`CFBundleShortVersionString = 0.2.18`, `CFBundleVersion = 24`.
+
+### Rust host hard test
+
+Dijalankan dari `rust-core/` pada macOS Apple Silicon:
+
+| Harness | Hasil | Angka utama |
+| --- | --- | --- |
+| `cargo test --release -p report-engine --test hard -- --ignored --test-threads=1` | **Lulus** | 5 passed, 0 failed, 62,31 dtk |
+| `REPORT_SCALE_ORDERS=1000000 ... real_database` | **Lulus** | `orders=1000000`, `file_mb=254.7`, `wall_s=2.29`, `peak_mb=0.36`, `orders_per_s=437467` |
+| `REPORT_SCALE_BILLION=10000000 ... one_billion` | **Lulus** | `orders=10000000`, `pages=20000`, `wall_s=8.08`, `peak_mb=0.30`, live 0,10 MB; proyeksi 1e9 = 13,5 menit wall |
+
+Catatan akurasi: di macOS, `cpu_s`/`cpu_per_order_ns`/`cores_used` terbaca
+0,00 karena keterbatasan pengukuran `getrusage` di harness. Angka wall time dan
+heap tetap valid; klaim CPU dari run macOS ini tidak dipakai.
+
+### Batasan yang belum diverifikasi
+
+- Belum ada layar order/laporan penuh di iOS; hard test iOS baru mencakup Room
+  KMP dan FFI `report-engine`.
+- HP 4 GB fisik dan ABI 32-bit (`armeabi-v7a`) belum diuji; yang dipakai adalah
+  emulator ARM64 API 34 dengan RAM ±6 GB.
+- Tiga test video/ONNX di Android masih skipped sampai model dan video clip
+  tersedia di perangkat.
+- Dua kegagalan lama (`EngineListenerPanicTest`, `DecoderJniTest`) tetap
+  tercatat dan menjadi pekerjaan terpisah.

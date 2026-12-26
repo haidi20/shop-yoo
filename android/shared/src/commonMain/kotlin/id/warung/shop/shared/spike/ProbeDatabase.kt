@@ -21,8 +21,14 @@ internal interface ProbeDao {
     @Insert
     suspend fun insert(entity: ProbeEntity)
 
+    @Insert
+    suspend fun insertAll(entities: List<ProbeEntity>)
+
     @Query("SELECT note FROM probe WHERE id = :id")
     suspend fun note(id: Long): String?
+
+    @Query("SELECT COUNT(*) FROM probe")
+    suspend fun count(): Long
 
     @Query("DELETE FROM probe")
     suspend fun clear()

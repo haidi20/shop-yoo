@@ -358,3 +358,52 @@ Semua ini terjadi di sesi yang sama, bukan temuan lama:
 - Soak berjam-jam.
 - HP 4 GB fisik.
 - Grafik/trace CPU per fase (hanya total user+system).
+
+### 10.8 Eksekusi ulang macOS Apple Silicon + Android ARM64 + iOS simulator (2026-12-26)
+
+Run ini dilakukan di macOS Apple Silicon dengan emulator Android
+`sdk_gphone64_arm64` API 34 (RAM ±6 GB, `/data` bebas ±4,5 GB) dan simulator
+iOS iPhone 17 Pro iOS 26.5. Angka Windows/x86_64 di §2 dan §10.1–§10.7 tetap
+menjadi bukti historis; angka di bawah adalah lingkungan berbeda.
+
+Versi aplikasi naik dari `23 / 0.2.17` menjadi `24 / 0.2.18` saat build APK
+debug + test APK. APK dipasang sebagai update (`adb install -r`) tanpa
+uninstall; `firstInstallTime` tetap `2026-12-23 11:05:05`.
+
+Android instrumentation:
+
+| Test | `scaleOrders` | Hasil | Output |
+| --- | --- | --- | --- |
+| `ReportScaleDeviceTest` | 100.000 | **lolos** (6,687 dtk) | lihat logcat di bawah |
+| `ReceiptWallDeviceTest` | — | **lolos** | 4/4 test |
+| `EngineAbiTest` | — | **lolos** | 3/3 test |
+
+Logcat `ReportScaleDevice`:
+
+```text
+orders=100000 items_per_order=3 file_mb=23.5
+cold: rss_before_mb=267.6 rss_after_mb=269.9 hwm_mb=310.6 delta_mb=2.3 wall_ms=257 cpu_ms=250 scanned=100000 orders=100000 revenue=1300000000
+warm: rss_before_mb=269.9 rss_after_mb=270.1 hwm_mb=310.6 delta_mb=0.2 wall_ms=246 cpu_ms=240
+device-cpu: cold=2500 ns/order, warm=2400 ns/order
+```
+
+Hasil ini lebih cepat dari emulator x86_64 Windows (§2.3) karena halaman
+fixture sudah hangat dan host/emulator ARM64 berbeda; tetap memenuhi batas
+500 MB (`hwm_mb=310.6`, delta RSS hangat 0,2 MB).
+
+Host Rust di macOS:
+
+| Harness | Hasil | Output utama |
+| --- | --- | --- |
+| `cargo test --release -p report-engine --test hard -- --ignored --test-threads=1` | **lolos** | 5 passed, 0 failed, 62,31 dtk |
+| `REPORT_SCALE_ORDERS=1000000 ... real_database` | **lolos** | `orders=1000000 pages=2000 file_mb=254.7 wall_s=2.29 peak_mb=0.36 orders_per_s=437467` |
+| `REPORT_SCALE_BILLION=10000000 ... one_billion` | **lolos** | `orders=10000000 pages=20000 wall_s=8.08 peak_mb=0.30`; live hal. 1.000 dan terakhir 0,10 MB |
+
+Catatan: `cpu_s`, `cpu_per_order_ns`, dan `cores_used` tercatat 0,00 di macOS
+(keterbatasan pengukuran `getrusage`), jadi angka CPU dari run ini tidak
+dipakai. Proyeksi 1e9 dari run virtual: 13,5 menit wall di core ini.
+
+Yang tetap belum diverifikasi: run literal 1e9, HP 4 GB fisik, ABI 32-bit,
+soak berjam-jam, dan PSS perangkat. Untuk iOS, hard test Room KMP (50.000
+baris × 3 siklus) dan FFI 50.000 panggilan lulus di simulator; rinciannya ada
+di `docs/ios-migration-log.md`.

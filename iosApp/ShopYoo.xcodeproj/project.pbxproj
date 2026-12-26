@@ -7,11 +7,24 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */; };
 		A1A2809D9713DB99FA289CB3 /* ShopYooApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */; };
 		AFE512A750747F64966B18F1 /* report_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		337D7B7CBA8DF93DF45B1724 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 253287A9CB55D5D566404167 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 01870E2BE9454E61EBEDBBD1;
+			remoteInfo = ShopYoo;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShopYooTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportFfiHardTests.swift; sourceTree = "<group>"; };
 		B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = report_ffi.swift; sourceTree = "<group>"; };
 		C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShopYoo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopYooApp.swift; sourceTree = "<group>"; };
@@ -31,6 +44,7 @@
 			children = (
 				21AE7D6585F27175AFCE6788 /* ReportFFI */,
 				1328AB46F4D2AF6F6CADE6EC /* ShopYoo */,
+				4C09EE26C554DEC7CBC75DE8 /* ShopYooTests */,
 				DFB9573FA0699B00E2E50C95 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -44,10 +58,19 @@
 			path = Generated/ReportFFI;
 			sourceTree = "<group>";
 		};
+		4C09EE26C554DEC7CBC75DE8 /* ShopYooTests */ = {
+			isa = PBXGroup;
+			children = (
+				A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */,
+			);
+			path = ShopYooTests;
+			sourceTree = "<group>";
+		};
 		DFB9573FA0699B00E2E50C95 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */,
+				3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -73,6 +96,24 @@
 			productName = ShopYoo;
 			productReference = C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */;
 			productType = "com.apple.product-type.application";
+		};
+		35A06B1B257D3F13996B8DA7 /* ShopYooTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 075722456543A86B01A219EC /* Build configuration list for PBXNativeTarget "ShopYooTests" */;
+			buildPhases = (
+				9C00339D9F3296751807E5E4 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				32CA56EF02879C0E4ED84736 /* PBXTargetDependency */,
+			);
+			name = ShopYooTests;
+			packageProductDependencies = (
+			);
+			productName = ShopYooTests;
+			productReference = 3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -100,6 +141,7 @@
 			projectRoot = "";
 			targets = (
 				01870E2BE9454E61EBEDBBD1 /* ShopYoo */,
+				35A06B1B257D3F13996B8DA7 /* ShopYooTests */,
 			);
 		};
 /* End PBXProject section */
@@ -146,6 +188,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		9C00339D9F3296751807E5E4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F75155BDF608E9EBF7C6E7BC /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -157,7 +207,43 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		32CA56EF02879C0E4ED84736 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 01870E2BE9454E61EBEDBBD1 /* ShopYoo */;
+			targetProxy = 337D7B7CBA8DF93DF45B1724 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		2A3E2093595941FC9FC83FAC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../android/shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.warung.monitor.tests;
+				SDKROOT = iphoneos;
+				SWIFT_INCLUDE_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/build/ReportFFI/include",
+				);
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShopYoo.app/ShopYoo";
+			};
+			name = Debug;
+		};
 		6C3FD8D5270032C9B5ED2C1D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -215,12 +301,40 @@
 			};
 			name = Release;
 		};
+		9F9B51BC11933EFD64770D81 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../android/shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.warung.monitor.tests;
+				SDKROOT = iphoneos;
+				SWIFT_INCLUDE_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/build/ReportFFI/include",
+				);
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ShopYoo.app/ShopYoo";
+			};
+			name = Release;
+		};
 		BBC07923800AE42C89BC5983 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -236,7 +350,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/build/ReportFFI/lib",
 				);
-				MARKETING_VERSION = 0.2.17;
+				MARKETING_VERSION = 0.2.18;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -324,7 +438,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -340,7 +454,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/build/ReportFFI/lib",
 				);
-				MARKETING_VERSION = 0.2.17;
+				MARKETING_VERSION = 0.2.18;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -362,6 +476,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		075722456543A86B01A219EC /* Build configuration list for PBXNativeTarget "ShopYooTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2A3E2093595941FC9FC83FAC /* Debug */,
+				9F9B51BC11933EFD64770D81 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		42B8AC887E58F6838E69FDF8 /* Build configuration list for PBXNativeTarget "ShopYoo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
