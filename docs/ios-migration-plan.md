@@ -1,330 +1,600 @@
-# Rencana migrasi shop-yoo ke iOS
+# Rencana lengkap build iOS shop-yoo (Invois)
 
-Status dokumen: **rencana**. Tujuan: satu project yang menghasilkan APK
-Android dan aplikasi iOS dari sumber yang sama, sampai build iOS pertama
-berhasil dipasang di simulator dan perangkat.
+Status: **perencanaan**, 2026-12-26. Dokumen ini menggantikan rencana iOS awal
+(commit `6129a56`) dan disesuaikan dengan kondisi repo saat ini: aplikasi order
+dan laporan sudah menjadi layar utama Android, database sudah Room v17, dan
+laporan/export-import sudah dijalankan oleh Rust.
 
-Acuan arah produk: [`mvp-order-struk.md`](mvp-order-struk.md). Acuan Android:
-[`android-app-plan.md`](android-app-plan.md), [`release.md`](release.md).
+Acuan produk: [`mvp-order-struk.md`](mvp-order-struk.md),
+[`android-app-plan.md`](android-app-plan.md), [`release.md`](release.md),
+[`report-rust-db-plan.md`](report-rust-db-plan.md),
+[`laporan-import-export.md`](laporan-import-export.md).
+
+Tujuan akhir: satu repositori menghasilkan aplikasi Android dan iOS dari sumber
+yang sama, dengan build iOS yang bisa dijalankan di simulator, dipasang di
+perangkat, lalu dirilis lewat TestFlight/App Store.
 
 ## 1. Ringkasan keputusan
 
 | Keputusan | Pilihan | Alasan |
 | --- | --- | --- |
-| Strategi kode | Kotlin Multiplatform (KMP) dengan Compose Multiplatform (CMP) | Kode Kotlin dan UI Compose dipakai ulang, satu sumber untuk dua target |
-| UI iOS | Compose Multiplatform di dalam `UIViewController` | Layar yang sudah jadi tidak perlu ditulis ulang di SwiftUI |
-| Navigasi | Back stack Compose sendiri | Tidak bergantung pada Activity Android; tombol back iOS dipetakan ke back stack |
-| Database | Room KMP dengan driver SQLite | Skema dan migrasi yang sudah ada dipakai di kedua target |
-| DI | Manual composition root di `commonMain`; Hilt tetap Android-only | Hilt tidak mendukung iOS; logic tidak boleh bergantung pada Hilt |
-| Preferensi | DataStore KMP | API yang sama di Android dan iOS |
-| Engine kamera/AI | Tahap akhir, khusus Android | Media3 RTSP, JNI, dan ONNX Android tidak ada padanannya di iOS |
-| Kontak pelanggan | Daftar pelanggan tersimpan + input manual di iOS | Pemilih kontak sistem berbeda di tiap platform |
-| Bagikan struk | Intent Android; `UIActivityViewController` di iOS | Berbagi adalah API sistem |
-| Sinkronisasi server | Ktor + WorkManager di Android; scheduler sendiri di iOS | WorkManager tidak ada di iOS |
-| CI iOS | Runner macOS dengan Xcode | Build dan tanda tangan iOS wajib di macOS |
+| Strategi kode | Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP) | Domain, data, dan UI Compose dipakai ulang; Android dan iOS memakai satu codebase layar order |
+| UI iOS | CMP di dalam `UIViewController`; `iosApp` hanya shell SwiftUI | Layar order sudah ~90% Compose murni; tidak perlu menulis ulang UI di SwiftUI |
+| Modul lintas platform | Konversi `core:database`, `core:ui`, dan `feature:order` menjadi KMP **di tempat** | Ketiganya hampir bebas Android; paket, test, dan batas modul tetap dipertahankan |
+| Database | Room KMP + `BundledSQLiteDriver` di iOS | Skema dan 17 migrasi dipakai bersama; Rust `report-engine` membaca file SQLite yang sama |
+| DI | Composition root manual di `commonMain`; Hilt tetap Android-only | Hilt tidak mendukung iOS; `OrderRoute` sudah menerima repository lewat parameter |
+| Laporan & export/import | Rust `report-engine` lewat crate FFI ramping + UniFFI Swift | Logika laporan tetap satu sumber; crate iOS tidak menarik ONNX/RTSP/OpenH264 |
+| Integrasi Xcode | Direct integration (`embedAndSignAppleFrameworkForXcode`), framework statis | CocoaPods belum terpasang dan tidak diperlukan untuk KMP |
+| Kontak pelanggan | `CNContactPickerViewController` di iOS, fallback input manual/daftar tersimpan | Picker kontak iOS tidak memerlukan akses penuh ke Contacts |
+| Bagikan struk | PNG + `UIActivityViewController` di iOS; Android tetap Intent/FileProvider | Share sheet sistem adalah padanan paling dekat dengan alur WhatsApp saat ini |
+| Kamera/CCTV/AI | Tidak ikut iOS v1 | Media3 RTSP, JNI, dan ONNX Android tidak punya padanan langsung; fitur ini juga tidak dipanggil di entry Android saat ini |
+| CI iOS | Runner macOS dengan Xcode; signing lewat GitHub Secrets | Archive dan signing iOS wajib macOS |
 
-Versi acuan saat dokumen ini ditulis: Kotlin 2.3.21, AGP 8.13.2, KSP 2.3.14,
-Compose BOM 2025.06.01, Room 2.8.5, Coroutines 1.10.2, Serialization 1.9.0,
-Ktor 3.5.2, minSdk 29. Versi Compose Multiplatform, Lifecycle, Navigation, dan
-DataStore KMP dipilih saat migrasi dengan membaca dokumentasi resmi terbaru;
-jangan mengarang nomornya.
+Versi pustaka yang dipakai repo saat ini: Kotlin **2.3.21**, AGP **8.13.2**,
+KSP **2.3.14**, Compose BOM **2025.06.01**, Room **2.8.5**, Coroutines
+**1.10.2**, Serialization **1.9.0**, Ktor **3.5.2**, Hilt **2.58**, DataStore
+**1.3.0**, WorkManager **2.12.0**, Media3 **1.9.4**, Rust **1.96.0**, UniFFI
+**0.32.2**, `minSdk 29`, `compileSdk/targetSdk 36`.
 
-## 2. Kondisi saat ini
+Versi Compose Multiplatform, Room KMP, Lifecycle KMP, Navigation KMP, dan
+DataStore KMP **belum dipilih** di dokumen ini. Pilih dan pin di
+`android/gradle/libs.versions.toml` pada Tahap 0 setelah memverifikasi
+kecocokan dengan Kotlin 2.3.21, Xcode 27, dan Gradle yang dipakai. Jangan
+mengarang nomor versi.
 
-- `android/` berisi 13 modul Gradle: `app` dan `core:*`, `feature:*`.
-- UI memakai `androidx.compose` (Jetpack Compose), Material 3, dan
-  `material-icons-*`.
-- Room 2.8.5 + KSP, DataStore Preferences, WorkManager 2.12.0, Hilt 2.58.
-- `libcore_ffi.so` dibangun Rust dengan `cargo-ndk` untuk tiga ABI Android,
-  lalu dibungkus JNI/CMake di `app/src/main/cpp`.
-- Media3 1.9.4 untuk preview RTSP; ONNX Runtime Android untuk inferensi.
-- Seluruh build dan test memakai Gradle di Windows dengan Android SDK.
-- Tidak ada target iOS, Swift, atau Kotlin Multiplatform sama sekali.
+## 2. Kondisi repo saat ini (fakta)
 
-## 3. Prinsip migrasi
+### 2.1 Aplikasi Android
 
-1. **Android tetap hijau di setiap tahap.** Setiap perubahan harus lulus gate
-   Android yang ada sebelum lanjut.
-2. **Pindahkan kode, bukan tulis ulang.** Domain dan data dipindah apa adanya;
-   hanya dependensi platform yang diganti.
-3. **Satu concern per commit.** Ikuti aturan repo: satu task = satu commit
-   lewat `gitpush`.
-4. **Tiada angka tanpa bukti.** Setiap tahap punya gate yang bisa dijalankan;
-   tahap yang belum bisa diverifikasi ditulis "belum diverifikasi".
-5. **Jangan alienasi Android.** `expect/actual` dipakai hanya untuk API yang
-   benar-benar berbeda; sisanya tetap di `commonMain`.
+- Ada 13 modul Gradle di `android/`: `app`, lima `core:*`, dan tujuh
+  `feature:*`. Test Kotlin tercatat di 173 file.
+- Entry Android aktif ada di
+  [`MainActivity.kt`](../android/app/src/main/kotlin/id/warung/monitor/MainActivity.kt):
+  `setContent` langsung memanggil `OrderRoute(...)` (order/struk, katalog,
+  riwayat, pengaturan, laporan, export/import). `AppShell(...)` untuk alur
+  CCTV masih ada di file yang sama, tetapi **tidak dipanggil**.
+- `OrderRoute` sudah menerima repository sebagai parameter, sehingga menjadi
+  seam alami untuk composition root lintas platform.
+- `feature/order` berisi 33 file test; test murni (order state, tanggal, total,
+  filter, receipt wrap, report state) bisa dipindah ke `commonTest`. Test
+  Compose/Robolectric tetap di Android.
+- Database adalah `MonitorDatabase` Room **versi 17** dengan 17 migrasi.
+  Tabel order (`orders`, `order_items`, `store_settings`, `catalog_products`,
+  `catalog_meta`, `payment_methods`, `payment_method_meta`) ditambah tabel
+  CCTV lama agar skema tetap satu. Rust `report-engine` membuka file ini
+  read-only dengan `MIN_SCHEMA = 8`, `MAX_SCHEMA = 17`, dan `busy_timeout`.
+- Laporan, preview export, export JSONL/CSV, dan import dijalankan Rust
+  `report-engine`; Android memanggilnya lewat UniFFI (`RustReportEngine`,
+  `RustTransferEngine`).
 
-## 4. Arsitektur target
+### 2.2 Bagian yang sudah siap lintas platform
+
+Pemeriksaan import menunjukkan tiga modul yang dibutuhkan aplikasi order sangat
+dekat dengan KMP:
+
+| Modul | Kondisi | Ketergantungan Android |
+| --- | --- | --- |
+| `core:database` | Entity, DAO, dan migrasi Room | Hanya `MonitorDatabase.kt`: `Context`, `Room.databaseBuilder`, `SupportSQLiteDatabase` |
+| `core:ui` | Tema Material 3 | Hanya `Theme.kt`: `Build.VERSION.SDK_INT` dan dynamic color Android 12+ |
+| `feature:order` | Domain, repository, layar Compose | Terbatas pada file platform (lihat §2.4) dan `java.time`/`java.io.File` |
+
+`feature/order` **tidak** memakai `core:model` maupun `core:network`,
+`core:sync`, Hilt, atau WorkManager. Ini membuat irisan iOS v1 kecil dan
+terisolasi.
+
+### 2.3 Rust dan desktop
+
+- `rust-core/` berisi `stream-engine`, `ai-engine`, `spatial-engine`,
+  `report-engine`, dan `core-ffi`.
+- `report-engine` hanya memakai `chrono`, `chrono-tz`, `rusqlite` (bundled),
+  dan `thiserror`; tidak ada dependensi Android.
+- `core-ffi` saat ini juga menarik `ai-engine` (ONNX/`ort`) dan
+  `stream-engine` (`openh264`, opsional `retina`). Untuk iOS order sebaiknya
+  dibuat crate FFI baru yang hanya mengekspor `report-engine`, atau feature
+  gate `report` di `core-ffi`, agar binary iOS tidak membawa engine kamera.
+- `desktop/` adalah pembaca laporan Rust/egui (`eframe` + `rusqlite`). Desktop
+  tetap target terpisah dan **tidak** menjadi bagian build iOS.
+
+### 2.4 Titik platform yang harus dipisahkan di `feature/order`
+
+| File | API Android saat ini | Padanan iOS |
+| --- | --- | --- |
+| `data/ReceiptRenderer.kt` | `Bitmap`, `Canvas`, `Paint`, `FileProvider` | Renderer CoreGraphics/`UIGraphicsImageRenderer`; layout & wrap dibagi di `commonMain` |
+| `data/OrderShareHelper.kt` | `Intent.ACTION_SEND`, `ClipData`, `Toast` | `UIActivityViewController`, file PNG sementara |
+| `data/LogoImage.kt` | `BitmapFactory`, `Matrix`, `ExifInterface`, `Context`, `Uri` | `UIImage`/`CGImage`, `PHPicker`, normalisasi rotasi & downscale |
+| `ui/LogoPickerActions.kt` | `PickVisualMedia`, `TakePicture`, `FileProvider` | `PHPickerViewController`, `UIImagePickerController` |
+| `ui/OrdersScreen.kt` | `ContactsContract`, `READ_CONTACTS`, `PickContact`, `Toast` | `CNContactPickerViewController`; fallback input manual/daftar tersimpan |
+| `ui/OrderRoute.kt` | `ActivityResultContracts`, `CreateDocument`/`OpenDocument`, `OpenableColumns`, `BackHandler`, `Uri` | `UIDocumentPickerViewController`, navigasi/gesture back, path file |
+| `ui/OrderDatePicker.kt` | `androidx.compose.material3.DatePicker` | Verifikasi dukungan DatePicker di CMP; bila belum stabil, dialog tanggal custom/native |
+| `ui/StoreSettingsScreen.kt` | `Bitmap.asImageBitmap()` dari `LogoImage` | Decode byte PNG ke `ImageBitmap` CMP/Skia |
+| ±18 file domain/ui (termasuk `TimeFormat`) | `java.time.*`, `java.util.Locale` | `kotlinx-datetime` + helper nama bulan Indonesia |
+| `data/ReportTransferRepository.kt` | `java.io.File`, export lewat file descriptor SAF | File/path API KMP; tambah API export berbasis path di Rust |
+| `data/TransferWriter.kt` | `androidx.room.withTransaction` | Transaksi Room KMP (verifikasi API di Tahap 0) |
+
+### 2.5 Lingkungan kerja yang tersedia (2026-12-26)
+
+| Komponen | Status |
+| --- | --- |
+| Mesin | macOS Apple Silicon (M5) |
+| Xcode / Swift | Xcode **27.0**, Swift **6.4** |
+| Simulator | iOS **26.5** tersedia (iPhone 17 Pro/Pro Max/e/Air/17, iPad Pro/Air/mini) |
+| JDK | JDK 17 di `/opt/homebrew/opt/openjdk@17`; default `java` mesin adalah 21 → Gradle wajib memakai `JAVA_HOME` JDK 17 |
+| Rust | 1.96.0; target terpasang baru `aarch64-apple-darwin`; target iOS belum dipasang |
+| CocoaPods | Belum terpasang (tidak dipakai bila memilih direct integration) |
+| CI | `.github/workflows/release-apk.yml` hanya Android (`ubuntu-latest`, manual dispatch) |
+| Versi aplikasi | `android/version.properties`: `versionCode=22`, `versionName=0.2.16` |
+
+## 3. Arsitektur target
 
 ```text
 shop-yoo/
-  shared/                      # KMP, plugin multiplatform
-    src/
-      commonMain/kotlin/       # domain, data, UI, navigasi
-        domain/                # model, state, perhitungan total, format struk
-        data/                  # Room KMP, DAO, repository, renderer struk
-        ui/                    # layar Compose + tema
-        platform/              # expect: share, contacts, files, notifications
-      androidMain/kotlin/      # actual Android + Hilt + WorkManager + engine
-      iosMain/kotlin/          # actual iOS + UIActivityViewController + scheduler
-  android/                     # modul Android yang tersisa (app shell, engine)
-  iosApp/                      # Xcode project tipis
-    iosApp/
-      App.swift                # UIViewController dari ComposeUIViewController
-      Info.plist
-  rust-core/                   # tetap; tambah target iOS nanti
+  android/
+    app/                         # shell Android, Hilt, service, engine kamera
+    core/database/               # KMP: entity, DAO, migrasi, builder per platform
+    core/ui/                     # KMP: tema & komponen Compose
+    feature/order/               # KMP: domain, data, UI order/report + expect/actual
+      src/commonMain/kotlin/     # kode lintas platform
+      src/androidMain/kotlin/    # share, kontak, picker, renderer Android
+      src/iosMain/kotlin/        # implementasi iOS + MainViewController
+      src/commonTest/kotlin/     # test murni
+    core/model, core/network, core/sync, feature/{auth,cameras,home,onboarding,settings,tables}/
+                                 # tetap Android-only untuk alur CCTV/engine
+  iosApp/                        # Xcode project tipis
+    iosApp/App.swift             # UIViewControllerRepresentable -> MainViewController()
+    iosApp/Info.plist
+    iosApp/Assets.xcassets/      # AppIcon 1024x1024 opaque, AccentColor
+    iosApp/PrivacyInfo.xcprivacy
+  rust-core/
+    report-engine/               # tetap; inti laporan & transfer
+    report-ffi/                  # BARU: crate UniFFI ramping khusus report-engine
+    stream-engine/, ai-engine/, spatial-engine/, core-ffi/
+                                 # tetap untuk Android; tidak masuk iOS v1
+  tools/ios-build/               # skrip build Rust iOS + XCFramework (bila perlu)
 ```
 
-Batas modul:
+### 3.1 Alur runtime iOS
 
-- `shared` tidak boleh mengimpor `android.*` di `commonMain`.
-- Kode Android-only (kamera, JNI, ONNX, WorkManager, Hilt) tinggal di
-  `android/`.
-- `iosApp` hanya berisi titik masuk Swift dan konfigurasi Xcode.
+```text
+iosApp (SwiftUI)
+  -> MainViewController() [iosMain]
+     -> AppContainer [commonMain] (repository + ReportEngine + TransferEngine)
+        -> OrderRoute [commonMain]
+           -> Room KMP (BundledSQLiteDriver) ---> monitor.db
+           -> Rust report-engine (read-only) ---> laporan & preview transfer
+           -> Rust transfer import/export ---> JSONL / CSV
+           -> expect/actual iOS ---> share sheet, kontak, foto, dokumen
+```
 
-## 5. Pemetaan dependensi
+- **Satu penulis DB tetap Room (Kotlin).** Rust hanya membaca DB laporan dan
+  menyiapkan/mem-parse file transfer; tidak pernah menulis skema/tabel.
+- **File DB yang sama** dipakai Room dan Rust. Path DB diekspos oleh
+  `expect/actual` (Android: `context.getDatabasePath(NAME)`; iOS: path
+  Application Support/Documents milik Room).
+- **Android↔iOS tidak sinkron otomatis di v1.** Perpindahan data antardevice
+  memakai export/import JSONL yang sudah ada (dan tetap offline-first).
 
-| Sekarang (Android) | Target KMP | Catatan |
-| --- | --- | --- |
-| `androidx.compose.*` (BOM) | `org.jetbrains.compose` + material3 CMP | Material 3 ikut ekosistem CMP |
-| `material-icons-core/extended` | ikon CMP atau aset vektor | Cek ketersediaan ikon saat migrasi |
-| `androidx.activity:activity-compose` | tetap di `androidMain` | Hanya untuk entry Activity |
-| `androidx.lifecycle:*` | lifecycle multiplatform (Compose) | Untuk `ViewModel`/`collectAsStateWithLifecycle` |
-| Room 2.8.5 + KSP | Room KMP + SQLite driver per target | Skema dan migrasi dipakai bersama |
-| DataStore Preferences | DataStore multiplatform | Path file beda per platform |
-| WorkManager + Hilt Work | scheduler `expect/actual` | Android tetap WorkManager; iOS `BGTaskScheduler`/timer saat aktif |
-| Hilt | manual DI di `commonMain`; Hilt di `androidMain` | Hilt tidak mendukung iOS |
-| Media3 RTSP | tidak dimigrasi | Fitur kamera tetap Android |
-| ONNX Runtime Android | tidak dimigrasi | Inferensi tetap Android; iOS nanti `ort` Rust atau Core ML |
-| JNI/CMake `decoder_jni` | tidak dimigrasi | Bagian engine Android |
-| JUnit4 + Robolectric | `kotlin.test` di `commonTest`; Robolectric tetap Android | Robolectric tidak bisa mengukur teks nyata |
+### 3.2 Batas modul
 
-Pustaka KMP yang perlu ditambah ke `libs.versions.toml`: plugin
-`kotlin("multiplatform")`, plugin Compose Multiplatform, Compose Multiplatform,
-Lifecycle Compose KMP, Navigation Compose KMP, DataStore KMP, Room KMP, dan
-`kotlinx-coroutines-test` di `commonTest`.
+1. `commonMain` tidak boleh mengimpor `android.*`, `androidx.*` non-KMP,
+   `java.*`, atau API Hilt/WorkManager/Media3.
+2. `androidMain` memegang implementasi Android; `iosMain` memegang implementasi
+   iOS. Kode Android-only CCTV tidak dipindah ke modul KMP.
+3. Framework iOS dihasilkan dari modul `feature:order` (atau modul `shared`
+   tipis bila nanti diperlukan) dengan `baseName = "ShopYooShared"`; Swift
+   hanya perlu memanggil `MainViewController()` dan menerima `AppContainer`.
+4. `core:database` tetap menjadi satu-satunya pemilik skema Room; perubahan
+   skema wajib menaikkan `MonitorDatabase.VERSION` dan `MAX_SCHEMA` di
+   `rust-core/report-engine/src/db.rs` pada task yang sama (aturan AGENTS).
 
-## 6. Tahapan
+## 4. Pemetaan fitur iOS v1
 
-### Tahap 0 - Prasyarat dan baseline (tanpa kode)
+| Fitur | Android saat ini | iOS v1 | Catatan |
+| --- | --- | --- | --- |
+| Home + statistik + grafik harian | Compose + Room Flow | Ya | Data lokal, tanpa login |
+| Form order + katalog + custom item + qty | Compose | Ya | Termasuk pilih tanggal (masa depan boleh) |
+| Diskon, ongkir, pajak, pembayaran, instruksi | Compose | Ya | Perhitungan tetap di state bersama |
+| Riwayat + edit/hapus + filter | Compose + Room | Ya | Paging/keyset tetap ditangani Room |
+| Pengaturan toko + zona waktu + logo | Compose + Room BLOB | Ya | Logo berasal dari galeri/kamera |
+| Katalog & metode pembayaran | Compose + Room | Ya | Seed production tetap kosong; dev seed boleh |
+| Laporan transaksi & produk | Rust `report-engine` | Ya | Baca DB read-only; angka harus identik dengan Android |
+| Export CSV/JSONL & import/upsert | Rust + SAF | Ya | iOS memakai document picker + path file |
+| Share struk PNG | Android Canvas + Intent | Ya | iOS CoreGraphics + `UIActivityViewController` |
+| Pilih kontak pelanggan | `ContactsContract` + `PickContact` | Ya | `CNContactPickerViewController` + fallback manual |
+| Tema gelap/terang (default gelap) | Compose Material 3 | Ya | iOS memakai palet tetap; dynamic color Android tetap Android-only |
+| Kamera CCTV, mapping meja, onboarding, PIN, sync server, heartbeat, desktop pairing | Ada di kode Android (tidak aktif di entry order) | Tidak | Ditunda; lihat Tahap 10 |
 
-- [ ] Catat baseline Android hari ini: semua gate Kotlin hijau, daftar test
-      per modul, dan ukuran APK per ABI.
-- [ ] Siapkan Mac (Apple Silicon direkomendasikan) dengan Xcode versi stabil
-      terbaru yang didukung, JDK 17, dan CocoaPods.
-- [ ] Daftarkan Apple Developer team untuk build di perangkat fisik.
-- [ ] Buat `docs/ios-migration-log.md` untuk catatan progres (dibuat saat
-      tahap ini mulai).
+## 5. Kontrak `expect/actual`
 
-Gate: baseline tercatat; Mac bisa membuka simulator.
+Definisikan interface di `commonMain` dan implementasi di `androidMain`/
+`iosMain`; jangan menaruh tipe platform di signature UI.
 
-### Tahap 1 - Scaffold KMP di dalam repo
+| Kapabilitas | Kontrak usulan | Android | iOS |
+| --- | --- | --- | --- |
+| Bagikan struk | `suspend fun shareReceiptPng(bytes: ByteArray, fileName: String): Boolean` | FileProvider + Intent chooser | File sementara + `UIActivityViewController` |
+| Pilih logo | `suspend fun pickLogo(): ByteArray?` | PickVisualMedia / TakePicture + downscale | PHPicker / UIImagePicker + downscale |
+| Pilih kontak | `suspend fun pickContact(): ContactInfo?` | PickContact + ContactsContract | `CNContactPickerViewController` (nama + nomor) |
+| Pilih file import | `suspend fun openDocument(mime: String): PickedFile?` | `OpenDocument` + salin ke cache | `UIDocumentPickerViewController` + salin ke temp |
+| Simpan file export | `suspend fun saveDocument(name: String, mime: String, bytes: ByteArray): Boolean` | `CreateDocument` + `ParcelFileDescriptor` | `UIDocumentPickerViewController(forExporting:)` atau share sheet |
+| Path DB | `fun databasePath(): String` | `getDatabasePath(NAME)` | Path Room iOS |
+| Renderer struk | `expect fun renderReceiptPng(layout: ReceiptLayout, logo: ByteArray?): ByteArray?` | Canvas/Bitmap Android | CoreGraphics/`UIGraphicsImageRenderer` |
+| Info aplikasi | `expect fun appVersion(): String` / `devMode(): Boolean` | `BuildConfig` | `Info.plist` (versi dibaca dari build setting) |
+| Back | callback/route back di `commonMain` | `BackHandler` Android | tombol back UI + gesture; tidak bergantung `BackHandler` Android |
+| Tema | `MonitorTheme(darkTheme)` | dynamic color Android 12+ | palet `LightColors`/`DarkColors` |
+| Jam | `expect fun nowMillis(): Long` | `System.currentTimeMillis()` | `NSDate`/`kotlin.time` |
+| Token server (nanti) | `TokenStore` | Keystore Android | Keychain iOS |
 
-- [ ] Buat modul `shared` dengan plugin `kotlin("multiplatform")`.
-- [ ] Target: `androidTarget()`, `iosArm64()`, `iosSimulatorArm64()`, dan
-      `iosX64()` bila simulator Intel masih dipakai.
-- [ ] Tambahkan hierarki source set default: `commonMain`, `androidMain`,
-      `iosMain`, `commonTest`.
-- [ ] Tambahkan plugin Compose Multiplatform pada `shared`.
-- [ ] Android tetap build: `:app:assembleDebug` hijau.
+### 5.1 Tanggal dan teks Indonesia
 
-Gate: `:shared:allTests` (di Mac) dan `:app:assembleDebug` (Windows) hijau.
+- Ganti `java.time` di kode bersama dengan `kotlinx-datetime` (atau waktu
+  epoch millis + helper `kotlinx-datetime`).
+- Format `dd MMM yyyy HH:mm` dengan locale `id-ID` harus menghasilkan teks
+  yang sama di kedua platform (`Jan`, `Feb`, ..., `Des`, `Agu`). Jangan
+  bergantung pada locale sistem; sediakan helper nama bulan Indonesia di
+  `commonMain` dan uji di `commonTest`.
+- Picker tanggal harus tetap mengizinkan **hari masa depan** (pre-order) dan
+  mempertahankan jam order lama saat mengedit; test `OrderDateTest` dan
+  `OrderDateRowTest` dipindah ke `commonTest`/test UI yang sesuai.
 
-### Tahap 2 - Domain ke `commonMain`
+### 5.2 Ikon dan aset iOS
 
-- [ ] Pindah `feature/order/domain/*` (OrderState, StoreSettings,
-      OrderShare, HistoryFilter, HomeStats, PaymentMethod, TimeZoneSetting,
-      UtcStorage) ke `shared/commonMain`.
-- [ ] Ganti `java.time` dengan `kotlinx-datetime` di `commonMain`
-      (`Instant`, `LocalDate`, `TimeZone`), atau tetap `java.time` di
-      `androidMain` dan `expect/actual` untuk iOS.
-- [ ] Pindah test domain ke `commonTest` dengan `kotlin.test`.
-- [ ] Android tetap memakai kode yang sama dari `shared`.
+- iOS memakai AppIcon **1024×1024 PNG opaque tanpa alpha** dan tanpa sudut
+  membulat (iOS yang memotong). Sumber `desktop/assets/icon.png` saat ini
+  256×256 dengan sudut transparan; buat master 1024×1024 full-bleed dengan
+  warna/logo yang sama, bukan sekadar upscale transparan.
+- Jangan menambah blur/background baru yang tidak terlihat di Android; ikuti
+  keputusan ikon terbaru di [`app-icon-plan.md`](app-icon-plan.md).
+- Nama aplikasi iOS default `Invois` (sesuai nama produk), bundle id diusulkan
+  `id.warung.monitor` (atau `id.warung.monitor.ios` bila sudah dipakai).
 
-Gate: `OrderStateTest`, `StoreSettingsTest`, `HomeStatsTest`,
-`TimeZoneSettingTest`, `OrderMathTamperTest` hijau di `commonTest`, dan
-`:app:testDebugUnitTest` tetap hijau.
+## 6. Tahapan implementasi
 
-### Tahap 3 - UI ke Compose Multiplatform
+Setiap tahap wajib menjaga gate Android yang ada tetap hijau. Estimasi
+berasumsi satu developer yang sudah mengenal repo; tambahkan buffer untuk
+ketergantungan Apple.
 
-- [ ] Ganti import `androidx.compose.*` dengan `org.jetbrains.compose.*`
-      untuk UI di `shared`.
-- [ ] Pindah layar order: `OrdersScreen`, `HomeOrdersScreen`,
+### Tahap 0 — Validasi toolchain dan spike (2–4 hari)
+
+Tujuan: membuktikan kombinasi versi yang dipilih benar-benar bisa membangun
+Compose + Room KMP + Rust di simulator sebelum memindahkan kode produksi.
+
+- [ ] Pastikan akun Apple Developer/team ID tersedia (minimal untuk device
+      test; TestFlight butuh program berbayar) dan tentukan bundle id.
+- [ ] Pasang target Rust iOS:
+      `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+- [ ] Pastikan Gradle memakai JDK 17:
+      `JAVA_HOME=/opt/homebrew/opt/openjdk@17` (default mesin JDK 21).
+- [ ] Buat branch/worktree spike KMP kecil di luar perubahan produksi: satu
+      layar Compose CMP berjalan di iPhone 17 Pro simulator iOS 26.5.
+- [ ] Verifikasi Room KMP + `BundledSQLiteDriver` di simulator: buat DB, tulis
+      satu baris, buka ulang, baca kembali.
+- [ ] Verifikasi `report-engine` dapat dikompilasi untuk
+      `aarch64-apple-ios-sim`, menghasilkan staticlib, dan fungsi sederhana
+      bisa dipanggil dari Swift lewat UniFFI.
+- [ ] Cek API CMP yang dipakai UI order: `DatePicker`/`DatePickerDialog`,
+      `rememberSaveable`, ikon Material, `ImageBitmap`, input teks, dan
+      navigasi back. Catat hasilnya.
+- [ ] Pin versi CMP, Room KMP, Lifecycle/Navigation KMP, dan SQLite ke
+      `libs.versions.toml`; catat di `docs/ios-migration-log.md` (dibuat di
+      tahap ini).
+- [ ] Putuskan: lanjut CMP, atau fallback KMP data + SwiftUI bila ada blocker
+      yang tidak bisa diatasi dalam 1 hari kerja.
+
+Gate: aplikasi spike tampil di simulator iOS; build Rust iOS sukses; versi
+terpin; `./gradlew :app:assembleDebug` Android tetap hijau.
+
+### Tahap 1 — Fondasi KMP dan domain bersama (3–5 hari)
+
+- [ ] Ubah `core:database`, `core:ui`, dan `feature:order` menjadi modul KMP
+      dengan target `androidTarget()`, `iosArm64()`, `iosSimulatorArm64()`
+      (tambahkan `iosX64()` hanya bila simulator Intel diperlukan).
+- [ ] Tambahkan source set `commonMain`, `androidMain`, `iosMain`,
+      `commonTest`; biarkan modul Android-only memakai target Android.
+- [ ] Hapus dependensi `core:database -> core:model` yang tidak dipakai, agar
+      modul database tidak menarik tipe CCTV yang belum KMP.
+- [ ] Pindahkan domain murni `feature/order/domain` dan test murni ke
+      `commonMain`/`commonTest`.
+- [ ] Ganti `java.time`/`Locale` dengan `kotlinx-datetime` + helper bulan
+      Indonesia; ganti `java.io.File` di repository dengan API file KMP.
+- [ ] Pisahkan `MonitorTheme`: palet tetap di `commonMain`, dynamic color
+      Android di `androidMain`.
+- [ ] Tambahkan `OrderRoute` entry yang bisa dipanggil dari Android dan iOS.
+
+Gate: test domain (`OrderStateTest`, `OrderMathTamperTest`, `HomeStatsTest`,
+`OrderDateTest`, `TimeZoneSettingTest`, `StoreSettingsTest`, `QtyInputTest`,
+`MoneyInputTest`, `ReceiptWrapTest`) hijau di `commonTest` dan simulator iOS;
+semua test Android tetap hijau.
+
+### Tahap 2 — Room KMP dan lapisan data (4–7 hari)
+
+- [ ] Pindahkan entity, DAO, dan `MonitorDatabase` ke `commonMain`; buat
+      builder `expect/actual` (Android `Context`/Room builder; iOS
+      `BundledSQLiteDriver` + path).
+- [ ] Port 17 migrasi dari `SupportSQLiteDatabase` ke API migrasi Room KMP
+      (`SQLiteConnection`/`execSQL` sesuai versi terpin). Jangan mengubah
+      urutan/versi skema.
+- [ ] Jalankan `MonitorDatabaseMigrationTest` dan upgrade test 1..17 di
+      Android **dan** simulator iOS; verifikasi `PRAGMA user_version = 17`
+      dan file skema Room.
+- [ ] Pindahkan `RoomOrderRepository`, `OrderMapper`, `CatalogRepository`,
+      `PaymentMethodRepository`, `StoreSettingsDao`, dan `TransferWriter` ke
+      `commonMain`; verifikasi transaksi/`withTransaction` KMP.
+- [ ] Ekspos path DB yang sama ke `ReportEngine` dan pastikan Rust bisa
+      membaca DB Room iOS (uji read-only + WAL/`busy_timeout`).
+
+Gate: order tersimpan dan terbaca ulang setelah app ditutup di simulator iOS;
+migrasi 1..17 lulus di kedua platform; Rust bisa membaca DB dan menemukan
+order.
+
+### Tahap 3 — UI Compose Multiplatform (5–8 hari)
+
+- [ ] Ganti import `androidx.compose.*` menjadi API CMP (`org.jetbrains.compose.*`)
+      untuk `core:ui` dan `feature:order`.
+- [ ] Pindahkan layar order: `HomeOrdersScreen`, `OrdersScreen`,
       `OrderHistoryScreen`, `CatalogScreen`, `StoreSettingsScreen`,
-      `PaymentMethodsScreen`, `StoreLogoScreen`, komponen, dan
-      `OrderColors`.
-- [ ] Ganti `Icons.Filled/Outlined` ke ikon yang tersedia di CMP, atau
-      `painterResource` aset vektor.
-- [ ] Ganti `rememberSaveable` dengan versi CMP bila tersedia; bila tidak,
-      `remember` + `Saver` manual.
-- [ ] Pemilih logo toko lewat `expect pickImage()`: Android
-      `ActivityResultContracts`, iOS `PHPickerViewController`.
+      `PaymentMethodsScreen`, `StoreLogoScreen`, `ReportScreen`,
+      `ReportTransferSheet`, komponen, dan `OrderColors`.
+- [ ] Ganti `Context`/`LocalContext`/`Uri`/`BackHandler`/`Bitmap` di UI
+      bersama dengan parameter/callback platform.
+- [ ] Tangani `ImageBitmap` logo (decode byte) dan `DatePickerDialog` sesuai
+      hasil spike; pertahankan `testTag` yang sudah ada.
+- [ ] Pertahankan tampilan gelap default dan mode terang; cek safe area iOS,
+      keyboard, dan ukuran teks.
 
-Gate: layar order tampil di Android lewat modul `shared`; test Compose
-Android (`createComposeRule`) tetap hijau.
+Gate: alur order lengkap berjalan di simulator iOS: Home, buat order, pilih
+tanggal (termasuk masa depan), simpan, edit, riwayat, pengaturan, katalog,
+pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
 
-### Tahap 4 - Entry point iOS dan Xcode
+### Tahap 4 — Xcode shell, entry point, DI, dan ikon (2–4 hari)
 
-- [ ] Tambahkan `shared/src/iosMain/.../MainViewController.kt`:
-      `fun MainViewController() = ComposeUIViewController { App() }`.
-- [ ] Buat `iosApp/iosApp.xcodeproj` dengan target aplikasi SwiftUI tipis:
-      `App.swift` membungkus `MainViewController` lewat
-      `UIViewControllerRepresentable`.
-- [ ] Tambahkan run script build phase yang memanggil
-      `./gradlew :shared:embedAndSignAppleFrameworkForXcode`.
-- [ ] Atur bundle id (`id.warung.monitor`), deployment target iOS (versi
-      stabil yang didukung CMP), dan orientation.
+- [ ] Buat `AppContainer` manual di `commonMain` yang menyusun database, DAO,
+      repository, `ReportEngine`, dan `TransferEngine`.
+- [ ] Tambahkan `iosMain/MainViewController.kt`:
+      `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`.
+- [ ] Buat `iosApp/iosApp.xcodeproj` dengan `App.swift`
+      (`UIViewControllerRepresentable`), `Info.plist`, dan build phase yang
+      memanggil `./gradlew :feature:order:embedAndSignAppleFrameworkForXcode`
+      (atau task framework yang disepakati).
+- [ ] Atur deployment target iOS (pilih dan catat setelah verifikasi CMP;
+      jangan mengarang minimum), bundle id, orientasi, nama aplikasi, dan
+      launch screen.
+- [ ] Buat `Assets.xcassets/AppIcon.appiconset` 1024×1024 opaque; cek tidak
+      ada alpha/transparansi.
+- [ ] Samakan sumber versi dengan `android/version.properties` (lihat §7).
 
-Gate: aplikasi kosong dengan tema warung terbuka di simulator iOS.
+Gate: aplikasi iOS terbuka di simulator, semua layar bisa dinavigasi, data
+tersimpan setelah relaunch, ikon tampil benar.
 
-### Tahap 5 - Database Room KMP
+### Tahap 5 — Kapabilitas platform iOS (4–7 hari)
 
-- [ ] Pindahkan entity, DAO, dan `MonitorDatabase` ke `commonMain`.
-- [ ] Driver: `AndroidSQLiteDriver` di `androidMain`; driver SQLite Native
-      di `iosMain`.
-- [ ] Pindah semua migrasi `MIGRATION_*` apa adanya dan uji naik versi 1..14
-      di kedua target.
-- [ ] Pindah `RoomOrderRepository`, `OrderMapper`, `CatalogRepository`, dan
-      `StoreSettingsDao` ke `commonMain`.
+- [ ] Pisahkan layout/word-wrap struk ke `commonMain`; implementasikan
+      `ReceiptRenderer` iOS dengan CoreGraphics/`UIGraphicsImageRenderer`
+      (font monospace, logo, warna `#F8F8F6`, lebar yang sama).
+- [ ] Implementasikan share PNG lewat `UIActivityViewController`; pastikan
+      nama file dan MIME benar.
+- [ ] Implementasikan logo picker (PHPicker + UIImagePicker, downscale,
+      koreksi orientasi EXIF) dan penyimpanan PNG BLOB.
+- [ ] Implementasikan pemilih kontak (`CNContactPickerViewController`) atau
+      fallback input manual; normalisasi nomor ke `62...` sama seperti
+      Android.
+- [ ] Implementasikan import/export dokumen (`UIDocumentPickerViewController`
+      + path temp) dan sesuaikan Rust FFI: tambahkan **export berbasis path**
+      atau file handle KMP; Android tetap memakai SAF fd.
+- [ ] Tambahkan `Info.plist` usage description yang benar (Photos/Camera/
+      Contacts hanya bila fitur memakainya), permission ditolak harus
+      menghasilkan pesan jelas tanpa crash.
+- [ ] Ganti Toast Android dengan snackbar/alert iOS.
 
-Gate: `MonitorDatabaseMigrationTest` jalan di Android dan simulator iOS;
-data pesanan tetap terbaca setelah reopen.
+Gate: share struk PNG ke WhatsApp/aktivitas lain; pilih kontak; pilih logo
+galeri/kamera; export JSONL/CSV lalu import ulang dengan hasil sama; semua
+skenario batal/izin ditolak aman.
 
-### Tahap 5.5 - Navigasi
+### Tahap 6 — Rust laporan dan transfer di iOS (3–5 hari)
 
-- [ ] Ganti navigasi berbasis Activity/Intent dengan back stack Compose di
-      `commonMain` (Navigation 3 KMP atau sealed route sederhana).
-- [ ] Petakan tombol back Android (`BackHandler`) dan back iOS ke back stack
-      yang sama.
+- [ ] Buat crate baru `rust-core/report-ffi` yang hanya mengekspor
+      `report-engine` lewat UniFFI (tanpa `ai-engine`, `stream-engine`,
+      `spatial-engine`). Alternatif: feature `report` di `core-ffi`.
+- [ ] Build staticlib untuk `aarch64-apple-ios` (device) dan
+      `aarch64-apple-ios-sim` (simulator), lalu gabungkan menjadi
+      `ReportFFI.xcframework` (`xcodebuild -create-xcframework`).
+- [ ] Generate binding Swift dengan `uniffi-bindgen` 0.32.2, masukkan ke
+      target Xcode, dan hubungkan framework ke `iosApp`.
+- [ ] Implementasikan `ReportEngine`/`TransferEngine` iOS di `iosMain`
+      memakai binding Swift; teruskan error sebagai pesan Indonesia yang
+      sama, dan hormati cancel token.
+- [ ] Uji paritas: pakai DB fixture yang sama (skema 17) di Android dan iOS,
+      bandingkan hasil `summarizeFromDb`/`summarizeFromDbBounds` (transaksi,
+      produk, total harian) dan hasil export JSONL/CSV.
+- [ ] Pastikan guard `MIN_SCHEMA`/`MAX_SCHEMA` di `report-engine` tetap
+      sinkron dengan `MonitorDatabase.VERSION`.
 
-Gate: semua layar order bisa dibuka dan ditutup di kedua platform tanpa
-kehilangan state.
+Gate: angka laporan Android = iOS untuk fixture yang sama; export/import
+round-trip lulus; build Rust iOS masuk Xcode tanpa error.
 
-### Tahap 6 - Preferensi dan DI
+### Tahap 7 — Test, paritas, dan QA (4–6 hari)
 
-- [ ] Pindah `StoreSettingsAutosave` dan preferensi lain ke DataStore KMP.
-- [ ] Buat composition root `commonMain` (`AppContainer`) yang membuat
-      database, repository, dan settings store.
-- [ ] Android memasukkan `AppContainer` dari Hilt; iOS membuatnya di
-      `App.swift`.
-- [ ] Pastikan autosave debounce tidak mengembalikan cursor ke posisi lama
-      (regresi kursor yang sudah pernah diperbaiki).
+- [ ] Pindahkan test murni ke `commonTest`; pertahankan test
+      Robolectric/Compose Android.
+- [ ] Tambahkan test iOS simulator untuk migration, domain, report, dan
+      receipt layout.
+- [ ] Tambahkan XCUITest smoke: buat order, pilih tanggal (termasuk masa
+      depan), simpan, buka riwayat, buka laporan, export/import.
+- [ ] Uji manual: mode gelap/terang, WITA/WIB/WIT, format bulan Indonesia,
+      teks panjang/wrap, order lama diedit tanpa menggeser tanggal, katalog
+      besar, data besar, rotasi/perangkat kecil, offline.
+- [ ] Uji kinerja awal (startup, buka DB, laporan 1 tahun) dan bandingkan
+      dengan Android; catat angka apa adanya.
+- [ ] Regression penuh gate Android.
 
-Gate: pengaturan toko tersimpan dan terbaca ulang di kedua platform.
+Gate: checklist QA lulus; tidak ada bug P0/P1; test Android dan iOS hijau.
 
-### Tahap 7 - Kapabilitas platform dengan `expect/actual`
+### Tahap 8 — CI macOS dan kebijakan versi (2–4 hari)
 
-| Fungsi | Android (`androidMain`) | iOS (`iosMain`) |
+- [ ] Tambah `.github/workflows/ios.yml` (manual dispatch + PR check) di
+      runner macOS dengan Xcode yang mendukung project; bila image hosted
+      belum memuat Xcode 27, pakai self-hosted Mac.
+- [ ] Langkah CI: checkout, JDK 17, Rust 1.96 + target iOS, cache Cargo/
+      Gradle, build `ReportFFI.xcframework`, `xcodebuild` untuk simulator
+      test, lalu `archive`/export IPA saat release.
+- [ ] Simpan signing iOS di GitHub Secrets: sertifikat `.p12` base64 +
+      password, provisioning profile base64, Apple Team ID, dan App Store
+      Connect API key. Jangan commit file signing.
+- [ ] Sinkronkan versi: `android/version.properties` menjadi sumber tunggal;
+      `CFBundleShortVersionString = versionName`,
+      `CFBundleVersion = versionCode` (atau build number monoton yang
+      dijamin naik). Setiap build iOS/Android wajib menaikkan keduanya
+      (AGENTS §4 butir 19).
+- [ ] Tambahkan langkah cleanup material signing di CI (`if: always()`).
+
+Gate: job Android dan iOS hijau di CI; archive simulator/device berhasil;
+versi Android dan iOS sama; tidak ada secret bocor di log/artifact.
+
+### Tahap 9 — TestFlight dan rilis pertama (2–4 hari + review Apple)
+
+- [ ] Daftarkan App ID/bundle id dan aktifkan kapabilitas yang diperlukan di
+      Apple Developer/App Store Connect.
+- [ ] Siapkan signing distribution + provisioning profile; archive dan
+      upload ke TestFlight.
+- [ ] Isi metadata App Store: nama, deskripsi, kategori, screenshot
+      (iPhone 6.7"/6.1", iPad bila didukung), kebijakan privasi, dukungan,
+      usia, export compliance.
+- [ ] Isi `PrivacyInfo.xcprivacy` dengan jujur (data lokal; tidak ada
+      analytics/tracking; kontak/foto hanya bila dipakai).
+- [ ] Uji build TestFlight di perangkat fisik: order, laporan, share PNG,
+      export/import, dark/light, tanggal.
+- [ ] Catat batasan iOS v1 (tanpa CCTV/sync) di catatan rilis.
+
+Gate: build TestFlight terpasang dan alur inti lulus di perangkat; siap
+submit App Store bila diminta.
+
+### Tahap 10 — Opsional: kamera/CCTV di iOS (di luar v1, estimasi 3–6 minggu)
+
+Jangan mulai sebelum order/report iOS stabil. Prasyarat:
+
+- [ ] `stream-engine`, `spatial-engine`, `ai-engine` bisa dikompilasi untuk
+      iOS (Core ML atau `ort` Rust) dan `core-ffi` dipecah per fitur.
+- [ ] Pilih transport RTSP/HLS yang didukung iOS; tangani background/foreground
+      service sesuai aturan Apple.
+- [ ] Verifikasi ulang kontrak event dan schema `table_logs`/`outbox`.
+- [ ] UI kamera/mapping memakai CMP atau native; uji di perangkat nyata.
+
+Gate: fitur CCTV iOS tidak mengubah kontrak Android/Rust dan tidak
+menurunkan kualitas order/report.
+
+## 7. Versi, signing, dan rahasia
+
+| Aspek | Android | iOS |
 | --- | --- | --- |
-| `shareReceipt(uri)` | `Intent.ACTION_SEND` + FileProvider | `UIActivityViewController` |
-| `pickImage()` | `ActivityResultContracts.PickVisualMedia` | `PHPickerViewController` |
-| `pickContact()` | `ActivityResultContracts.PickContact` | daftar pelanggan tersimpan + input manual |
-| `saveReceiptFile()` | cache + FileProvider | dokumen aplikasi + share sheet |
-| `notification()` | NotificationCompat | `UNUserNotificationCenter` |
-| `backgroundSync()` | WorkManager | `BGTaskScheduler` + timer saat aktif |
-| `now()` | `System.currentTimeMillis()` | `NSDate` |
+| Identitas | `applicationId id.warung.monitor` | bundle id yang didaftarkan di Apple (usul `id.warung.monitor`) |
+| Sumber versi | `android/version.properties` (auto-bump per build) | `CFBundleShortVersionString` = `versionName`; `CFBundleVersion` = `versionCode` |
+| Signing lokal | `android/keystore.properties` (git-ignored) | Xcode automatic signing / Development Team |
+| Signing CI | `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` | `IOS_CERT_P12_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, App Store Connect API key |
+| Aturan | Jangan commit keystore/secret | Jangan commit `.p12`, profile, atau API key; keystore Android tidak bisa/dipakai untuk iOS |
 
-Gate: struk bisa dibagikan dari iOS ke aplikasi lain, dan `ReceiptWrapTest`
-(kini pure Kotlin) berjalan di `commonTest`.
+Kebijakan versi: setiap build APK/AAB **dan** build iOS wajib menaikkan versi
+keduanya (AGENTS §4 butir 19). Build iOS tidak boleh mempertahankan
+`CFBundleVersion` dari build sebelumnya; Apple juga menolak upload dengan
+build number yang sudah dipakai.
 
-### Tahap 8 - Sinkronisasi opsional
-
-- [ ] Pindah `core:sync` (Ktor engine, DTO, backoff) ke `commonMain`.
-- [ ] WorkManager hanya di `androidMain`; iOS memakai scheduler sendiri yang
-      memanggil `SyncRunner` yang sama.
-- [ ] DataStore endpoint/token tetap KMP; token disimpan di Keychain di iOS
-      (target berikutnya: Keystore Android).
-
-Gate: test sync (retry ladder, debounce, clamp) hijau di `commonTest`.
-
-### Tahap 9 - Kamera, AI, dan engine (di luar target awal iOS)
-
-Fitur kamera CCTV (Media3 RTSP, JNI, ONNX) tetap Android. Bila nanti
-dibutuhkan di iOS:
-
-- [ ] Build `rust-core` untuk `aarch64-apple-ios` dan
-      `aarch64-apple-ios-sim` dengan `cargo build --target`.
-- [ ] Buat binding UniFFI Swift dan framework statis.
-- [ ] Pilih inferensi: `ort` Rust untuk iOS atau Core ML.
-
-Gate: aplikasi iOS tetap berjalan penuh tanpa fitur ini; fitur kamera
-ditandai "Android saja" di UI iOS.
-
-### Tahap 10 - Test dan CI
-
-- [ ] Pindah test murni (domain, struk, format) ke `commonTest`.
-- [ ] Pertahankan test Robolectric/Compose Android di modul Android.
-- [ ] Tambahkan test iOS: `ComposeUiTest` di simulator atau snapshot struk
-      bila memungkinkan.
-- [ ] Tambahkan workflow CI: Windows untuk Android, `macos-latest` untuk iOS
-      (`xcodebuild` ke simulator).
-
-Gate: dua job CI hijau; tidak ada test Android yang dihapus.
-
-### Tahap 11 - Rilis iOS pertama
-
-- [ ] Atur signing Xcode (team + provisioning profile).
-- [ ] `xcodebuild -scheme iosApp -destination 'generic/platform=iOS' archive`.
-- [ ] Pasang lewat TestFlight atau simulator/perangkat dengan kabel.
-- [ ] Catat ukuran aplikasi, versi iOS minimum, dan daftar fitur yang ada.
-
-Gate: aplikasi iOS bisa membuat pesanan, menyimpan ke Room, membuka riwayat,
-mengubah pengaturan toko, dan membagikan struk PNG.
-
-## 7. Risiko dan mitigasi
+## 8. Risiko dan mitigasi
 
 | Risiko | Dampak | Mitigasi |
 | --- | --- | --- |
-| Toolchain KMP/CMP bergerak cepat | Konfigurasi cepat usang | Ikuti dokumen resmi, pin versi di `libs.versions.toml` |
-| API `androidx` terselip di UI | Build iOS gagal di `commonMain` | Gate compile per tahap; grep `androidx.` di `shared/commonMain` |
-| Room migrasi berbeda di iOS | Data hilang atau crash | Jalankan `MonitorDatabaseMigrationTest` di kedua target |
-| Back stack berbeda Android/iOS | Layar tidak bisa ditutup | Satu back stack di `commonMain`, back platform dipetakan |
-| Kontak/berbagi beda API | Fitur hilang di iOS | `expect/actual` dengan fallback yang jelas |
-| Tidak ada Mac di lingkungan kerja | Build iOS tidak bisa lokal | CI macOS; Windows hanya Android dan `commonTest` |
-| Modul engine Android menarik kode ke Android | `shared` tidak bisa compile iOS | Android-only tetap di `android/`, bukan `shared` |
-| Hilt mengikat ke Android | Logic bergantung DI Android | Composition root manual di `commonMain` |
+| Versi CMP/Room KMP belum cocok dengan Kotlin 2.3.21/Xcode 27 | Build iOS tidak jalan | Spike Tahap 0; pin versi setelah verifikasi; siapkan fallback SwiftUI |
+| Migrasi Room KMP berbeda dari `SupportSQLiteDatabase` | Data/migrasi rusak | Port 17 migrasi + test 1..17 di dua platform; jangan pakai destructive migration |
+| Rust membaca DB Room iOS saat WAL/busy | Laporan gagal/timeout | `busy_timeout`, buka read-only, test DB nyata di simulator; tidak menulis dari Rust |
+| `java.time`/locale Indonesia berbeda hasil | Tanggal/laporan selisih | Satu helper format di `commonMain`; test bulan Indonesia dan WITA/WIB/WIT |
+| Renderer struk Android vs CoreGraphics berbeda | Share PNG terlihat beda | Pisahkan layout ke commonMain; golden test teks/ukuran; QA visual |
+| API export Rust memakai file descriptor Android | Export iOS tidak bisa | Tambah export berbasis path/file KMP; Android tetap wrapper SAF |
+| Kontak/permission iOS berbeda | Fitur pelanggan hilang | `CNContactPickerViewController` + fallback manual; uji izin ditolak |
+| `core-ffi` menarik ONNX/RTSP ke iOS | Binary besar/gagal compile | Crate `report-ffi` ramping atau feature gate; build XCFramework khusus |
+| Apple Developer/TestFlight lambat | Rilis tertunda | Daftar akun dan App ID di Tahap 0; CI signing disiapkan paralel |
+| App Review menolak (privacy/icon/metadata) | Rilis ditunda | `PrivacyInfo.xcprivacy`, usage description jujur, ikon 1024 opaque, catatan review yang jelas |
+| CI macOS mahal/tidak tersedia | Build otomatis terhambat | Cache Cargo/Gradle; fallback self-hosted Mac; release manual bila perlu |
+| Modul Android CCTV ikut berubah | Regression Android | Batas modul ketat; gate Android di setiap tahap; tidak memindahkan kode CCTV |
 
-## 8. Urutan eksekusi dan gate ringkas
+## 9. Definition of Done iOS v1
 
-| Tahap | Hasil | Gate | Bisa dikerjakan dari Windows? |
+1. `xcodebuild` untuk simulator iOS sukses dari repo bersih, dan
+   `./gradlew :app:assembleDebug` Android tetap hijau.
+2. Aplikasi iOS berjalan di simulator dan perangkat fisik (atau TestFlight)
+   dengan alur inti: Home, buat order, pilih tanggal termasuk masa depan,
+   simpan, edit, riwayat, pengaturan toko/logo, katalog, pembayaran, laporan.
+3. Laporan dan export/import di iOS memakai Rust `report-engine` dan
+   menghasilkan angka yang sama dengan Android untuk fixture yang sama.
+4. Share struk PNG, pilih kontak, pilih logo, export/import file bekerja di
+   iOS; batal/izin ditolak tidak menyebabkan crash.
+5. Migrasi Room 1..17 lulus di Android dan iOS; `PRAGMA user_version = 17`.
+6. Tidak ada kode `android.*`/`java.*` di source set `commonMain`.
+7. CI Android dan iOS hijau; versi `versionName`/`versionCode` Android dan
+   iOS sama dan naik setiap build; tidak ada secret di repo/artifact.
+8. Build TestFlight (atau archive IPA) tersedia dan lolos smoke test di
+   perangkat; batasan iOS v1 (tanpa CCTV/sync) terdokumentasi.
+
+## 10. Estimasi dan urutan eksekusi
+
+| Milestone | Tahap | Estimasi | Hasil minimum |
 | --- | --- | --- | --- |
-| 0 | Baseline + Mac | Simulator terbuka | Sebagian |
-| 1 | Modul `shared` KMP | `:shared:allTests` | Tidak (butuh Mac) |
-| 2 | Domain di `commonMain` | Test domain | Ya (compile Android) |
-| 3 | UI Compose Multiplatform | Layar order tampil | Ya (Android) |
-| 4 | Xcode project | Aplikasi kosong di iOS | Tidak |
-| 5 | Room KMP | Migrasi 1..14 kedua target | Tidak |
-| 5.5 | Navigasi back stack | Semua layar | Ya |
-| 6 | DataStore + DI | Settings persist | Ya |
-| 7 | `expect/actual` platform | Share struk iOS | Tidak |
-| 8 | Sync KMP | Test sync | Ya |
-| 9 | Engine (opsional) | Aplikasi penuh tanpa engine | Ya |
-| 10 | CI dua platform | Dua job hijau | Sebagian |
-| 11 | Rilis iOS pertama | Archive + instal | Tidak |
+| M0 | 0 | 2–4 hari | Keputusan CMP/SwiftUI + versi terpin + spike simulator |
+| M1 | 1 | 3–5 hari | Domain & test bersama jalan di iOS |
+| M2 | 2 | 4–7 hari | Room KMP + migrasi 1..17 lulus dua platform |
+| M3 | 3 | 5–8 hari | UI order tampil di simulator dengan stub platform |
+| M4 | 4 | 2–4 hari | App iOS utuh + Xcode shell + ikon |
+| M5 | 5 | 4–7 hari | Share/kontak/logo/file/export-import berfungsi |
+| M6 | 6 | 3–5 hari | Rust report/transfer iOS + paritas angka |
+| M7 | 7 | 4–6 hari | QA, test, parity, regression |
+| M8 | 8 | 2–4 hari | CI macOS + versioning |
+| M9 | 9 | 2–4 hari (+ review) | TestFlight/rilis pertama |
+| Total v1 | 0–9 | **±6–8 minggu** (1 developer) | Buildable → feature parity → TestFlight |
 
-## 9. Definition of done
+Jalur cepat untuk sekadar **bisa build dan tampil di simulator** (Tahap 0–4):
+sekitar **2–3 minggu**. Untuk **siap dipakai internal/TestFlight** (Tahap
+0–9): sekitar **6–8 minggu** di luar waktu review Apple. Tahap 10 (CCTV)
+adalah proyek terpisah dan tidak dihitung.
 
-Migrasi dinyatakan berhasil bila:
+## 11. Keputusan yang dibutuhkan dari pemilik produk
 
-1. `./gradlew :app:assembleDebug` dan `:app:assembleRelease` Android tetap
-   hijau dengan versi yang sama.
-2. `./gradlew :shared:allTests` hijau di Mac.
-3. `xcodebuild` menghasilkan aplikasi iOS yang terpasang di simulator dan
-   perangkat.
-4. Alur order inti berjalan di iOS: pilih produk, hitung total, simpan
-   pesanan, buka riwayat, ubah pengaturan toko, dan bagikan struk PNG.
-5. Struk di iOS memakai tata letak yang sama (satu baris kontak, tidak
-   melewati dinding separator).
-6. Tidak ada kode `android.*` di `shared/commonMain`.
-7. Semua tahap yang tidak bisa diverifikasi di Windows ditandai "belum
-   diverifikasi" dengan bukti CI.
+1. Akun Apple Developer/team ID dan apakah rilis lewat TestFlight/App Store
+   atau hanya internal/ad-hoc.
+2. Bundle id final (`id.warung.monitor` atau varian).
+3. Versi iOS minimum yang boleh dikorbankan (usul: pilih setelah cek CMP;
+   jangan mengarang).
+4. Apakah iPad perlu didukung sejak v1 atau iPhone saja.
+5. Apakah pemilih kontak iOS wajib, atau daftar pelanggan tersimpan + input
+   manual sudah cukup.
+6. Apakah data Android perlu dipindahkan ke iOS lewat export/import JSONL
+   (tidak ada sync otomatis di v1).
+7. Apakah fitur CCTV/kamera pernah direncanakan di iOS (menentukan apakah
+   Tahap 10 dibuka).
+8. Apakah perlu dukungan tema mengikuti sistem iOS atau tetap default gelap
+   seperti Android.
 
-## 10. Referensi resmi
+## 12. Referensi resmi dan kesiapan mesin
 
-- Kotlin Multiplatform: https://kotlinlang.org/docs/multiplatform.html
-- Compose Multiplatform: https://www.jetbrains.com/compose-multiplatform/
-- Room KMP: https://developer.android.com/kotlin/multiplatform/room
-- DataStore KMP: https://developer.android.com/kotlin/multiplatform/datastore
-- Navigation Compose KMP: https://developer.android.com/jetpack/androidx/releases/navigation
-- Integrasi iOS + Xcode: https://kotlinlang.org/docs/multiplatform-ios-integration-overview.html
+- Kotlin Multiplatform: <https://kotlinlang.org/docs/multiplatform.html>
+- Compose Multiplatform: <https://www.jetbrains.com/compose-multiplatform/>
+- Integrasi iOS + Xcode:
+  <https://kotlinlang.org/docs/multiplatform-ios-integration-overview.html>
+- Room KMP: <https://developer.android.com/kotlin/multiplatform/room>
+- DataStore KMP: <https://developer.android.com/kotlin/multiplatform/datastore>
+- Navigation KMP: <https://developer.android.com/jetpack/androidx/releases/navigation>
+- UniFFI: <https://mozilla.github.io/uniffi-rs/>
+- Apple App Store Connect / TestFlight:
+  <https://developer.apple.com/testflight/>
 
+Kesiapan mesin ini (sudah diverifikasi 2026-12-26): Xcode 27.0, Swift 6.4,
+simulator iOS 26.5, Rust 1.96.0, JDK 17 di
+`/opt/homebrew/opt/openjdk@17`. Yang belum: target Rust iOS, dependensi KMP/
+CMP di repo, project Xcode `iosApp`, akun/signing Apple, dan workflow CI
+macOS.
+
+Perintah awal yang aman untuk Tahap 0 (belum dijalankan di dokumen ini):
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+xcodebuild -version
+xcrun simctl list devices available | grep -i iphone
+cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH ./gradlew --version
+```
+
+Jangan menaruh kredensial Apple, file `.p12`, provisioning profile, atau API
+key di repo. Semua itu hanya boleh masuk GitHub Secrets atau keychain lokal.
