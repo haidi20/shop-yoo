@@ -1,0 +1,75 @@
+name: ShopYoo
+
+options:
+  bundleIdPrefix: id.warung
+  deploymentTarget:
+    iOS: "16.0"
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_VERSION: "6.0"
+
+targets:
+  ShopYoo:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ShopYoo
+        excludes:
+          - Info.plist
+      - path: Generated/ReportFFI/report_ffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.warung.monitor
+        PRODUCT_NAME: ShopYoo
+        INFOPLIST_FILE: ShopYoo/Info.plist
+        MARKETING_VERSION: "0.2.17"
+        CURRENT_PROJECT_VERSION: "23"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/../android/shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        SWIFT_INCLUDE_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/build/ReportFFI/include
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/build/ReportFFI/lib
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -framework
+          - ShopYooShared
+          - -lreport_ffi
+          - -lsqlite3
+    preBuildScripts:
+      - name: Build Rust report-ffi
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/../tools/ios-build/build-report-ffi.sh"
+      - name: Build Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then
+              echo "Skipping Gradle build because OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES"
+              exit 0
+          fi
+          export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cd "$SRCROOT/../android"
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+
+schemes:
+  ShopYoo:
+    build:
+      targets:
+        ShopYoo: all
+    run:
+      config: Debug
+    archive:
+      config: Release

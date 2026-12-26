@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 rootProject.name = "cctv-monitor"
 
 include(":app")
+include(":shared")
 include(":core:model")
 include(":core:database")
 include(":core:network")

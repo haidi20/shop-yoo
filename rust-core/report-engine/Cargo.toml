@@ -9,7 +9,11 @@ publish.workspace = true
 thiserror.workspace = true
 chrono = { workspace = true }
 chrono-tz = { workspace = true }
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite = { version = "0.44" }
+
+[features]
+default = ["bundled-sqlite"]
+bundled-sqlite = ["rusqlite/bundled"]
 
 [dev-dependencies]
 chrono = { workspace = true }

@@ -1,5 +1,12 @@
 [workspace]
-members = ["stream-engine", "ai-engine", "spatial-engine", "report-engine", "core-ffi"]
+members = [
+    "stream-engine",
+    "ai-engine",
+    "spatial-engine",
+    "report-engine",
+    "report-ffi",
+    "core-ffi",
+]
 resolver = "2"
 
 [workspace.package]

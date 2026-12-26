@@ -1,9 +1,11 @@
 # Rencana lengkap build iOS shop-yoo (Invois)
 
-Status: **perencanaan**, 2026-12-26. Dokumen ini menggantikan rencana iOS awal
-(commit `6129a56`) dan disesuaikan dengan kondisi repo saat ini: aplikasi order
-dan laporan sudah menjadi layar utama Android, database sudah Room v17, dan
-laporan/export-import sudah dijalankan oleh Rust.
+Status: **Tahap 0 selesai (spike simulator tervalidasi)**, 2026-12-26. Bukti
+pelaksanaan dan versi terpin ada di
+[`ios-migration-log.md`](ios-migration-log.md). Dokumen ini menggantikan
+rencana iOS awal (commit `6129a56`) dan disesuaikan dengan kondisi repo saat
+ini: aplikasi order dan laporan sudah menjadi layar utama Android, database
+sudah Room v17, dan laporan/export-import sudah dijalankan oleh Rust.
 
 Acuan produk: [`mvp-order-struk.md`](mvp-order-struk.md),
 [`android-app-plan.md`](android-app-plan.md), [`release.md`](release.md),
@@ -36,11 +38,14 @@ KSP **2.3.14**, Compose BOM **2025.06.01**, Room **2.8.5**, Coroutines
 **1.3.0**, WorkManager **2.12.0**, Media3 **1.9.4**, Rust **1.96.0**, UniFFI
 **0.32.2**, `minSdk 29`, `compileSdk/targetSdk 36`.
 
-Versi Compose Multiplatform, Room KMP, Lifecycle KMP, Navigation KMP, dan
-DataStore KMP **belum dipilih** di dokumen ini. Pilih dan pin di
-`android/gradle/libs.versions.toml` pada Tahap 0 setelah memverifikasi
-kecocokan dengan Kotlin 2.3.21, Xcode 27, dan Gradle yang dipakai. Jangan
-mengarang nomor versi.
+Versi KMP/CMP yang sudah diverifikasi dan dipin di
+`android/gradle/libs.versions.toml` pada Tahap 0: Compose Multiplatform
+**1.12.2**, Material3 **1.9.0**, Material Icons Extended **1.7.3**,
+NavigationEvent Compose **1.1.0**, Lifecycle KMP **2.11.0**, Navigation KMP
+**2.10.0-beta01**, Room **2.8.5**, dan `sqlite-bundled` **2.6.2**. CMP 1.13.0
+dan Navigation 2.10.0 stable/rc01 ditolak karena klib iOS-nya dibuat dengan
+Kotlin 2.4.20 (ABI 2.4.0), sedangkan repo masih memakai Kotlin 2.3.21. DataStore
+KMP belum dipilih karena belum dipakai di spike Tahap 0.
 
 ## 2. Kondisi repo saat ini (fakta)
 
@@ -258,29 +263,37 @@ Tujuan: membuktikan kombinasi versi yang dipilih benar-benar bisa membangun
 Compose + Room KMP + Rust di simulator sebelum memindahkan kode produksi.
 
 - [ ] Pastikan akun Apple Developer/team ID tersedia (minimal untuk device
-      test; TestFlight butuh program berbayar) dan tentukan bundle id.
-- [ ] Pasang target Rust iOS:
+      test; TestFlight butuh program berbayar).
+- [x] Tentukan bundle id final untuk implementasi: `id.warung.monitor`.
+- [x] Pasang target Rust iOS:
       `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-- [ ] Pastikan Gradle memakai JDK 17:
+- [x] Pastikan Gradle memakai JDK 17:
       `JAVA_HOME=/opt/homebrew/opt/openjdk@17` (default mesin JDK 21).
-- [ ] Buat branch/worktree spike KMP kecil di luar perubahan produksi: satu
+- [x] Buat branch/worktree spike KMP kecil di luar perubahan produksi: satu
       layar Compose CMP berjalan di iPhone 17 Pro simulator iOS 26.5.
-- [ ] Verifikasi Room KMP + `BundledSQLiteDriver` di simulator: buat DB, tulis
+- [x] Verifikasi Room KMP + `BundledSQLiteDriver` di simulator: buat DB, tulis
       satu baris, buka ulang, baca kembali.
-- [ ] Verifikasi `report-engine` dapat dikompilasi untuk
+- [x] Verifikasi `report-engine` dapat dikompilasi untuk
       `aarch64-apple-ios-sim`, menghasilkan staticlib, dan fungsi sederhana
       bisa dipanggil dari Swift lewat UniFFI.
-- [ ] Cek API CMP yang dipakai UI order: `DatePicker`/`DatePickerDialog`,
+- [x] Cek API CMP yang dipakai UI order: `DatePicker`/`DatePickerDialog`,
       `rememberSaveable`, ikon Material, `ImageBitmap`, input teks, dan
       navigasi back. Catat hasilnya.
-- [ ] Pin versi CMP, Room KMP, Lifecycle/Navigation KMP, dan SQLite ke
+- [x] Pin versi CMP, Room KMP, Lifecycle/Navigation KMP, dan SQLite ke
       `libs.versions.toml`; catat di `docs/ios-migration-log.md` (dibuat di
       tahap ini).
-- [ ] Putuskan: lanjut CMP, atau fallback KMP data + SwiftUI bila ada blocker
+- [x] Putuskan: lanjut CMP, atau fallback KMP data + SwiftUI bila ada blocker
       yang tidak bisa diatasi dalam 1 hari kerja.
 
 Gate: aplikasi spike tampil di simulator iOS; build Rust iOS sukses; versi
 terpin; `./gradlew :app:assembleDebug` Android tetap hijau.
+
+Hasil: keputusan **lanjut CMP**. Bukti lengkap ada di
+[`ios-migration-log.md`](ios-migration-log.md). Ringkasnya: CMP 1.12.2 + Room
+2.8.5 + `BundledSQLiteDriver` + `report-ffi` UniFFI berjalan di simulator;
+`BackHandler` diganti `NavigationBackHandler`; builder Room memakai
+`expect/actual`; `report-ffi` memakai SQLite sistem agar tidak bentrok dengan
+SQLite bundled Room; warning linker libicu iOS 16.0 masih terbuka.
 
 ### Tahap 1 — Fondasi KMP dan domain bersama (3–5 hari)
 
@@ -327,8 +340,9 @@ order.
 
 ### Tahap 3 — UI Compose Multiplatform (5–8 hari)
 
-- [ ] Ganti import `androidx.compose.*` menjadi API CMP (`org.jetbrains.compose.*`)
-      untuk `core:ui` dan `feature:order`.
+- [ ] Pertahankan import `androidx.compose.*`; CMP menyediakan API tersebut di
+      `commonMain`—yang berubah hanya plugin/dependensi Gradle, bukan package
+      import. Verifikasi API yang belum tersedia di CMP pada spike Tahap 0.
 - [ ] Pindahkan layar order: `HomeOrdersScreen`, `OrdersScreen`,
       `OrderHistoryScreen`, `CatalogScreen`, `StoreSettingsScreen`,
       `PaymentMethodsScreen`, `StoreLogoScreen`, `ReportScreen`,
@@ -350,7 +364,7 @@ pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
       repository, `ReportEngine`, dan `TransferEngine`.
 - [ ] Tambahkan `iosMain/MainViewController.kt`:
       `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`.
-- [ ] Buat `iosApp/iosApp.xcodeproj` dengan `App.swift`
+- [ ] Buat `iosApp/ShopYoo.xcodeproj` dengan `App.swift`
       (`UIViewControllerRepresentable`), `Info.plist`, dan build phase yang
       memanggil `./gradlew :feature:order:embedAndSignAppleFrameworkForXcode`
       (atau task framework yang disepakati).
@@ -484,8 +498,8 @@ menurunkan kualitas order/report.
 
 | Aspek | Android | iOS |
 | --- | --- | --- |
-| Identitas | `applicationId id.warung.monitor` | bundle id yang didaftarkan di Apple (usul `id.warung.monitor`) |
-| Sumber versi | `android/version.properties` (auto-bump per build) | `CFBundleShortVersionString` = `versionName`; `CFBundleVersion` = `versionCode` |
+| Identitas | `applicationId id.warung.monitor` | `id.warung.monitor` (pendaftaran App ID di Tahap 9) |
+| Sumber versi | `android/version.properties` (auto-bump per build) | `CFBundleShortVersionString` = `versionName`; `CFBundleVersion` = `versionCode` (disamakan manual di Tahap 0; sinkronisasi otomatis di Tahap 8) |
 | Signing lokal | `android/keystore.properties` (git-ignored) | Xcode automatic signing / Development Team |
 | Signing CI | `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` | `IOS_CERT_P12_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, App Store Connect API key |
 | Aturan | Jangan commit keystore/secret | Jangan commit `.p12`, profile, atau API key; keystore Android tidak bisa/dipakai untuk iOS |
@@ -499,7 +513,8 @@ build number yang sudah dipakai.
 
 | Risiko | Dampak | Mitigasi |
 | --- | --- | --- |
-| Versi CMP/Room KMP belum cocok dengan Kotlin 2.3.21/Xcode 27 | Build iOS tidak jalan | Spike Tahap 0; pin versi setelah verifikasi; siapkan fallback SwiftUI |
+| CMP 1.13.0/Navigation 2.10.0 stable menuntut Kotlin 2.4.20 | Build iOS tidak jalan | Sudah dipin ke CMP 1.12.2 dan Navigation `2.10.0-beta01` (Tahap 0); tinjau ulang saat Kotlin dinaikkan |
+| Warning linker libicu (objek 18.5 vs deployment target 16.0) | Berisiko saat rilis perangkat | Uji di perangkat nyata; naikkan deployment target bila diperlukan; tinjau versi CMP |
 | Migrasi Room KMP berbeda dari `SupportSQLiteDatabase` | Data/migrasi rusak | Port 17 migrasi + test 1..17 di dua platform; jangan pakai destructive migration |
 | Rust membaca DB Room iOS saat WAL/busy | Laporan gagal/timeout | `busy_timeout`, buka read-only, test DB nyata di simulator; tidak menulis dari Rust |
 | `java.time`/locale Indonesia berbeda hasil | Tanggal/laporan selisih | Satu helper format di `commonMain`; test bulan Indonesia dan WITA/WIB/WIT |
@@ -534,7 +549,7 @@ build number yang sudah dipakai.
 
 | Milestone | Tahap | Estimasi | Hasil minimum |
 | --- | --- | --- | --- |
-| M0 | 0 | 2–4 hari | Keputusan CMP/SwiftUI + versi terpin + spike simulator |
+| M0 | 0 | Selesai 2026-12-26 | Keputusan CMP/SwiftUI + versi terpin + spike simulator |
 | M1 | 1 | 3–5 hari | Domain & test bersama jalan di iOS |
 | M2 | 2 | 4–7 hari | Room KMP + migrasi 1..17 lulus dua platform |
 | M3 | 3 | 5–8 hari | UI order tampil di simulator dengan stub platform |
@@ -582,12 +597,13 @@ adalah proyek terpisah dan tidak dihitung.
   <https://developer.apple.com/testflight/>
 
 Kesiapan mesin ini (sudah diverifikasi 2026-12-26): Xcode 27.0, Swift 6.4,
-simulator iOS 26.5, Rust 1.96.0, JDK 17 di
-`/opt/homebrew/opt/openjdk@17`. Yang belum: target Rust iOS, dependensi KMP/
-CMP di repo, project Xcode `iosApp`, akun/signing Apple, dan workflow CI
-macOS.
+simulator iOS 26.5, Rust 1.96.0, target Rust iOS terpasang, XcodeGen 2.49.1,
+JDK 17 di `/opt/homebrew/opt/openjdk@17`. Sudah ada di repo: `android/shared`
+(spike KMP), `iosApp` (project XcodeGen + shell SwiftUI), `rust-core/report-ffi`,
+dan `tools/ios-build/build-report-ffi.sh`. Yang belum: akun/signing Apple,
+AppIcon 1024, `PrivacyInfo.xcprivacy`, dan workflow CI macOS.
 
-Perintah awal yang aman untuk Tahap 0 (belum dijalankan di dokumen ini):
+Perintah verifikasi ulang Tahap 0:
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
