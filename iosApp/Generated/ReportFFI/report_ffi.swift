@@ -465,6 +465,54 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterString: FfiConverter {
     typealias SwiftType = String
     typealias FfiType = RustBuffer
@@ -510,6 +558,85 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 /**
+ * Summary of orders found by the report engine in the Room database file.
+ */
+public struct ReportDbSummary: Equatable, Hashable {
+    /**
+     * Orders inside the half-open window.
+     */
+    public var orderCount: UInt32
+    /**
+     * Sum of `grand_total` for those orders.
+     */
+    public var revenue: Int64
+    /**
+     * Orders read across all keyset pages.
+     */
+    public var scannedOrders: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Orders inside the half-open window.
+         */orderCount: UInt32, 
+        /**
+         * Sum of `grand_total` for those orders.
+         */revenue: Int64, 
+        /**
+         * Orders read across all keyset pages.
+         */scannedOrders: UInt64) {
+        self.orderCount = orderCount
+        self.revenue = revenue
+        self.scannedOrders = scannedOrders
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ReportDbSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReportDbSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReportDbSummary {
+        return
+            try ReportDbSummary(
+                orderCount: FfiConverterUInt32.read(from: &buf), 
+                revenue: FfiConverterInt64.read(from: &buf), 
+                scannedOrders: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReportDbSummary, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.orderCount, into: &buf)
+        FfiConverterInt64.write(value.revenue, into: &buf)
+        FfiConverterUInt64.write(value.scannedOrders, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportDbSummary_lift(_ buf: RustBuffer) throws -> ReportDbSummary {
+    return try FfiConverterTypeReportDbSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportDbSummary_lower(_ value: ReportDbSummary) -> RustBuffer {
+    return FfiConverterTypeReportDbSummary.lower(value)
+}
+
+
+/**
  * Failure returned when the report-engine bridge cannot complete a call.
  */
 public 
@@ -524,6 +651,61 @@ enum ReportFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError
         /**
          * Zone identifier that was rejected.
          */zone: String
+    )
+    /**
+     * The picked range is missing, reversed, or out of the calendar.
+     */
+    case InvalidRange(
+        /**
+         * Short explanation, e.g. `start is after end`.
+         */reason: String
+    )
+    /**
+     * The window is longer than the app allows in one report.
+     */
+    case RangeTooLong(
+        /**
+         * Length of the rejected window, in days.
+         */days: Int64, 
+        /**
+         * Longest window this build accepts.
+         */maxDays: Int64
+    )
+    /**
+     * The reader was stopped by its cancel token between two pages.
+     */
+    case Cancelled
+    /**
+     * A sum no longer fits in `i64`/`u64`.
+     */
+    case Overflow
+    /**
+     * A native panic was caught at the FFI boundary.
+     */
+    case Internal
+    /**
+     * The database file is missing or cannot be opened read-only.
+     */
+    case DatabaseUnavailable
+    /**
+     * The database was written by a newer app than this build knows.
+     */
+    case UnsupportedSchema
+    /**
+     * Another connection kept the write lock past the busy timeout.
+     */
+    case DatabaseBusy
+    /**
+     * A stored value could not be read as the expected type.
+     */
+    case MalformedRow
+    /**
+     * The reader hit its page budget before the period ended.
+     */
+    case PageLimitReached(
+        /**
+         * Page budget the reader was given.
+         */pages: UInt32
     )
 
     
@@ -557,6 +739,23 @@ public struct FfiConverterTypeReportFfiError: FfiConverterRustBuffer {
         case 1: return .InvalidZone(
             zone: try FfiConverterString.read(from: &buf)
             )
+        case 2: return .InvalidRange(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .RangeTooLong(
+            days: try FfiConverterInt64.read(from: &buf), 
+            maxDays: try FfiConverterInt64.read(from: &buf)
+            )
+        case 4: return .Cancelled
+        case 5: return .Overflow
+        case 6: return .Internal
+        case 7: return .DatabaseUnavailable
+        case 8: return .UnsupportedSchema
+        case 9: return .DatabaseBusy
+        case 10: return .MalformedRow
+        case 11: return .PageLimitReached(
+            pages: try FfiConverterUInt32.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -572,6 +771,50 @@ public struct FfiConverterTypeReportFfiError: FfiConverterRustBuffer {
         case let .InvalidZone(zone):
             writeInt(&buf, Int32(1))
             FfiConverterString.write(zone, into: &buf)
+            
+        
+        case let .InvalidRange(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .RangeTooLong(days,maxDays):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt64.write(days, into: &buf)
+            FfiConverterInt64.write(maxDays, into: &buf)
+            
+        
+        case .Cancelled:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .Overflow:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .Internal:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .DatabaseUnavailable:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .UnsupportedSchema:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .DatabaseBusy:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .MalformedRow:
+            writeInt(&buf, Int32(10))
+        
+        
+        case let .PageLimitReached(pages):
+            writeInt(&buf, Int32(11))
+            FfiConverterUInt32.write(pages, into: &buf)
             
         }
     }
@@ -590,6 +833,23 @@ public func FfiConverterTypeReportFfiError_lift(_ buf: RustBuffer) throws -> Rep
 #endif
 public func FfiConverterTypeReportFfiError_lower(_ value: ReportFfiError) -> RustBuffer {
     return FfiConverterTypeReportFfiError.lower(value)
+}
+/**
+ * Reads the Room database file read-only and summarizes the order window.
+ *
+ * Kotlin resolves `[start_millis, end_millis)` and the store zone, then hands
+ * them in verbatim; the engine never creates, migrates, or writes the file.
+ */
+public func reportDbSummary(dbPath: String, startMillis: Int64, endMillis: Int64, zoneId: String)throws  -> ReportDbSummary  {
+    return try  FfiConverterTypeReportDbSummary_lift(try rustCallWithError(FfiConverterTypeReportFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_func_report_db_summary(
+        FfiConverterString.lower(dbPath),
+        FfiConverterInt64.lower(startMillis),
+        FfiConverterInt64.lower(endMillis),
+        FfiConverterString.lower(zoneId),uniffiCallStatus
+    )
+})
 }
 /**
  * Minimal round-trip used by the iOS Phase 0 spike.
@@ -617,6 +877,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_report_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_report_ffi_checksum_func_report_db_summary() != 16306) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_report_ffi_checksum_func_report_ffi_probe() != 26767) {
         return InitializationResult.apiChecksumMismatch

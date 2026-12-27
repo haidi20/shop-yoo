@@ -1565,6 +1565,7 @@ name = "report-ffi"
 version = "0.1.0"
 dependencies = [
  "report-engine",
+ "rusqlite",
  "thiserror",
  "uniffi",
 ]

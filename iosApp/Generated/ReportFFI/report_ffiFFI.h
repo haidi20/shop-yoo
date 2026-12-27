@@ -243,6 +243,11 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_DB_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_DB_SUMMARY
+RustBuffer uniffi_report_ffi_fn_func_report_db_summary(RustBuffer db_path, int64_t start_millis, int64_t end_millis, RustBuffer zone_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_FFI_PROBE
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_FFI_PROBE
 RustBuffer uniffi_report_ffi_fn_func_report_ffi_probe(RustBuffer zone_id, RustCallStatus *_Nonnull out_status
@@ -506,6 +511,12 @@ void ffi_report_ffi_rust_future_free_void(uint64_t handle
 #ifndef UNIFFI_FFIDEF_FFI_REPORT_FFI_RUST_FUTURE_COMPLETE_VOID
 #define UNIFFI_FFIDEF_FFI_REPORT_FFI_RUST_FUTURE_COMPLETE_VOID
 void ffi_report_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_DB_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_DB_SUMMARY
+uint16_t uniffi_report_ffi_checksum_func_report_db_summary(void
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_FFI_PROBE

@@ -3,6 +3,11 @@
 //! This crate deliberately depends only on `report-engine`, so iOS does not
 //! pull in the Android CCTV, ONNX, or RTSP stack.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+
+use report_engine as engine;
+
 uniffi::setup_scaffolding!();
 
 /// Failure returned when the report-engine bridge cannot complete a call.
@@ -14,20 +19,231 @@ pub enum ReportFfiError {
         /// Zone identifier that was rejected.
         zone: String,
     },
+    /// The picked range is missing, reversed, or out of the calendar.
+    #[error("invalid date range: {reason}")]
+    InvalidRange {
+        /// Short explanation, e.g. `start is after end`.
+        reason: String,
+    },
+    /// The window is longer than the app allows in one report.
+    #[error("report range covers {days} days, more than the {max_days} allowed")]
+    RangeTooLong {
+        /// Length of the rejected window, in days.
+        days: i64,
+        /// Longest window this build accepts.
+        max_days: i64,
+    },
+    /// The reader was stopped by its cancel token between two pages.
+    #[error("report read was cancelled")]
+    Cancelled,
+    /// A sum no longer fits in `i64`/`u64`.
+    #[error("report total overflowed")]
+    Overflow,
+    /// A native panic was caught at the FFI boundary.
+    #[error("internal report error")]
+    Internal,
+    /// The database file is missing or cannot be opened read-only.
+    #[error("report database is not readable")]
+    DatabaseUnavailable,
+    /// The database was written by a newer app than this build knows.
+    #[error("report database schema is not supported")]
+    UnsupportedSchema,
+    /// Another connection kept the write lock past the busy timeout.
+    #[error("report database is busy")]
+    DatabaseBusy,
+    /// A stored value could not be read as the expected type.
+    #[error("report database row is malformed")]
+    MalformedRow,
+    /// The reader hit its page budget before the period ended.
+    #[error("report reader stopped after {pages} pages")]
+    PageLimitReached {
+        /// Page budget the reader was given.
+        pages: u32,
+    },
+}
+
+impl From<engine::ReportError> for ReportFfiError {
+    fn from(error: engine::ReportError) -> Self {
+        match error {
+            engine::ReportError::InvalidZone { zone } => Self::InvalidZone { zone },
+            engine::ReportError::InvalidRange { reason } => Self::InvalidRange { reason },
+            engine::ReportError::RangeTooLong { days, max_days } => {
+                Self::RangeTooLong { days, max_days }
+            }
+            engine::ReportError::Cancelled => Self::Cancelled,
+            engine::ReportError::Overflow => Self::Overflow,
+            engine::ReportError::DatabaseUnavailable => Self::DatabaseUnavailable,
+            engine::ReportError::UnsupportedSchema { .. } => Self::UnsupportedSchema,
+            engine::ReportError::DatabaseBusy => Self::DatabaseBusy,
+            engine::ReportError::MalformedRow { .. } => Self::MalformedRow,
+            engine::ReportError::PageLimitReached { pages } => Self::PageLimitReached { pages },
+        }
+    }
+}
+
+/// Summary of orders found by the report engine in the Room database file.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReportDbSummary {
+    /// Orders inside the half-open window.
+    pub order_count: u32,
+    /// Sum of `grand_total` for those orders.
+    pub revenue: i64,
+    /// Orders read across all keyset pages.
+    pub scanned_orders: u64,
+}
+
+/// Run `operation`, converting a panic into [`ReportFfiError::Internal`].
+///
+/// Panic payloads are never forwarded: they can contain paths or data the UI
+/// should not see.
+fn guard<T>(operation: impl FnOnce() -> Result<T, ReportFfiError>) -> Result<T, ReportFfiError> {
+    match catch_unwind(AssertUnwindSafe(operation)) {
+        Ok(result) => result,
+        Err(_) => Err(ReportFfiError::Internal),
+    }
 }
 
 /// Minimal round-trip used by the iOS Phase 0 spike.
 #[uniffi::export]
 pub fn report_ffi_probe(zone_id: String) -> Result<String, ReportFfiError> {
-    let zone = report_engine::parse_zone(&zone_id).map_err(|_| ReportFfiError::InvalidZone {
+    let zone = engine::parse_zone(&zone_id).map_err(|_| ReportFfiError::InvalidZone {
         zone: zone_id.clone(),
     })?;
     Ok(format!("Rust report-engine OK: {}", zone.name()))
 }
 
+/// Reads the Room database file read-only and summarizes the order window.
+///
+/// Kotlin resolves `[start_millis, end_millis)` and the store zone, then hands
+/// them in verbatim; the engine never creates, migrates, or writes the file.
+#[uniffi::export]
+pub fn report_db_summary(
+    db_path: String,
+    start_millis: i64,
+    end_millis: i64,
+    zone_id: String,
+) -> Result<ReportDbSummary, ReportFfiError> {
+    guard(|| {
+        let bounds = engine::PeriodBounds {
+            start_millis,
+            end_millis,
+            zone_id,
+        };
+        let result = engine::summarize_from_db_bounds(Path::new(&db_path), &bounds, &[])?;
+        Ok(ReportDbSummary {
+            order_count: result.transactions.order_count,
+            revenue: result.transactions.revenue,
+            scanned_orders: result.scanned_orders,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{report_ffi_probe, ReportFfiError};
+    use std::path::PathBuf;
+
+    use rusqlite::Connection;
+
+    use super::{report_db_summary, report_ffi_probe, ReportDbSummary, ReportFfiError};
+
+    const ROOM_TABLES_DDL: &str = concat!(
+        "CREATE TABLE IF NOT EXISTS `orders` (",
+        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ",
+        "`customer_name` TEXT NOT NULL, ",
+        "`customer_phone` TEXT NOT NULL, ",
+        "`date_text` TEXT NOT NULL, ",
+        "`mode` TEXT NOT NULL, ",
+        "`payment_method` TEXT NOT NULL, ",
+        "`instructions` TEXT NOT NULL, ",
+        "`discount_percent` TEXT NOT NULL, ",
+        "`shipping_idr` TEXT NOT NULL, ",
+        "`tax_percent` TEXT NOT NULL, ",
+        "`custom_charge_amount` TEXT NOT NULL, ",
+        "`custom_charge_desc` TEXT NOT NULL, ",
+        "`grand_total` INTEGER NOT NULL, ",
+        "`created_at` INTEGER NOT NULL, ",
+        "`updated_at` INTEGER NOT NULL);",
+        "CREATE INDEX IF NOT EXISTS `index_orders_updated_at` ",
+        "ON `orders` (`updated_at`);",
+        "CREATE INDEX IF NOT EXISTS `index_orders_created_at_id` ",
+        "ON `orders` (`created_at`, `id`);",
+        "CREATE TABLE IF NOT EXISTS `order_items` (",
+        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ",
+        "`order_id` INTEGER NOT NULL, ",
+        "`product_id` TEXT NOT NULL, ",
+        "`name` TEXT NOT NULL, ",
+        "`subtitle` TEXT, ",
+        "`price` INTEGER NOT NULL, ",
+        "`qty` INTEGER NOT NULL, ",
+        "`badge_label` TEXT NOT NULL, ",
+        "`position` INTEGER NOT NULL, ",
+        "FOREIGN KEY(`order_id`) REFERENCES `orders`(`id`) ",
+        "ON UPDATE NO ACTION ON DELETE CASCADE );",
+        "CREATE INDEX IF NOT EXISTS `index_order_items_order_id` ",
+        "ON `order_items` (`order_id`);",
+    );
+
+    struct Fixture {
+        path: PathBuf,
+    }
+
+    impl Fixture {
+        fn with_user_version(name: &str, version: i32, setup: impl FnOnce(&Connection)) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("report-ffi-{name}-{}.sqlite", std::process::id()));
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+            }
+            let connection = Connection::open(&path).expect("open fixture");
+            connection
+                .execute_batch("PRAGMA journal_mode = WAL;")
+                .expect("wal");
+            connection.execute_batch(ROOM_TABLES_DDL).expect("ddl");
+            setup(&connection);
+            connection
+                .pragma_update(None, "user_version", version)
+                .expect("user_version");
+            drop(connection);
+            Self { path }
+        }
+
+        fn path(&self) -> String {
+            self.path.display().to_string()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", self.path.display()));
+            }
+        }
+    }
+
+    fn insert_order(connection: &Connection, id: i64, created_at: i64, total: i64, qty: i64) {
+        connection
+            .execute(
+                "INSERT INTO orders (
+                    id, customer_name, customer_phone, date_text, mode,
+                    payment_method, instructions, discount_percent, shipping_idr,
+                    tax_percent, custom_charge_amount, custom_charge_desc,
+                    grand_total, created_at, updated_at
+                 ) VALUES (?1, ?2, '', '', 'CatalogOrder', 'Tunai', '', '', '', '', '', '', ?3, ?4, ?4)",
+                rusqlite::params![id, format!("Pelanggan {id}"), total, created_at],
+            )
+            .expect("insert order");
+        connection
+            .execute(
+                "INSERT INTO order_items (
+                    order_id, product_id, name, subtitle, price, qty,
+                    badge_label, position
+                 ) VALUES (?1, 'p1', 'Pempek bulat', NULL, 15000, ?2, 'PB', 0)",
+                rusqlite::params![id, qty],
+            )
+            .expect("insert item");
+    }
+
+    const DAY_MS: i64 = 86_400_000;
 
     #[test]
     fn probe_accepts_known_zone() {
@@ -45,5 +261,116 @@ mod tests {
                 zone: "Mars/Olympus".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn summary_reads_orders_inside_the_window() {
+        let fixture = Fixture::with_user_version("summary", 17, |connection| {
+            let start = 1_797_600_000_000;
+            insert_order(connection, 1, start + 1_000, 15_000, 1);
+            insert_order(connection, 2, start + 2_000, 30_000, 2);
+            insert_order(connection, 3, start - DAY_MS, 99_000, 1);
+        });
+
+        let start = 1_797_600_000_000;
+        let summary = report_db_summary(
+            fixture.path(),
+            start,
+            start + DAY_MS,
+            "Asia/Makassar".to_string(),
+        )
+        .expect("summary");
+
+        assert_eq!(
+            summary,
+            ReportDbSummary {
+                order_count: 2,
+                revenue: 45_000,
+                scanned_orders: 2,
+            }
+        );
+    }
+
+    #[test]
+    fn summary_returns_zero_for_an_empty_window() {
+        let fixture = Fixture::with_user_version("empty", 17, |connection| {
+            insert_order(connection, 1, 1_797_600_000_000, 15_000, 1);
+        });
+
+        let summary = report_db_summary(fixture.path(), 0, DAY_MS, "Asia/Makassar".to_string())
+            .expect("empty window");
+
+        assert_eq!(
+            summary,
+            ReportDbSummary {
+                order_count: 0,
+                revenue: 0,
+                scanned_orders: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn summary_maps_missing_database() {
+        let missing =
+            std::env::temp_dir().join(format!("report-ffi-missing-{}.sqlite", std::process::id()));
+        let error = report_db_summary(
+            missing.display().to_string(),
+            0,
+            DAY_MS,
+            "Asia/Makassar".to_string(),
+        )
+        .expect_err("missing database");
+        assert_eq!(error, ReportFfiError::DatabaseUnavailable);
+    }
+
+    #[test]
+    fn summary_maps_unsupported_schema() {
+        let fixture = Fixture::with_user_version("old-schema", 0, |_| {});
+        let error = report_db_summary(fixture.path(), 0, DAY_MS, "Asia/Makassar".to_string())
+            .expect_err("old schema");
+        assert_eq!(error, ReportFfiError::UnsupportedSchema);
+    }
+
+    #[test]
+    fn summary_maps_invalid_zone() {
+        let fixture = Fixture::with_user_version("zone", 17, |_| {});
+        let error = report_db_summary(fixture.path(), 0, DAY_MS, "Mars/Olympus".to_string())
+            .expect_err("invalid zone");
+        assert_eq!(
+            error,
+            ReportFfiError::InvalidZone {
+                zone: "Mars/Olympus".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn summary_maps_range_too_long() {
+        let fixture = Fixture::with_user_version("range", 17, |_| {});
+        let error = report_db_summary(fixture.path(), 0, DAY_MS * 367, "Asia/Makassar".to_string())
+            .expect_err("range too long");
+        assert_eq!(
+            error,
+            ReportFfiError::RangeTooLong {
+                days: 367,
+                max_days: 366,
+            }
+        );
+    }
+
+    #[test]
+    fn summary_maps_malformed_row() {
+        let fixture = Fixture::with_user_version("malformed", 17, |connection| {
+            insert_order(connection, 1, 1_797_600_000_000, 15_000, -1);
+        });
+        let error = report_db_summary(
+            fixture.path(),
+            1_797_600_000_000,
+            1_797_600_000_000 + DAY_MS,
+            "Asia/Makassar".to_string(),
+        )
+        .expect_err("negative qty");
+        assert_eq!(error, ReportFfiError::MalformedRow);
     }
 }

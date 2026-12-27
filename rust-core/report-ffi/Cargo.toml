@@ -20,3 +20,6 @@ uniffi.workspace = true
 
 [features]
 cli = ["uniffi/cli"]
+
+[dev-dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
