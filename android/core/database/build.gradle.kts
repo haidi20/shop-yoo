@@ -17,6 +17,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.androidx.room.runtime)
         }
 
         commonTest.dependencies {
@@ -24,9 +25,12 @@ kotlin {
         }
 
         androidMain.dependencies {
-            implementation(libs.androidx.room.runtime)
             implementation(libs.androidx.room.ktx)
             implementation(libs.kotlinx.coroutines.core)
+        }
+
+        iosMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
         }
 
         androidUnitTest.dependencies {
@@ -36,6 +40,12 @@ kotlin {
             implementation("androidx.room:room-testing:${libs.versions.room.get()}")
             implementation("androidx.test:core:1.7.0")
             implementation("org.robolectric:robolectric:4.16")
+        }
+
+        iosTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }
@@ -65,4 +75,6 @@ ksp {
 
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
+    add("kspIosArm64", libs.androidx.room.compiler)
+    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
 }

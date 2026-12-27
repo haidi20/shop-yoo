@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.core.database.create
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 import java.io.File
 import kotlinx.coroutines.test.runTest

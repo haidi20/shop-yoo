@@ -721,7 +721,7 @@ fn wal_grows_during_reads_and_checkpoints_afterwards() {
 fn max_schema_matches_the_room_version() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let database = manifest.join(
-        "../../android/core/database/src/main/kotlin/id/warung/monitor/core/database/MonitorDatabase.kt",
+        "../../android/core/database/src/commonMain/kotlin/id/warung/monitor/core/database/MonitorDatabase.kt",
     );
     let text = std::fs::read_to_string(&database).expect("MonitorDatabase.kt");
     let marker = "const val VERSION: Int = ";

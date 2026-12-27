@@ -1,6 +1,5 @@
 package id.warung.monitor.feature.order.data
 
-import androidx.room.withTransaction
 import id.warung.monitor.core.database.CameraProfileDao
 import id.warung.monitor.core.database.CameraProfileEntity
 import id.warung.monitor.core.database.CatalogDao
@@ -19,6 +18,7 @@ import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
 import id.warung.monitor.core.database.TableConfigRevisionDao
 import id.warung.monitor.core.database.TableConfigRevisionEntity
+import id.warung.monitor.core.database.withRoomTransaction
 import id.warung.monitor.feature.order.domain.TransferBatch
 import id.warung.monitor.feature.order.domain.TransferRow
 
@@ -48,7 +48,8 @@ class TransferWriter(
      * instead of leaving a prefix. Nested transactions are safe in Room: the
      * per-batch [write] joins this outer transaction.
      */
-    suspend fun <T> inTransaction(block: suspend () -> T): T = database.withTransaction { block() }
+    suspend fun <T> inTransaction(block: suspend () -> T): T =
+        database.withRoomTransaction { block() }
 
     /**
      * Writes one batch atomically.
@@ -56,7 +57,7 @@ class TransferWriter(
      * Returns the number of entries written. Throws when Room rejects a row;
      * the transaction is rolled back and nothing of the batch is kept.
      */
-    suspend fun write(batch: TransferBatch): Int = database.withTransaction {
+    suspend fun write(batch: TransferBatch): Int = database.withRoomTransaction {
         for (entry in batch.entries) {
             when (val row = entry.row) {
                 is TransferRow.Order -> orders.upsertImported(

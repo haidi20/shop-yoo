@@ -12,6 +12,7 @@ import id.warung.monitor.core.database.CatalogDao
 import id.warung.monitor.core.database.PaymentMethodDao
 import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.core.database.create
 import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OutboxDao
 import id.warung.monitor.core.database.StoreSettingsDao

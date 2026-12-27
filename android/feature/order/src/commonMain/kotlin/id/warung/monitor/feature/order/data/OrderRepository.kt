@@ -18,6 +18,7 @@ import id.warung.monitor.feature.order.domain.resolveCreatedAt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.time.Clock
 
 /** Local CRUD for saved orders, backed by Room. */
 interface OrderRepository {
@@ -51,7 +52,7 @@ class RoomOrderRepository(
     private val dao: OrderDao,
     private val storeDao: StoreSettingsDao? = null,
     private val catalogRepository: CatalogRepository? = null,
-    private val now: () -> Long = { System.currentTimeMillis() },
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : OrderRepository {
 
     override fun observeRevision(): Flow<OrderRevision> = dao.observeRevision()
