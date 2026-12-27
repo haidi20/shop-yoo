@@ -333,10 +333,17 @@ Hasil: ketujuh langkah selesai 2026-12-27. `core:ui`, `core:database`, dan
 `feature:order` sudah KMP untuk Android + `iosArm64` + `iosSimulatorArm64`;
 domain murni dan test murni berada di `commonMain`/`commonTest`, tanggal
 memakai `kotlinx-datetime 0.7.1`, dan `OrderRoute` common menjadi entry
-lintas platform (layar penuh menyusul Tahap 2-4). Bukti: `core:ui` 11 test
-Android + 11 iOS, `core:database` 78 Android + 2 iOS, `feature:order` 295
-Android + 138 iOS, `app` 358, `shared` hard test 1, dan `:app:lintDebug` 0
-error. Detail ada di [`ios-migration-log.md`](ios-migration-log.md).
+lintas platform (layar penuh menyusul Tahap 2-4). Bukti: `core:ui` 13 test
+Android + 11 iOS, `core:database` 78 Android + 2 iOS, `feature:order` 305
+Android + 142 iOS, `app` 358, `shared` hard test 1, E2E future-date Room 1/1 di
+emulator API 34, `ShopYooTests` 2/2 (50.000 panggilan UniFFI), dan
+`:app:lintDebug` 0 error. Verifikasi tiga pilar
+(`testing-universal-agent-verification`) mencakup E2E
+`OrderSavePipelineDeviceTest`, property `OrderCalendarPropertyTest` (3 invarian
+× 1.000 kasus di Android + iOS), dan differential
+`DateTimeMigrationDifferentialTest`/`TimeFormatDifferentialTest` terhadap
+baseline `java.time`. Build E2E menaikkan versi ke `28 / 0.2.22` dan project iOS
+disamakan. Detail ada di [`ios-migration-log.md`](ios-migration-log.md).
 
 ### Tahap 2 — Room KMP dan lapisan data (4–7 hari)
 

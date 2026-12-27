@@ -403,9 +403,10 @@ dijalankan di iOS; layar tersebut tetap menjadi pekerjaan Tahap 2-4.
   `ui-test-manifest` disamakan ke **`1.11.2`** agar metadata Android tidak
   menarik Compose 1.12.x.
 - `kotlinx-datetime` **`0.7.1`** ditambahkan untuk kode tanggal lintas platform.
-- Versi Android tidak berubah (`versionCode 27`, `versionName 0.2.21`) karena
-  tidak ada build packaging (`assemble*`/`bundle*`) yang dijalankan pada tahap
-  ini.
+- Build `connectedDebugAndroidTest` untuk E2E menaikkan otomatis versi Android
+  dari `27 / 0.2.21` menjadi **`28 / 0.2.22`** sesuai aturan build di
+  `AGENTS.md`; project iOS disamakan ke **`28 / 0.2.22`** (`project.yml` dan
+  `ShopYoo.xcodeproj/project.pbxproj`).
 
 ### Modul KMP
 
@@ -434,15 +435,64 @@ dijalankan di iOS; layar tersebut tetap menjadi pekerjaan Tahap 2-4.
   bentrok dengan entry common). File UI Android yang terdampak ikut migrasi ke
   `kotlinx.datetime`.
 
+### Verifikasi tiga pilar
+
+Verifikasi mengikuti skill `testing-universal-agent-verification` untuk
+migrasi tanggal `java.time`/`Locale` ke `kotlinx-datetime`. Ekosistem yang
+dipakai adalah Kotlin Multiplatform (JUnit Android + `iosSimulatorArm64Test`),
+Room/SQLite di Android, dan Swift/XCTest untuk shell iOS. Tidak ada framework
+property-based baru yang ditambahkan: `jqwik` tidak tersedia di source set
+bersama dan test harus ikut berjalan di iOS, sehingga loop deterministik dengan
+seed tetap dipakai sebagai property test tanpa shrinking.
+
+1. **E2E — alur simpan order.** `OrderSavePipelineDeviceTest` membuat file Room
+   WAL baru, menyimpan order bertanggal masa depan `2027-01-05 14:30`, menutup
+   dan membuka ulang database, membaca order serta jendela riwayat, mengedit
+   tanpa mengganti tanggal, lalu memilih ulang `2027-02-10 14:30`. Assertion
+   memeriksa `created_at`, `updated_at`, label tanggal, jumlah baris, dan tidak
+   adanya duplikat. Perintah:
+
+   ```bash
+   cd android
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     ./gradlew :app:connectedDebugAndroidTest \
+       -Pandroid.testInstrumentationRunnerArguments.class=id.warung.monitor.order.OrderSavePipelineDeviceTest \
+       --console=plain
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil: emulator `KartaTablet_API34(AVD) - 14` (API 34, `arm64-v8a`),
+   **1 test lulus, 0 gagal/skip**, XML 0,949 dtk. Build ini menaikkan versi
+   Android ke `28 / 0.2.22`.
+
+2. **Property-based — invariant kalender dan tanggal.** `OrderCalendarPropertyTest`
+   di `commonTest` menjalankan tiga invariant utama masing-masing 1.000 kasus
+   dengan seed tetap `0x47E20261` (round-trip date picker dan nama hari,
+   konsistensi label/`instantOnDay` untuk semua zona warung, dan prioritas
+   `resolveCreatedAt`), ditambah penolakan tanggal/jam mustahil. Test ini
+   berjalan di Android dan simulator iOS. Test property lama
+   `HistoryFilterPropertyTest` (1.000 kasus) dan `HomeStatsPropertyTest` (500
+   kasus) tetap hijau.
+
+3. **Differential — parity terhadap implementasi lama.**
+   `DateTimeMigrationDifferentialTest` (6 test) dan `TimeFormatDifferentialTest`
+   (2 test) di Android membandingkan `kotlinx-datetime` dan formatter manual
+   dengan baseline `java.time`/`NumberFormat`. Test parity utama memakai 1.000
+   input acak untuk tanggal/waktu dan 1.000 angka acak; kasus tambahan mencakup
+   label rusak, batas angka, dan DST gap/overlap di New York, London, dan Lord
+   Howe. Perbedaan yang ditemukan: resolver
+   `SMART` lama diam-diam mengubah `29 Feb 2025 10:00` menjadi `28 Feb` dan
+   `15 Des 2026 24:00` menjadi hari berikutnya; parser bersama sekarang menolak
+   keduanya. Kedua kasus disimpan sebagai regression test permanen.
+
 ### Verifikasi
 
-1. Test unit Android dan simulator iOS:
+1. Test unit Android dan simulator iOS untuk perubahan ini:
 
    ```bash
    cd android
    JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
      ./gradlew :core:ui:testDebugUnitTest :core:ui:iosSimulatorArm64Test \
-       :core:database:testDebugUnitTest :core:database:iosSimulatorArm64Test \
        :feature:order:testDebugUnitTest :feature:order:iosSimulatorArm64Test \
        --console=plain
    # => BUILD SUCCESSFUL
@@ -452,9 +502,13 @@ dijalankan di iOS; layar tersebut tetap menjadi pekerjaan Tahap 2-4.
 
    | Modul | Android | iOS simulator |
    | --- | ---: | ---: |
-   | `core:ui` | 11 | 11 |
+   | `core:ui` | 13 | 11 |
    | `core:database` | 78 | 2 |
-   | `feature:order` | 295 | 138 |
+   | `feature:order` | 305 | 142 |
+
+   `core:database` tidak dijalankan ulang pada verifikasi tambahan ini karena
+   tidak ada perubahan kode database; angkanya berasal dari gate Tahap 1
+   sebelumnya. `:app:compileDebugAndroidTestKotlin` juga lulus.
 
 2. Gate aplikasi dan hard test:
 
@@ -470,11 +524,35 @@ dijalankan di iOS; layar tersebut tetap menjadi pekerjaan Tahap 2-4.
    Hasil: `app:testDebugUnitTest` 358 test (0 gagal), `:app:lintDebug`
    0 error dengan 52 warning versi dependensi/deprecation, metadata AAR
    `:shared` lulus, dan `ProbeDatabaseHardTest` iOS 1 test lulus.
-3. Pemeriksaan source: `commonMain`/`commonTest` pada ketiga modul tidak
+
+3. XCTest shell iOS:
+
+   ```bash
+   cd iosApp
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+       -configuration Debug -sdk iphonesimulator \
+       -destination 'platform=iOS Simulator,id=72338FCA-E997-442C-A4EA-F41A4E907FB8' \
+       -derivedDataPath build/DerivedData
+   # => TEST SUCCEEDED
+   ```
+
+   `ShopYooTests` menjalankan 2 test `ReportFfiHardTests` (0 gagal); burst
+   50.000 panggilan UniFFI selesai dalam 58 ms. `Info.plist` hasil build memuat
+   `CFBundleIdentifier = id.warung.monitor`,
+   `CFBundleShortVersionString = 0.2.22`, dan `CFBundleVersion = 28`.
+
+4. Pemeriksaan source: `commonMain`/`commonTest` pada ketiga modul tidak
    memuat import `java.*` atau `android.*`.
-4. Compile Android `:feature:order:compileDebugUnitTestKotlinAndroid` +
+
+5. Compile Android `:feature:order:compileDebugUnitTestKotlinAndroid` +
    `:app:compileDebugKotlin` dan compile iOS
    `:feature:order:compileTestKotlinIosSimulatorArm64` lulus.
+
+6. Test yang tidak dijalankan pada verifikasi tambahan: suite Rust/Cargo (tidak
+   ada perubahan Rust), `:core:database` (tidak ada perubahan database), dan E2E
+   UI iOS (UI order/Room KMP penuh belum ada di Tahap 1; shell iOS diverifikasi
+   lewat XCTest).
 
 Batasan: belum ada UI order/room/laporan penuh di iOS, Room masih Android-only
 di `androidMain`, dan adapter platform iOS untuk share/kontak/logo/file belum
