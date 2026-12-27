@@ -57,6 +57,7 @@ import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
+import id.warung.monitor.feature.order.ui.AndroidOrderRoute
 import id.warung.monitor.feature.order.ui.OrderRoute
 import id.warung.monitor.feature.tables.ui.TableMappingRoute
 import id.warung.monitor.service.MonitoringHub
@@ -66,7 +67,6 @@ import id.warung.monitor.sync.SyncScheduler
 import id.warung.monitor.session.AuthSession
 import id.warung.monitor.ui.CameraPreviewSurface
 import id.warung.monitor.ui.MappingCameraPreview
-import id.warung.monitor.core.ui.theme.MonitorTheme
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -136,17 +136,21 @@ class MainActivity : ComponentActivity() {
                 WindowCompat.getInsetsController(window, window.decorView)
                     .isAppearanceLightStatusBars = !darkTheme
             }
-            MonitorTheme(darkTheme = darkTheme) {
-                OrderRoute(
+            OrderRoute(
+                appVersion = BuildConfig.VERSION_NAME,
+                darkTheme = darkTheme,
+                onToggleTheme = { darkTheme = !darkTheme },
+            ) { version, dark, toggle ->
+                AndroidOrderRoute(
                     repository = orderRepository,
                     catalogRepository = catalogRepository,
                     paymentMethodRepository = paymentMethodRepository,
                     reportRepository = reportRepository,
                     reportDbPath = reportDbPath,
                     transferRepository = transferRepository,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    darkTheme = darkTheme,
-                    onToggleTheme = { darkTheme = !darkTheme },
+                    appVersion = version,
+                    darkTheme = dark,
+                    onToggleTheme = toggle,
                 )
             }
         }

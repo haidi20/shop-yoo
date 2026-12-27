@@ -27,8 +27,8 @@ perangkat, dan AppIcon 1024 masih menjadi pekerjaan tahap berikutnya.
 
 | Komponen | Versi | Catatan |
 | --- | --- | --- |
-| Compose Multiplatform | 1.12.2 | 1.13.0 ditolak karena klib iOS dibuat dengan Kotlin 2.4.20 (ABI 2.4.0), sedangkan repo memakai Kotlin 2.3.21 (ABI maksimum 2.3.0) |
-| Compose Material3 | 1.9.0 | Dipin eksplisit karena plugin CMP 1.12.2 me-resolve versi ini |
+| Compose Multiplatform | 1.11.1 | Sempat dipin 1.12.2 pada Tahap 0, lalu diturunkan di Tahap 1 karena CMP 1.12.2 menarik AndroidX Compose 1.12.1 yang menuntut compileSdk 37/AGP 9.1. CMP 1.11.1 memakai AndroidX Compose 1.11.2 (minCompileSdk 35, AGP 8.6). CMP 1.13.0 tetap ditolak karena klib iOS dibuat dengan Kotlin 2.4.20 (ABI 2.4.0), sedangkan repo memakai Kotlin 2.3.21 (ABI maksimum 2.3.0) |
+| Compose Material3 | 1.9.0 | Dipin eksplisit dan tetap kompatibel dengan CMP 1.11.1 |
 | Material Icons Extended | 1.7.3 | Berfungsi di iOS; menambah sekitar 103 MB pada framework debug dan memperlambat link pertama, jadi kandidat untuk dipangkas di produksi |
 | Navigation Event Compose | 1.1.0 | Pengganti `BackHandler` yang sudah deprecated |
 | Lifecycle KMP | 2.11.0 | ABI klib 2.3.0, cocok dengan Kotlin 2.3.21 |
@@ -386,3 +386,96 @@ harus mengembalikan `CCTV_DECODE_ERR_DECODE (-3)`.
   `:shared:iosSimulatorArm64Test` sukses; `xcodebuild test` `TEST SUCCEEDED`
   (50.000 panggilan FFI lulus, 100 ms); Info.plist hasil build berisi
   `0.2.19 / 25`.
+
+## Tahap 1 — Fondasi KMP dan domain bersama (selesai 2026-12-27)
+
+Status: **selesai untuk fondasi KMP dan domain bersama**. UI order penuh belum
+dijalankan di iOS; layar tersebut tetap menjadi pekerjaan Tahap 2-4.
+
+### Versi dan dependensi
+
+- Compose Multiplatform diturunkan dari `1.12.2` ke **`1.11.1`**. CMP 1.12.2
+  menarik AndroidX Compose 1.12.1 yang menuntut `compileSdk 37`/AGP 9.1,
+  sedangkan repo tetap memakai `compileSdk 36`/AGP 8.13.2. CMP 1.11.1 memakai
+  AndroidX Compose 1.11.2 (`minCompileSdk 35`, AGP 8.6) dan memenuhi syarat
+  Navigation `2.10.0-beta01`.
+- Pin eksplisit `androidx-compose-ui-tooling`, `ui-test-junit4`, dan
+  `ui-test-manifest` disamakan ke **`1.11.2`** agar metadata Android tidak
+  menarik Compose 1.12.x.
+- `kotlinx-datetime` **`0.7.1`** ditambahkan untuk kode tanggal lintas platform.
+- Versi Android tidak berubah (`versionCode 27`, `versionName 0.2.21`) karena
+  tidak ada build packaging (`assemble*`/`bundle*`) yang dijalankan pada tahap
+  ini.
+
+### Modul KMP
+
+- **`core:ui`** — target `androidTarget()`, `iosArm64()`,
+  `iosSimulatorArm64()`; `TimeFormat` dan `Theme` pindah ke `commonMain`.
+  `platformColorScheme` menjadi `expect/actual`: dynamic color Android 12+ di
+  `androidMain`, palet tetap di `iosMain`. `TimeFormatTest` dan
+  `ThemeChoiceTest` pindah ke `commonTest`.
+- **`core:database`** — target Android + iOS; entity, DAO, migrasi, dan Room
+  tetap di `androidMain` sampai Tahap 2. Dependensi `core:database ->
+  core:model` dihapus; `OrderTotals` dan `OrderChartPoint` pindah ke
+  `commonMain`, test lama ke `androidUnitTest`, dan `OrderTotalsTest` (2 test)
+  ditambahkan di `commonTest` supaya test iOS benar-benar berjalan.
+- **`feature:order`** — target Android + iOS; domain murni, helper input uang,
+  layout struk, dan test murni pindah ke `commonMain`/`commonTest`.
+  `TimeZoneSetting`, `OrderDate`, `HistoryFilter`, `HomeStats`, dan
+  `OrderState` memakai tipe `kotlinx.datetime`; `IndonesianDateTime` menjadi
+  satu sumber format/parse bulan Indonesia dan helper date picker.
+- `OrderShare.formatNumberOnly` memakai formatter common; `UserMessage`
+  memakai `expect/actual` untuk `Throwable.isLinkageFailure()`;
+  `ReportTransferRepository.openImport` menerima `cachePath: String` alih-alih
+  `java.io.File`; layout struk murni dipisahkan ke `ReceiptLayout`.
+- Entry `OrderRoute` common membungkus `MonitorTheme` dan menyediakan layar
+  fondasi lintas platform; `MainActivity` Android tetap memakai layar order
+  Android melalui `AndroidOrderRoute` (file Android di-rename agar tidak
+  bentrok dengan entry common). File UI Android yang terdampak ikut migrasi ke
+  `kotlinx.datetime`.
+
+### Verifikasi
+
+1. Test unit Android dan simulator iOS:
+
+   ```bash
+   cd android
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     ./gradlew :core:ui:testDebugUnitTest :core:ui:iosSimulatorArm64Test \
+       :core:database:testDebugUnitTest :core:database:iosSimulatorArm64Test \
+       :feature:order:testDebugUnitTest :feature:order:iosSimulatorArm64Test \
+       --console=plain
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil XML, semua 0 failure/error/skip:
+
+   | Modul | Android | iOS simulator |
+   | --- | ---: | ---: |
+   | `core:ui` | 11 | 11 |
+   | `core:database` | 78 | 2 |
+   | `feature:order` | 295 | 138 |
+
+2. Gate aplikasi dan hard test:
+
+   ```bash
+   cd android
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     ./gradlew :app:testDebugUnitTest :app:lintDebug \
+       :shared:checkDebugAarMetadata :shared:iosSimulatorArm64Test \
+       --console=plain
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil: `app:testDebugUnitTest` 358 test (0 gagal), `:app:lintDebug`
+   0 error dengan 52 warning versi dependensi/deprecation, metadata AAR
+   `:shared` lulus, dan `ProbeDatabaseHardTest` iOS 1 test lulus.
+3. Pemeriksaan source: `commonMain`/`commonTest` pada ketiga modul tidak
+   memuat import `java.*` atau `android.*`.
+4. Compile Android `:feature:order:compileDebugUnitTestKotlinAndroid` +
+   `:app:compileDebugKotlin` dan compile iOS
+   `:feature:order:compileTestKotlinIosSimulatorArm64` lulus.
+
+Batasan: belum ada UI order/room/laporan penuh di iOS, Room masih Android-only
+di `androidMain`, dan adapter platform iOS untuk share/kontak/logo/file belum
+dibuat. Semua itu tetap dijadwalkan pada Tahap 2-4.

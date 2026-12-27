@@ -1,6 +1,6 @@
 # Rencana lengkap build iOS shop-yoo (Invois)
 
-Status: **Tahap 0 selesai (spike simulator tervalidasi)**, 2026-12-26. Bukti
+Status: **Tahap 1 selesai (fondasi KMP dan domain bersama)**, 2026-12-27. Bukti
 pelaksanaan dan versi terpin ada di
 [`ios-migration-log.md`](ios-migration-log.md). Dokumen ini menggantikan
 rencana iOS awal (commit `6129a56`) dan disesuaikan dengan kondisi repo saat
@@ -39,13 +39,18 @@ KSP **2.3.14**, Compose BOM **2025.06.01**, Room **2.8.5**, Coroutines
 **0.32.2**, `minSdk 29`, `compileSdk/targetSdk 36`.
 
 Versi KMP/CMP yang sudah diverifikasi dan dipin di
-`android/gradle/libs.versions.toml` pada Tahap 0: Compose Multiplatform
-**1.12.2**, Material3 **1.9.0**, Material Icons Extended **1.7.3**,
+`android/gradle/libs.versions.toml` pada Tahap 1: Compose Multiplatform
+**1.11.1**, Material3 **1.9.0**, Material Icons Extended **1.7.3**,
 NavigationEvent Compose **1.1.0**, Lifecycle KMP **2.11.0**, Navigation KMP
 **2.10.0-beta01**, Room **2.8.5**, dan `sqlite-bundled` **2.6.2**. CMP 1.13.0
 dan Navigation 2.10.0 stable/rc01 ditolak karena klib iOS-nya dibuat dengan
-Kotlin 2.4.20 (ABI 2.4.0), sedangkan repo masih memakai Kotlin 2.3.21. DataStore
-KMP belum dipilih karena belum dipakai di spike Tahap 0.
+Kotlin 2.4.20 (ABI 2.4.0), sedangkan repo masih memakai Kotlin 2.3.21. CMP
+1.12.2 sempat lulus spike Tahap 0, tetapi menarik AndroidX Compose 1.12.1 yang
+menuntut `compileSdk 37`/AGP 9.1; repo tetap memakai `compileSdk 36`/AGP
+8.13.2. CMP 1.11.1 memakai AndroidX Compose 1.11.2 (`minCompileSdk 35`, AGP
+8.6) dan memenuhi syarat Navigation 2.10.0-beta01. Pin tooling/test Compose
+Android eksplisit ke 1.11.2. DataStore KMP belum dipilih karena belum dipakai
+di spike Tahap 0.
 
 ## 2. Kondisi repo saat ini (fakta)
 
@@ -304,25 +309,34 @@ Keduanya lulus di simulator; angka dan batasannya ada di
 
 ### Tahap 1 — Fondasi KMP dan domain bersama (3–5 hari)
 
-- [ ] Ubah `core:database`, `core:ui`, dan `feature:order` menjadi modul KMP
+- [x] Ubah `core:database`, `core:ui`, dan `feature:order` menjadi modul KMP
       dengan target `androidTarget()`, `iosArm64()`, `iosSimulatorArm64()`
       (tambahkan `iosX64()` hanya bila simulator Intel diperlukan).
-- [ ] Tambahkan source set `commonMain`, `androidMain`, `iosMain`,
+- [x] Tambahkan source set `commonMain`, `androidMain`, `iosMain`,
       `commonTest`; biarkan modul Android-only memakai target Android.
-- [ ] Hapus dependensi `core:database -> core:model` yang tidak dipakai, agar
+- [x] Hapus dependensi `core:database -> core:model` yang tidak dipakai, agar
       modul database tidak menarik tipe CCTV yang belum KMP.
-- [ ] Pindahkan domain murni `feature/order/domain` dan test murni ke
+- [x] Pindahkan domain murni `feature/order/domain` dan test murni ke
       `commonMain`/`commonTest`.
-- [ ] Ganti `java.time`/`Locale` dengan `kotlinx-datetime` + helper bulan
+- [x] Ganti `java.time`/`Locale` dengan `kotlinx-datetime` + helper bulan
       Indonesia; ganti `java.io.File` di repository dengan API file KMP.
-- [ ] Pisahkan `MonitorTheme`: palet tetap di `commonMain`, dynamic color
+- [x] Pisahkan `MonitorTheme`: palet tetap di `commonMain`, dynamic color
       Android di `androidMain`.
-- [ ] Tambahkan `OrderRoute` entry yang bisa dipanggil dari Android dan iOS.
+- [x] Tambahkan `OrderRoute` entry yang bisa dipanggil dari Android dan iOS.
 
 Gate: test domain (`OrderStateTest`, `OrderMathTamperTest`, `HomeStatsTest`,
 `OrderDateTest`, `TimeZoneSettingTest`, `StoreSettingsTest`, `QtyInputTest`,
 `MoneyInputTest`, `ReceiptWrapTest`) hijau di `commonTest` dan simulator iOS;
 semua test Android tetap hijau.
+
+Hasil: ketujuh langkah selesai 2026-12-27. `core:ui`, `core:database`, dan
+`feature:order` sudah KMP untuk Android + `iosArm64` + `iosSimulatorArm64`;
+domain murni dan test murni berada di `commonMain`/`commonTest`, tanggal
+memakai `kotlinx-datetime 0.7.1`, dan `OrderRoute` common menjadi entry
+lintas platform (layar penuh menyusul Tahap 2-4). Bukti: `core:ui` 11 test
+Android + 11 iOS, `core:database` 78 Android + 2 iOS, `feature:order` 295
+Android + 138 iOS, `app` 358, `shared` hard test 1, dan `:app:lintDebug` 0
+error. Detail ada di [`ios-migration-log.md`](ios-migration-log.md).
 
 ### Tahap 2 — Room KMP dan lapisan data (4–7 hari)
 
@@ -520,7 +534,7 @@ build number yang sudah dipakai.
 
 | Risiko | Dampak | Mitigasi |
 | --- | --- | --- |
-| CMP 1.13.0/Navigation 2.10.0 stable menuntut Kotlin 2.4.20 | Build iOS tidak jalan | Sudah dipin ke CMP 1.12.2 dan Navigation `2.10.0-beta01` (Tahap 0); tinjau ulang saat Kotlin dinaikkan |
+| CMP 1.13.0/Navigation 2.10.0 stable menuntut Kotlin 2.4.20; CMP 1.12.2 menuntut compileSdk 37/AGP 9.1 | Build iOS/Android tidak cocok | Dipin ke CMP 1.11.1 dan Navigation `2.10.0-beta01`; tinjau ulang saat Kotlin, AGP, dan compileSdk dinaikkan |
 | Warning linker libicu (objek 18.5 vs deployment target 16.0) | Berisiko saat rilis perangkat | Uji di perangkat nyata; naikkan deployment target bila diperlukan; tinjau versi CMP |
 | Migrasi Room KMP berbeda dari `SupportSQLiteDatabase` | Data/migrasi rusak | Port 17 migrasi + test 1..17 di dua platform; jangan pakai destructive migration |
 | Rust membaca DB Room iOS saat WAL/busy | Laporan gagal/timeout | `busy_timeout`, buka read-only, test DB nyata di simulator; tidak menulis dari Rust |
@@ -557,7 +571,7 @@ build number yang sudah dipakai.
 | Milestone | Tahap | Estimasi | Hasil minimum |
 | --- | --- | --- | --- |
 | M0 | 0 | Selesai 2026-12-26 | Keputusan CMP/SwiftUI + versi terpin + spike simulator |
-| M1 | 1 | 3–5 hari | Domain & test bersama jalan di iOS |
+| M1 | 1 | Selesai 2026-12-27 | Domain & test bersama jalan di iOS |
 | M2 | 2 | 4–7 hari | Room KMP + migrasi 1..17 lulus dua platform |
 | M3 | 3 | 5–8 hari | UI order tampil di simulator dengan stub platform |
 | M4 | 4 | 2–4 hari | App iOS utuh + Xcode shell + ikon |
