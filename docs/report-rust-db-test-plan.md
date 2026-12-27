@@ -357,3 +357,31 @@ Status tiap butir di bagian 11 (2026-12-19, dijalankan manual dengan
 | 11.9 perangkat (PSS/RSS) | Sebagian (emulator) | 2026-12-21 di emulator x86_64 API 34, RAM 2 GB: baca 100.000 order lewat FFI, delta RSS +1,5 MB, VmHWM 249,3 MB, hangat 0,76 dtk / 7.400 ns per order (`ReportScaleDeviceTest`). HP 4 GB fisik tetap belum diverifikasi; lihat `docs/report-scale-simulation.md` |
 | 11.10 harness dan regresi | Selesai | Counting allocator + `Instant` di `tests/hard.rs`, `static_regression_refuses_select_all_and_unbounded_buffers` |
 | 11.11 kontrak schema | Selesai | `max_schema_matches_the_room_version` membaca `MonitorDatabase.kt` |
+
+### 11.16 Verifikasi tiga pilar (2026-12-27)
+
+Verifikasi mengikuti skill universal agent verification: E2E, property-based,
+dan differential test. Semua test ini adalah gate otomatis, bukan fixture
+manual yang dihapus setelah dijalankan.
+
+| Pilar | Test | Bukti |
+| --- | --- | --- |
+| E2E DB -> Rust | `rust-core/report-engine/tests/room_schema_e2e.rs` | Membuat SQLite dari `android/core/database/schemas/.../17.json`, WAL + `user_version=17`, 501 order lintas `PAGE_SIZE`, boundary `start-1`/`end`, hidden product, query plan index, lalu membandingkan `summarize_from_db_bounds` dengan `summarize_from_db` |
+| E2E Room -> FFI -> Kotlin | `android/app/src/androidTest/.../ReportPipelineDeviceTest.kt` | Emulator API 34 arm64: Room menulis file WAL, `ErrorMappingReportEngine` memanggil Rust lewat UniFFI, lalu domain `ReportResult` Kotlin diverifikasi (2 order masuk, 2 di luar jendela, total, baris, produk hidden) |
+| Property/differential Rust | `rust-core/report-engine/tests/property_db_parity.rs` (`proptest`, 512 kasus, shrinking aktif) | Data acak + timestamp tepat di semua batas half-open, 5 zona waktu, produk hidden, nama kosong/berspasi, qty 0; hasil SQLite harus sama dengan `TransactionsAccumulator`/`ProductsAccumulator` exact |
+| Property/differential Room | `android/core/database/.../OrderDaoPropertyTest.kt` (300 jendela acak/page acak) | 220 order bersisipan timestamp duplikat dan nomor HP kotor; total SQL, chart, count, dan seluruh keyset traversal dibanding oracle in-memory |
+| Property kalender | `HistoryFilterPropertyTest` (1.000 kasus), `HomeStatsPropertyTest` (500 kasus) | Batas hari/minggu/bulan/tahun, zona DST, dan pemetaan 7 bar harus sama dengan oracle `ZonedDateTime` |
+
+Temuan yang diperbaiki selama verifikasi: `observeTotals` memakai `TRIM(...)`
+SQLite bawaan yang hanya memangkas spasi, sehingga nomor HP berisi tab/newline
+dihitung sebagai pelanggan berbeda. `OrderDao.kt` sekarang memangkas ASCII
+space, tab, LF, dan CR secara eksplisit; regression test ada di
+`OrderDaoPropertyTest`. Property test Kotlin memakai seed tetap tanpa shrinking
+karena proyek ini belum memakai jqwik; proptest Rust memakai shrinking.
+
+Gate yang dijalankan 2026-12-27:
+
+- Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (semua hijau; test `#[ignore]` tetap dilewati sesuai desain).
+- Android: seluruh unit test modul + `:app:testDebugUnitTest` + `:app:lintDebug` hijau; `:app:connectedDebugAndroidTest` untuk `ReportPipelineDeviceTest` lulus di emulator API 34.
+- `cargo audit` dan `cargo deny check` belum dijalankan pada mesin ini karena kedua subcommand tidak terpasang; dependensi baru `proptest` hanya dev-dependency.
+- Build `connectedDebugAndroidTest` menaikkan versi otomatis ke `versionCode=27` / `versionName=0.2.21` sesuai AGENTS.md.

@@ -31,10 +31,12 @@ interface OrderDao {
         SELECT COUNT(*) AS orderCount,
                COALESCE(SUM(grand_total), 0) AS revenue,
                COUNT(DISTINCT CASE
-                   WHEN TRIM(customer_phone) <> '' THEN LOWER(TRIM(customer_phone))
+                   WHEN TRIM(customer_phone, ' ' || CHAR(9) || CHAR(10) || CHAR(13)) <> ''
+                   THEN LOWER(TRIM(customer_phone, ' ' || CHAR(9) || CHAR(10) || CHAR(13)))
                END) AS distinctPhones,
                COALESCE(SUM(CASE
-                   WHEN TRIM(customer_phone) = '' THEN 1 ELSE 0
+                   WHEN TRIM(customer_phone, ' ' || CHAR(9) || CHAR(10) || CHAR(13)) = ''
+                   THEN 1 ELSE 0
                END), 0) AS anonymousOrders
         FROM orders
         """,

@@ -4,6 +4,11 @@ Status: 2026-12-27. Dokumen kerja, bukan ADR. Temuan F-01…F-11 sudah ditambal;
 uraian "Kode sekarang" di §3 dipertahankan sebagai catatan asal. Angka yang
 belum diukur ditulis **belum diverifikasi**, bukan dikarang.
 
+Verifikasi tiga pilar 2026-12-27 menambahkan property/differential test SQL
+Room dan proptest Rust; property test Room menemukan nomor HP berisi tab/newline
+yang belum dianggap anonym, lalu normalisasi `TRIM` di `OrderDao.kt` diperbaiki.
+Bukti lengkap ada di `docs/report-rust-db-test-plan.md` §11.16.
+
 Tujuan dokumen ini menjawab tiga pertanyaan sekaligus:
 
 1. Bagian apa yang memang harus di Rust, dan bagian apa yang memang harus di Kotlin.

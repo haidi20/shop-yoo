@@ -17,3 +17,5 @@ bundled-sqlite = ["rusqlite/bundled"]
 
 [dev-dependencies]
 chrono = { workspace = true }
+proptest = "1"
+serde_json.workspace = true
