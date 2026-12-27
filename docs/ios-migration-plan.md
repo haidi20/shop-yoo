@@ -348,24 +348,38 @@ disamakan. Detail ada di [`ios-migration-log.md`](ios-migration-log.md).
 
 ### Tahap 2 — Room KMP dan lapisan data (4–7 hari)
 
-- [ ] Pindahkan entity, DAO, dan `MonitorDatabase` ke `commonMain`; buat
+- [x] Pindahkan entity, DAO, dan `MonitorDatabase` ke `commonMain`; buat
       builder `expect/actual` (Android `Context`/Room builder; iOS
       `BundledSQLiteDriver` + path).
-- [ ] Port 17 migrasi dari `SupportSQLiteDatabase` ke API migrasi Room KMP
+- [x] Port 17 migrasi dari `SupportSQLiteDatabase` ke API migrasi Room KMP
       (`SQLiteConnection`/`execSQL` sesuai versi terpin). Jangan mengubah
       urutan/versi skema.
-- [ ] Jalankan `MonitorDatabaseMigrationTest` dan upgrade test 1..17 di
+- [x] Jalankan `MonitorDatabaseMigrationTest` dan upgrade test 1..17 di
       Android **dan** simulator iOS; verifikasi `PRAGMA user_version = 17`
       dan file skema Room.
-- [ ] Pindahkan `RoomOrderRepository`, `OrderMapper`, `CatalogRepository`,
+- [x] Pindahkan `RoomOrderRepository`, `OrderMapper`, `CatalogRepository`,
       `PaymentMethodRepository`, `StoreSettingsDao`, dan `TransferWriter` ke
       `commonMain`; verifikasi transaksi/`withTransaction` KMP.
-- [ ] Ekspos path DB yang sama ke `ReportEngine` dan pastikan Rust bisa
+- [x] Ekspos path DB yang sama ke `ReportEngine` dan pastikan Rust bisa
       membaca DB Room iOS (uji read-only + WAL/`busy_timeout`).
 
 Gate: order tersimpan dan terbaca ulang setelah app ditutup di simulator iOS;
 migrasi 1..17 lulus di kedua platform; Rust bisa membaca DB dan menemukan
 order.
+
+Hasil: kelima langkah selesai 2026-12-27. Entity, DAO, dan `MonitorDatabase`
+berada di `commonMain`; Android memakai builder `Context`, iOS memakai
+`BundledSQLiteDriver` dengan path `Application Support/shop-yoo/monitor.db`
+yang sama untuk Room dan Rust. Migrasi 1..17 berjalan lewat `sqlMigration`
+(`SupportSQLiteDatabase` di Android, `SQLiteConnection` di iOS), WAL eksplisit,
+dan transaksi KMP `withRoomTransaction`. Lapisan data `feature:order` pindah
+ke `commonMain`; `report-ffi` mengekspor `reportDbSummary` read-only untuk DB
+Room. Bukti: `core:database` 78 test Android + 4 iOS, `feature:order` 307
+Android + 144 iOS, `app` 358 test, XCTest `ShopYooTests` 5/5 (termasuk DB
+skema Room 17 mode WAL dan order bertanggal masa depan dibaca Rust), Rust
+`report-engine` + `report-ffi` 103 test lulus (7 di-ignore), dan
+`:app:lintDebug` 0 error. Detail ada di
+[`ios-migration-log.md`](ios-migration-log.md).
 
 ### Tahap 3 — UI Compose Multiplatform (5–8 hari)
 

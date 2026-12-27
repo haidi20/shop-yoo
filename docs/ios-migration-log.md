@@ -569,3 +569,158 @@ seed tetap dipakai sebagai property test tanpa shrinking.
 Batasan: belum ada UI order/room/laporan penuh di iOS, Room masih Android-only
 di `androidMain`, dan adapter platform iOS untuk share/kontak/logo/file belum
 dibuat. Semua itu tetap dijadwalkan pada Tahap 2-4.
+
+## Tahap 2 — Room KMP dan lapisan data (selesai 2026-12-27)
+
+Status: **selesai untuk host dan simulator iOS**. UI Compose, implementasi
+`ReportEngine` Kotlin iOS, dan fitur platform iOS tetap di Tahap 3-6.
+
+### Implementasi
+
+- 19 file entity, DAO, dan `MonitorDatabase` dipindah dari `androidMain` ke
+  `commonMain`. `MonitorDatabase` memakai `@ConstructedBy` +
+  `expect object MonitorDatabaseConstructor`; builder Android (`Context`) dan
+  iOS (`BundledSQLiteDriver`) menjadi actual per platform.
+- `monitorDatabasePath()` di `iosMain` mengembalikan
+  `Application Support/shop-yoo/monitor.db` dan membuat direktori lebih dulu,
+  sehingga Room dan Rust membaca file yang sama.
+- Migrasi 1..17 memakai `sqlMigration(start, end, statements)`: Android
+  meng-override `migrate(SupportSQLiteDatabase)` dan `migrate(SQLiteConnection)`,
+  iOS memakai `SQLiteConnection` + `execSQL`. Urutan/versi skema tidak berubah;
+  `MonitorDatabase.MIGRATIONS` tetap satu-satunya daftar.
+- WAL eksplisit (`JournalMode.WRITE_AHEAD_LOGGING`) di kedua platform karena
+  reader Rust membuka file yang sama dari thread lain.
+- `withRoomTransaction` (KMP) memakai `useWriterConnection` +
+  `Transactor.SQLiteTransactionType.IMMEDIATE`; dipakai `TransferWriter` dan
+  test transaksi.
+- `RoomOrderRepository` (`OrderRepository.kt`), `OrderMapper`, `OrderPager`,
+  `CatalogRepository`, `PaymentMethodRepository`, `ReportRepository`,
+  `ReportTransferRepository`, dan `TransferWriter` pindah ke `commonMain`;
+  penggantian waktu memakai `kotlin.time.Clock.System`.
+- `report-ffi` mengekspor `reportDbSummary(dbPath, startMillis, endMillis,
+  zoneId)` yang memanggil `report_engine::summarize_from_db_bounds` read-only,
+  memetakan seluruh `ReportError`, dan membungkus panic dengan
+  `ReportFfiError::Internal`. Binding Swift digenerate ulang ke
+  `iosApp/Generated/ReportFFI`.
+- Audit Rust menemukan `max_schema_matches_the_room_version` masih membaca path
+  lama `src/main/kotlin/.../MonitorDatabase.kt`; setelah file pindah ke
+  `commonMain`, test gagal. Path diperbaiki dan test kembali hijau.
+
+### Verifikasi tiga pilar
+
+Verifikasi mengikuti skill `testing-universal-agent-verification`. Ekosistem
+yang dipakai adalah Kotlin Multiplatform (JUnit Android + `iosSimulatorArm64Test`),
+Room/SQLite di Android dan iOS, Rust `report-engine`/`report-ffi`, dan
+Swift/XCTest.
+
+1. **E2E — Room iOS -> repository -> reopen -> Rust.**
+
+   `MonitorDatabaseIosTest` (`kotlin.test`, `iosSimulatorArm64Test`) membuat DB
+   v1, membuka lewat Room KMP (migrasi 1..17), menyimpan order lewat
+   `withRoomTransaction`, menutup, membuka ulang, membaca order, lalu memaksa
+   rollback dan memastikan jumlah order tetap 1. Test yang sama memverifikasi
+   `PRAGMA user_version = 17` dan `PRAGMA journal_mode = wal`.
+
+   `OrderDataIosTest` menyimpan order bertanggal masa depan
+   (`1_893_456_000_000` = 2030-01-01 UTC), menutup dan membuka ulang DB, lalu
+   memastikan `orderInstant`, `dateText` WITA, dan qty terbaca sama.
+
+   `ReportFfiHardTests` (XCTest) membuat file SQLite dengan DDL Room 17
+   (`orders`, `order_items`, indeks) dalam mode WAL, menahan koneksi penulis
+   tetap terbuka, lalu memanggil `reportDbSummary` dari Rust. Hasil: 2 order,
+   revenue 45.000, `scannedOrders = 2`, journal tetap `wal`. Order bertanggal
+   masa depan juga terbaca tanpa cap. Kasus error dipetakan: DB hilang ->
+   `DatabaseUnavailable`, zona tidak dikenal -> `InvalidZone`.
+
+2. **Property/invariant — rollback, migrasi, dan batas rentang.**
+
+   - Migrasi 1..17 mempertahankan data kamera/revisi (`revision = 7`,
+     `createdAt = 42`), menulis `user_version = 17`, dan tetap WAL.
+   - `TransferWriter` membatalkan transaksi bertingkat dan batch gagal secara
+     atomik: produk yang ditulis di dalam transaksi gagal tidak tersisa dan
+     revisi tidak terduplikasi.
+   - Rust `report-ffi` menjalankan 9 unit test deterministik, termasuk window
+     kosong, urutan dalam/luar batas, rentang 367 hari ditolak
+     (`RangeTooLong`), skema lama (`UnsupportedSchema`), dan qty negatif
+     (`MalformedRow`).
+   - Property parity `report-engine` (`proptest`, `property_db_parity`) tetap
+     hijau untuk data acak.
+
+3. **Differential — perilaku Android vs iOS.**
+
+   Tidak ada perubahan query, urutan migrasi, atau bentuk skema: `core:database`
+   Android tetap 78 test dan `feature:order` Android tetap 307 test, seluruhnya
+   hijau. Di iOS, `commonMain` menjalankan SQL, repository, dan transaksi yang
+   sama; `MonitorDatabaseIosTest` membuktikan hasil skema 17 dan WAL identik.
+   Rust membaca DDL Room 17 yang sama lewat `room_schema_e2e` (host) dan lewat
+   fixture XCTest (simulator). Tidak ada framework property baru yang
+   ditambahkan karena `core:database`/`feature:order` harus berjalan di iOS;
+   invarian memakai loop deterministik dan `proptest` yang sudah ada.
+
+### Gate verifikasi
+
+1. Kotlin Android + lint:
+
+   ```bash
+   cd android
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     ./gradlew :feature:order:testDebugUnitTest :app:testDebugUnitTest \
+       :app:lintDebug --console=plain
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil: `feature:order` 307 test, `app` 358 test, 0 gagal; `:app:lintDebug`
+   0 error, 52 warning versi dependensi/deprecation.
+
+2. Kotlin iOS simulator:
+
+   ```bash
+   cd android
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     ./gradlew :core:database:iosSimulatorArm64Test \
+       :feature:order:iosSimulatorArm64Test --console=plain
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil: `core:database` 4 test (2 migrasi/transaksi + 2 `OrderTotalsTest`),
+   `feature:order` 144 test, 0 gagal.
+
+3. Rust (`report-engine` + `report-ffi`):
+
+   ```bash
+   cd rust-core
+   cargo fmt --all -- --check
+   cargo clippy -p report-engine -p report-ffi --all-targets -- -D warnings
+   cargo test -p report-engine -p report-ffi
+   # => ok
+   ```
+
+   Hasil: 103 test lulus, 0 gagal, 7 di-ignore (hard test yang memang manual);
+   termasuk 9 test `report-ffi` dan path test `MonitorDatabase.kt` yang sudah
+   diperbaiki. `cargo fmt` dan `clippy -D warnings` bersih.
+
+4. XCTest shell iOS:
+
+   ```bash
+   cd iosApp
+   JAVA_HOME=/opt/homebrew/opt/openjdk@17 PATH=/opt/homebrew/opt/openjdk@17/bin:$PATH \
+     xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+       -configuration Debug -sdk iphonesimulator \
+       -destination 'platform=iOS Simulator,id=72338FCA-E997-442C-A4EA-F41A4E907FB8' \
+       -derivedDataPath build/DerivedData
+   # => TEST SUCCEEDED
+   ```
+
+   Hasil: 5 test `ReportFfiHardTests` lulus, 0 gagal; burst 50.000 panggilan
+   UniFFI selesai dalam 98 ms.
+
+### Batasan
+
+- Implementasi `ReportEngine`/`TransferEngine` Kotlin iOS (pemetaan hasil
+  lengkap transaksi/produk/harian dan cancel token) serta UI Compose tetap di
+  Tahap 3-6; Tahap 2 baru mengekspor ringkasan read-only dari Rust dan
+  membuktikan Rust bisa membaca DB Room iOS.
+- Tidak ada perangkat iOS/Android fisik yang diuji pada tahap ini
+  (`adb devices` kosong); verifikasi berjalan di simulator iOS dan host.
+- Tidak ada build APK/AAB pada task ini, sehingga `versionCode`/`versionName`
+  tidak berubah (tetap `28 / 0.2.22`).
