@@ -465,22 +465,33 @@ seed tetap dipakai sebagai property test tanpa shrinking.
    **1 test lulus, 0 gagal/skip**, XML 0,949 dtk. Build ini menaikkan versi
    Android ke `28 / 0.2.22`.
 
+   Celah UI ke Room ditutup oleh `OrderSaveUiRoomE2ETest` di Robolectric:
+   `OrdersScreen` nyata -> picker masa depan -> tombol simpan+bahagi ->
+   `RoomOrderRepository` -> Room in-memory -> reload. Hasil: **1 test lulus,
+   0 gagal/skip**, XML 0,214 dtk. `adb devices` kosong pada audit terakhir,
+   jadi run perangkat tidak diulang; bukti perangkat sebelumnya tetap berlaku.
+
 2. **Property-based — invariant kalender dan tanggal.** `OrderCalendarPropertyTest`
    di `commonTest` menjalankan tiga invariant utama masing-masing 1.000 kasus
-   dengan seed tetap `0x47E20261` (round-trip date picker dan nama hari,
-   konsistensi label/`instantOnDay` untuk semua zona warung, dan prioritas
+   dengan seed tetap `0x47E20261` yang dibuat ulang per-test (round-trip date
+   picker dan nama hari, kontrak UTC-midnight Material DatePicker, konsistensi
+   label/`instantOnDay` untuk semua zona warung, dan prioritas
    `resolveCreatedAt`), ditambah penolakan tanggal/jam mustahil. Test ini
-   berjalan di Android dan simulator iOS. Test property lama
+   berjalan di Android dan simulator iOS. Audit ulang juga memastikan seed
+   tidak dibagi antar-test sehingga hasil tidak bergantung urutan eksekusi.
+   Test property lama
    `HistoryFilterPropertyTest` (1.000 kasus) dan `HomeStatsPropertyTest` (500
    kasus) tetap hijau.
 
 3. **Differential — parity terhadap implementasi lama.**
-   `DateTimeMigrationDifferentialTest` (6 test) dan `TimeFormatDifferentialTest`
+   `DateTimeMigrationDifferentialTest` (7 test) dan `TimeFormatDifferentialTest`
    (2 test) di Android membandingkan `kotlinx-datetime` dan formatter manual
    dengan baseline `java.time`/`NumberFormat`. Test parity utama memakai 1.000
    input acak untuk tanggal/waktu dan 1.000 angka acak; kasus tambahan mencakup
    label rusak, batas angka, dan DST gap/overlap di New York, London, dan Lord
-   Howe. Perbedaan yang ditemukan: resolver
+   Howe. Test tambahan mengunci `datePickerMillis` terhadap UTC-midnight
+   `java.time`, bukan hanya round-trip terhadap dirinya sendiri. Perbedaan yang
+   ditemukan: resolver
    `SMART` lama diam-diam mengubah `29 Feb 2025 10:00` menjadi `28 Feb` dan
    `15 Des 2026 24:00` menjadi hari berikutnya; parser bersama sekarang menolak
    keduanya. Kedua kasus disimpan sebagai regression test permanen.
@@ -504,7 +515,7 @@ seed tetap dipakai sebagai property test tanpa shrinking.
    | --- | ---: | ---: |
    | `core:ui` | 13 | 11 |
    | `core:database` | 78 | 2 |
-   | `feature:order` | 305 | 142 |
+   | `feature:order` | 307 | 142 |
 
    `core:database` tidak dijalankan ulang pada verifikasi tambahan ini karena
    tidak ada perubahan kode database; angkanya berasal dari gate Tahap 1
@@ -550,9 +561,10 @@ seed tetap dipakai sebagai property test tanpa shrinking.
    `:feature:order:compileTestKotlinIosSimulatorArm64` lulus.
 
 6. Test yang tidak dijalankan pada verifikasi tambahan: suite Rust/Cargo (tidak
-   ada perubahan Rust), `:core:database` (tidak ada perubahan database), dan E2E
-   UI iOS (UI order/Room KMP penuh belum ada di Tahap 1; shell iOS diverifikasi
-   lewat XCTest).
+   ada perubahan Rust), `:core:database` (tidak ada perubahan database),
+   `connectedDebugAndroidTest` (ADB kosong; E2E UI ke Room berjalan lewat
+   Robolectric), dan E2E UI iOS (UI order/Room KMP penuh belum ada di Tahap 1;
+   shell iOS diverifikasi lewat XCTest).
 
 Batasan: belum ada UI order/room/laporan penuh di iOS, Room masih Android-only
 di `androidMain`, dan adapter platform iOS untuk share/kontak/logo/file belum

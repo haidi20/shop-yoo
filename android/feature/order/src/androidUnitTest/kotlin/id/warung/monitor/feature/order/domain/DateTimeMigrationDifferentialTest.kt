@@ -41,7 +41,6 @@ class DateTimeMigrationDifferentialTest {
         val zone: ZonePair,
     )
 
-    private val random = Random(0x0DA7_E202)
     private val zones = listOf(
         "UTC",
         "Asia/Makassar",
@@ -62,6 +61,7 @@ class DateTimeMigrationDifferentialTest {
 
     @Test
     fun date_time_and_parse_helpers_match_the_legacy_java_time_path() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val epochMillis = random.nextLong(minEpochMillis, maxEpochMillis)
             val zone = zones[random.nextInt(zones.size)]
@@ -133,6 +133,7 @@ class DateTimeMigrationDifferentialTest {
 
     @Test
     fun store_time_zone_formatting_matches_the_legacy_formatter() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val epochMillis = random.nextLong(minEpochMillis, maxEpochMillis)
             TimeZoneSetting.entries.forEach { setting ->
@@ -215,6 +216,7 @@ class DateTimeMigrationDifferentialTest {
 
     @Test
     fun manual_number_format_matches_the_legacy_indonesian_formatter() {
+        val random = Random(PROPERTY_SEED)
         val values = listOf(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
@@ -237,6 +239,25 @@ class DateTimeMigrationDifferentialTest {
 
             assertEquals(expected, formatNumberOnly(value), "value=$value")
             assertEquals("Rp $expected", formatIdr(value), "idr value=$value")
+        }
+    }
+
+    @Test
+    fun picker_millis_match_the_legacy_utc_midnight_contract() {
+        val random = Random(PROPERTY_SEED)
+        repeat(PROPERTY_CASES) { case ->
+            val epochMillis = random.nextLong(minEpochMillis, maxEpochMillis)
+            val legacyDay = JavaInstant.ofEpochMilli(epochMillis)
+                .atZone(ZoneOffset.UTC)
+                .toLocalDate()
+            val day = kotlinDate(legacyDay)
+            val expected = legacyDay.atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+            val actual = datePickerMillis(day)
+
+            assertEquals(expected, actual, "case=$case date=$day")
+            assertEquals(day, dateFromPickerMillis(actual), "case=$case round trip date=$day")
         }
     }
 
@@ -289,6 +310,7 @@ class DateTimeMigrationDifferentialTest {
         JavaInstant.ofEpochMilli(epochMillis).atZone(zone)
 
     private companion object {
+        const val PROPERTY_SEED = 0x0DA7_E202
         const val PROPERTY_CASES = 1_000
 
         val LEGACY_DAY_AND_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern(

@@ -334,9 +334,10 @@ Hasil: ketujuh langkah selesai 2026-12-27. `core:ui`, `core:database`, dan
 domain murni dan test murni berada di `commonMain`/`commonTest`, tanggal
 memakai `kotlinx-datetime 0.7.1`, dan `OrderRoute` common menjadi entry
 lintas platform (layar penuh menyusul Tahap 2-4). Bukti: `core:ui` 13 test
-Android + 11 iOS, `core:database` 78 Android + 2 iOS, `feature:order` 305
+Android + 11 iOS, `core:database` 78 Android + 2 iOS, `feature:order` 307
 Android + 142 iOS, `app` 358, `shared` hard test 1, E2E future-date Room 1/1 di
-emulator API 34, `ShopYooTests` 2/2 (50.000 panggilan UniFFI), dan
+emulator API 34, E2E UI ke Room 1/1 di Robolectric, `ShopYooTests` 2/2
+(50.000 panggilan UniFFI), dan
 `:app:lintDebug` 0 error. Verifikasi tiga pilar
 (`testing-universal-agent-verification`) mencakup E2E
 `OrderSavePipelineDeviceTest`, property `OrderCalendarPropertyTest` (3 invarian

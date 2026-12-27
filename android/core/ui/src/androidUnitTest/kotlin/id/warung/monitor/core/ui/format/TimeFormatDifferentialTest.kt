@@ -19,7 +19,6 @@ class TimeFormatDifferentialTest {
         val kotlin: TimeZone,
     )
 
-    private val random = Random(0x71FE_2026)
     private val zones = listOf(
         "UTC",
         "Asia/Makassar",
@@ -39,6 +38,7 @@ class TimeFormatDifferentialTest {
 
     @Test
     fun date_time_and_clock_match_the_legacy_java_time_formatters() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val epochMillis = random.nextLong(minEpochMillis, maxEpochMillis)
             val zone = zones[random.nextInt(zones.size)]
@@ -59,6 +59,7 @@ class TimeFormatDifferentialTest {
 
     @Test
     fun age_matches_the_legacy_branching_for_all_boundaries() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val epochMillis = random.nextLong(minEpochMillis, maxEpochMillis)
             val zone = zones[random.nextInt(zones.size)]
@@ -96,6 +97,7 @@ class TimeFormatDifferentialTest {
     }
 
     private companion object {
+        const val PROPERTY_SEED = 0x71FE_2026
         const val PROPERTY_CASES = 1_000
 
         val LEGACY_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

@@ -25,16 +25,28 @@ import kotlinx.datetime.toLocalDateTime
  */
 class OrderCalendarPropertyTest {
 
-    private val random = Random(0x47E2_0261)
     private val storeZones = TimeZoneSetting.entries.map { it.zone }.distinct()
 
     @Test
     fun picker_millis_and_indonesian_day_round_trip() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
-            val date = randomDate()
+            val date = randomDate(random)
             val millis = datePickerMillis(date)
             val context = "case=$case date=$date millis=$millis"
 
+            val expectedUtcMidnight = LocalDateTime(
+                date.year,
+                date.month.number,
+                date.day,
+                0,
+                0,
+            ).toInstant(TimeZone.UTC).toEpochMilliseconds()
+            assertEquals(
+                expectedUtcMidnight,
+                millis,
+                "$context Material picker expects UTC midnight",
+            )
             assertEquals(
                 date,
                 dateFromPickerMillis(millis),
@@ -47,9 +59,10 @@ class OrderCalendarPropertyTest {
 
     @Test
     fun minute_labels_and_instant_on_day_agree_for_store_zones() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val zone = storeZones[random.nextInt(storeZones.size)]
-            val date = randomDate()
+            val date = randomDate(random)
             val hour = random.nextInt(0, 24)
             val minute = random.nextInt(0, 60)
             val local = LocalDateTime(date.year, date.month.number, date.day, hour, minute)
@@ -76,6 +89,7 @@ class OrderCalendarPropertyTest {
 
     @Test
     fun created_at_prefers_picked_then_stored_then_now() {
+        val random = Random(PROPERTY_SEED)
         repeat(PROPERTY_CASES) { case ->
             val now = random.nextLong()
             val stored = if (random.nextBoolean()) null else random.nextLong()
@@ -97,7 +111,7 @@ class OrderCalendarPropertyTest {
         assertNull(parseOrderInstant("15 Des 2026 24:00", TimeZone.of("Asia/Makassar")))
     }
 
-    private fun randomDate(): LocalDate {
+    private fun randomDate(random: Random): LocalDate {
         val year = 1900 + random.nextInt(0, 301)
         val month = 1 + random.nextInt(0, 12)
         val first = LocalDate(year, month, 1)
@@ -108,6 +122,7 @@ class OrderCalendarPropertyTest {
     }
 
     private companion object {
+        const val PROPERTY_SEED = 0x47E2_0261
         const val PROPERTY_CASES = 1_000
     }
 }

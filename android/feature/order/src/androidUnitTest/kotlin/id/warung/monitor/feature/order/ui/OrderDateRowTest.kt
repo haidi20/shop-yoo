@@ -215,6 +215,7 @@ class OrderDateRowTest {
 
         // Opening the picker and confirming must not rewrite the stored day.
         assertEquals(future, repository.last?.customer?.orderInstant)
+        assertEquals(formatDayAndClock(future, zone), repository.last?.customer?.dateText)
     }
 
     @Test
