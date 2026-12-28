@@ -1,6 +1,8 @@
 # Rilis APK, model, dan perangkat operasional
 
-Status: **rencana**. Belum ada APK, workflow rilis, atau model produksi di repo.
+Status: **aktif sebagian** (2026-12-29). Workflow rilis APK split ABI dan
+keystore rilis sudah ada; APK arm64-v8a bertanda tangan rilis terpasang dan
+berjalan di emulator. Model ONNX produksi dan distribusi Play Store belum ada.
 
 ## 1. Artefak rilis
 
@@ -26,6 +28,26 @@ Status: **rencana**. Belum ada APK, workflow rilis, atau model produksi di repo.
   ke debug key saat konfigurasi rilis salah.
 - Aktifkan Play App Signing jika distribusi lewat Play Store.
 - Jangan memakai debug key untuk build yang menyimpan kredensial kamera nyata.
+
+### 2.1 Keystore rilis aktif (2026-12-29)
+
+- Alias: `shopyoo`, RSA 4096, valid s.d. 2054-05-16, DN
+  `CN=ShopYoo, O=ShopYoo, L=Samarinda, ST=Kalimantan Timur, C=ID`.
+- Fingerprint sertifikat (dipakai untuk mendaftarkan OAuth client Android):
+  - SHA-256 `84:D8:B6:EE:F2:72:74:05:A9:5C:08:26:6C:4C:C9:29:9E:05:FB:64:B9:86:56:A9:00:48:DE:A1:A7:14:AE:6F`
+  - SHA-1 `08:EA:FF:C4:95:73:DF:48:B9:B3:67:DD:36:78:B3:AE:36:BC:50:3B`
+- Berkas `release.jks` + password disimpan **di luar repo** di
+  `~/.shop-yoo-signing/` (mesin build macOS). Salinan recovery wajib disimpan di
+  tempat aman lain; kehilangan file ini berarti APK tidak bisa diperbarui.
+- Empat secret Actions (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`,
+  `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) sudah terisi untuk
+  `haidi20/shop-yoo`; `GOOGLE_OAUTH_CLIENT_ID` dan
+  `GOOGLE_OAUTH_REDIRECT_SCHEME` diset sebagai Variables.
+- Alur lokal: `android/keystore.properties` menunjuk
+  `../../../.shop-yoo-signing/release.jks` (git-ignored), lalu
+  `./gradlew :app:assembleRelease` menghasilkan tiga APK split ABI bertanda
+  tangan sertifikat di atas. APK debug tetap memakai debug key, jadi build
+  debug **tidak** bisa memperbarui build rilis atau sebaliknya.
 
 ## 3. Strategi update
 
