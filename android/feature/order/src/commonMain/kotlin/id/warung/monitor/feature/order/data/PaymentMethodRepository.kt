@@ -30,6 +30,7 @@ class RoomPaymentMethodRepository(
     private val dao: PaymentMethodDao,
     private val syncTombstones: SyncTombstoneRecorder? = null,
     private val deviceId: suspend () -> String = { "" },
+    private val onLocalChange: suspend () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : PaymentMethodRepository {
 
@@ -54,12 +55,14 @@ class RoomPaymentMethodRepository(
                 updatedBy = deviceId(),
             ),
         )
+        onLocalChange()
     }
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
         if (dao.delete(id) <= 0) return false
         syncTombstones?.record("payment_methods", id, now(), deviceId())
+        onLocalChange()
         return true
     }
 

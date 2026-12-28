@@ -36,6 +36,7 @@ import id.warung.monitor.feature.cameras.ui.ConnectionTestSource
 import id.warung.monitor.data.DemoEngineStatusSource
 import id.warung.monitor.data.DeviceSettingsStore
 import id.warung.monitor.data.DeviceIdStore
+import id.warung.monitor.data.DeviceIdSource
 import id.warung.monitor.data.ErrorMappingReportEngine
 import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.data.KeystoreCameraSecretStore
@@ -47,6 +48,7 @@ import id.warung.monitor.data.RustEngineStatusSource
 import id.warung.monitor.data.RustReportEngine
 import id.warung.monitor.data.RustStreamFailureReporter
 import id.warung.monitor.data.RustTransferEngine
+import id.warung.monitor.drive.GoogleDriveSyncTrigger
 import id.warung.monitor.engine.AndroidDeviceLoadSource
 import id.warung.monitor.engine.DeviceLoadSource
 import id.warung.monitor.engine.EngineStartPlanner
@@ -138,6 +140,10 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideDeviceIdSource(store: DeviceIdStore): DeviceIdSource = store
+
+    @Provides
+    @Singleton
     fun provideSyncTombstoneRecorder(dao: SyncDao): SyncTombstoneRecorder =
         RoomSyncTombstoneRecorder(dao)
 
@@ -147,6 +153,7 @@ object AppModule {
         dao: CatalogDao,
         tombstones: SyncTombstoneRecorder,
         deviceIds: DeviceIdStore,
+        syncTrigger: GoogleDriveSyncTrigger,
     ): CatalogRepository =
         // Dev builds seed the sample catalog; production starts empty.
         RoomCatalogRepository(
@@ -154,6 +161,7 @@ object AppModule {
             seedDefaults = BuildConfig.DEV_MODE,
             syncTombstones = tombstones,
             deviceId = deviceIds::deviceId,
+            onLocalChange = { syncTrigger.requestSync() },
         )
 
     @Provides
@@ -162,12 +170,14 @@ object AppModule {
         dao: PaymentMethodDao,
         tombstones: SyncTombstoneRecorder,
         deviceIds: DeviceIdStore,
+        syncTrigger: GoogleDriveSyncTrigger,
     ): PaymentMethodRepository =
         // The starting methods are seeded once in every build, dev or production.
         RoomPaymentMethodRepository(
             dao,
             syncTombstones = tombstones,
             deviceId = deviceIds::deviceId,
+            onLocalChange = { syncTrigger.requestSync() },
         )
 
     @Provides
@@ -178,12 +188,14 @@ object AppModule {
         catalogRepository: CatalogRepository,
         tombstones: SyncTombstoneRecorder,
         deviceIds: DeviceIdStore,
+        syncTrigger: GoogleDriveSyncTrigger,
     ): OrderRepository = RoomOrderRepository(
         dao,
         storeSettingsDao,
         catalogRepository,
         syncTombstones = tombstones,
         deviceId = deviceIds::deviceId,
+        onLocalChange = { syncTrigger.requestSync() },
     )
 
     @Provides
@@ -203,7 +215,13 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideTransferWriter(database: MonitorDatabase): TransferWriter = TransferWriter(database)
+    fun provideTransferWriter(
+        database: MonitorDatabase,
+        deviceIds: DeviceIdStore,
+    ): TransferWriter = TransferWriter(
+        database = database,
+        localDeviceId = deviceIds::deviceId,
+    )
 
     @Provides
     @Singleton

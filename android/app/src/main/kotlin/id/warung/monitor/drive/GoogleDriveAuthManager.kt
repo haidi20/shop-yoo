@@ -71,7 +71,7 @@ class GoogleDriveAuthManager(
     private val clientId: String = BuildConfig.GOOGLE_OAUTH_CLIENT_ID,
     private val redirectScheme: String = BuildConfig.GOOGLE_OAUTH_REDIRECT_SCHEME,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
-) : DriveAccessTokenProvider {
+) : DriveAccessTokenProvider, GoogleDriveAuth {
 
     private val authService = AuthorizationService(context)
     private val tokenMutex = Mutex()
@@ -82,7 +82,7 @@ class GoogleDriveAuthManager(
 
     fun isConfigured(): Boolean = clientId.isNotBlank() && redirectScheme.isNotBlank()
 
-    suspend fun connectionState(): GoogleDriveConnection {
+    override suspend fun connectionState(): GoogleDriveConnection {
         val prefs = settings.read()
         val refresh = tokens.readRefreshToken()
         val reauth = prefs.needsReauth
@@ -95,7 +95,7 @@ class GoogleDriveAuthManager(
     }
 
     /** Builds the Custom Tabs intent and remembers the PKCE verifier in memory. */
-    fun authorizationIntent(): Intent? {
+    override fun authorizationIntent(): Intent? {
         if (!isConfigured()) return null
         val redirectUri = redirectUri()
         val verifier = CodeVerifierUtil.generateRandomCodeVerifier()
@@ -128,7 +128,7 @@ class GoogleDriveAuthManager(
         }
     }
 
-    suspend fun completeAuthorization(
+    override suspend fun completeAuthorization(
         resultCode: Int,
         data: Intent?,
     ): GoogleDriveConnectResult {
@@ -252,7 +252,7 @@ class GoogleDriveAuthManager(
         return access
     }
 
-    suspend fun disconnect() {
+    override suspend fun disconnect() {
         tokenMutex.withLock {
             accessToken = null
             accessTokenExpiresAt = 0L

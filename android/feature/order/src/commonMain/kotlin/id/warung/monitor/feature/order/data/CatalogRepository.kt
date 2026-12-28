@@ -39,6 +39,7 @@ class RoomCatalogRepository(
     private val seedDefaults: Boolean = false,
     private val syncTombstones: SyncTombstoneRecorder? = null,
     private val deviceId: suspend () -> String = { "" },
+    private val onLocalChange: suspend () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : CatalogRepository {
 
@@ -60,17 +61,22 @@ class RoomCatalogRepository(
         val existing = dao.find(product.id)
         val position = existing?.position ?: (dao.maxPosition() + 1)
         dao.upsert(product.toEntity(position, now(), deviceId()))
+        onLocalChange()
     }
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
         if (dao.delete(id) <= 0) return false
         syncTombstones?.record("catalog", id, now(), deviceId())
+        onLocalChange()
         return true
     }
 
-    override suspend fun setShowInReport(id: String, show: Boolean): Boolean =
-        dao.setShowInReportSynced(id, show, now(), deviceId()) > 0
+    override suspend fun setShowInReport(id: String, show: Boolean): Boolean {
+        val updated = dao.setShowInReportSynced(id, show, now(), deviceId()) > 0
+        if (updated) onLocalChange()
+        return updated
+    }
 
     private suspend fun ensureSeeded() {
         if (!seedDefaults) return

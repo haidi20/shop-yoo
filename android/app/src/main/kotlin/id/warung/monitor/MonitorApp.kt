@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import id.warung.monitor.data.TableEventRecorder
+import id.warung.monitor.feature.settings.domain.GoogleDriveBackupController
 import id.warung.monitor.engine.AndroidProcessEnvironment
 import id.warung.monitor.engine.DevSeed
 import id.warung.monitor.engine.EngineLogDirectory
@@ -36,6 +37,9 @@ class MonitorApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var devSeed: DevSeed
+
+    @Inject
+    lateinit var googleDriveBackupController: GoogleDriveBackupController
 
     /**
      * Start-up work that must not block [onCreate]. A failure here is logged by
@@ -76,6 +80,11 @@ class MonitorApp : Application(), Configuration.Provider {
         // Debug builds only: seed one local-video camera so the preview and the
         // Rust analysis path can be exercised without a network. Release builds
         // return immediately, so a shop device never sees test footage.
-        appScope.launch { runCatching { devSeed.ensureSeeded() } }
+        appScope.launch {
+            runCatching { devSeed.ensureSeeded() }
+        }
+        // Google Drive is optional: with no connected account this only
+        // refreshes the UI state and cancels stale background work.
+        appScope.launch { runCatching { googleDriveBackupController.onAppOpened() } }
     }
 }

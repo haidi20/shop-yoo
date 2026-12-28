@@ -33,6 +33,13 @@ data class GoogleDriveBackupReport(
 /** A sync file the app cannot safely apply (corrupt or unsupported). */
 class GoogleDriveSyncException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** Narrow seam for the Android controller and its unit tests. */
+interface GoogleDriveSyncOperations {
+    suspend fun sync(): GoogleDriveSyncReport
+
+    suspend fun backup(): GoogleDriveBackupReport
+}
+
 /**
  * Two-way, offline-first Google Drive sync backed by the Rust transfer engine.
  *
@@ -60,10 +67,10 @@ class GoogleDriveSyncEngine(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val retentionMillis: Long = RETENTION_MILLIS,
     private val maxBackups: Int = MAX_BACKUPS,
-) {
+) : GoogleDriveSyncOperations {
     private val mutex = Mutex()
 
-    suspend fun sync(): GoogleDriveSyncReport = mutex.withLock {
+    override suspend fun sync(): GoogleDriveSyncReport = mutex.withLock {
         val startedAt = now()
         val me = deviceId()
         val folders = ensureFolders()
@@ -195,7 +202,7 @@ class GoogleDriveSyncEngine(
         )
     }
 
-    suspend fun backup(): GoogleDriveBackupReport = mutex.withLock {
+    override suspend fun backup(): GoogleDriveBackupReport = mutex.withLock {
         val startedAt = now()
         val me = deviceId()
         val folders = ensureFolders()

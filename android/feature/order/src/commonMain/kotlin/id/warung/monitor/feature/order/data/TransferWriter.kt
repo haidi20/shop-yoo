@@ -46,7 +46,7 @@ class TransferWriter(
     private val cameraProfiles: CameraProfileDao = database.cameraProfiles(),
     private val tableRevisions: TableConfigRevisionDao = database.tableConfigRevisions(),
     private val sync: SyncDao = database.sync(),
-    private val localDeviceId: () -> String = { "" },
+    private val localDeviceId: suspend () -> String = { "" },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val uidFactory: () -> String = { newSyncUid() },
 ) {

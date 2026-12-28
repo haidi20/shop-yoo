@@ -57,6 +57,7 @@ class RoomOrderRepository(
     private val syncTombstones: SyncTombstoneRecorder? = null,
     private val uidFactory: () -> String = { newSyncUid() },
     private val deviceId: suspend () -> String = { "" },
+    private val onLocalChange: suspend () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : OrderRepository {
 
@@ -114,7 +115,7 @@ class RoomOrderRepository(
             uid = existing?.uid ?: uidFactory(),
             updatedBy = deviceId(),
         )
-        return if (id == null) {
+        val savedId = if (id == null) {
             dao.insert(entity, items)
         } else {
             if (existing != null && dao.replace(entity, items) > 0) {
@@ -123,6 +124,8 @@ class RoomOrderRepository(
                 dao.insert(entity.copy(id = 0), items)
             }
         }
+        onLocalChange()
+        return savedId
     }
 
     /** Zone used only to turn a picked day into an instant and a label. */
@@ -136,6 +139,7 @@ class RoomOrderRepository(
         if (existing != null) {
             syncTombstones?.record("orders", existing.uid, now(), deviceId())
         }
+        onLocalChange()
         return true
     }
 
@@ -156,11 +160,13 @@ class RoomOrderRepository(
                 updatedBy = deviceId(),
             ),
         )
+        if (storeDao != null) onLocalChange()
     }
 
     override suspend fun deleteStoreSettings(): Boolean {
         if ((storeDao?.clear() ?: 0) <= 0) return false
         syncTombstones?.record("store", "1", now(), deviceId())
+        onLocalChange()
         return true
     }
 }
