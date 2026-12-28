@@ -35,6 +35,7 @@ hiltWork = "1.4.0"
 # 3.2.0 ships a D8-incompatible lambda SimpleName ("use streaming syntax") that
 # fails :app:mergeDebugGlobalSynthetics at minSdk 29. 3.5.2 keeps the same API.
 ktor = "3.5.2"
+appauth = "0.11.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -93,6 +94,7 @@ androidx-hilt-compiler = { module = "androidx.hilt:hilt-compiler", version.ref =
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+appauth = { module = "net.openid:appauth", version.ref = "appauth" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

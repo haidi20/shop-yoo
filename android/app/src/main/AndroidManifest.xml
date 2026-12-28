@@ -62,6 +62,16 @@
             </intent-filter>
         </activity>
 
+        <!-- AppAuth receives the custom-scheme redirect in this library
+             activity. `appAuthRedirectScheme` is supplied by app/build.gradle.kts
+             (default `id.warung.monitor`); the AppCompat theme is required by
+             the library activity and avoids inheriting the Material app theme. -->
+        <activity
+            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Monitor.Auth"
+            tools:node="merge" />
+
         <!-- Keeps the notification (and the RTSP session) alive when the screen
              turns off. `stopWithTask`: swiping the app away ends the session, so
              the notification can never outlive the stream it describes.

@@ -6,4 +6,12 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- AppAuth's redirect receiver extends AppCompatActivity, so it must not
+         inherit the framework Material theme used by the rest of the app. -->
+    <style name="Theme.Monitor.Auth" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>

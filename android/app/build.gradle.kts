@@ -22,6 +22,39 @@ val releaseKeystore: Map<String, String>? = rootProject.file("keystore.propertie
     }
     ?.toMap()
 
+// Google OAuth client id for Drive sync. The value is not a secret, but the
+// local file is git-ignored so each developer/CI can point at their own
+// Cloud project. `-PgoogleOAuthClientId=...` and the environment variable win
+// over `android/google-oauth.properties`.
+val googleOAuthProperties: Map<String, String>? = rootProject.file("google-oauth.properties")
+    .takeIf { it.exists() }
+    ?.readLines()
+    ?.mapNotNull { line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+            null
+        } else {
+            val (key, value) = trimmed.split("=", limit = 2)
+            key.trim() to value.trim()
+        }
+    }
+    ?.toMap()
+val googleOAuthClientId: String = (project.findProperty("googleOAuthClientId") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("GOOGLE_OAUTH_CLIENT_ID")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: googleOAuthProperties?.get("GOOGLE_OAUTH_CLIENT_ID")?.trim()
+    ?: ""
+val googleOAuthRedirectScheme: String = (project.findProperty("googleOAuthRedirectScheme") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("GOOGLE_OAUTH_REDIRECT_SCHEME")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: googleOAuthProperties?.get("GOOGLE_OAUTH_REDIRECT_SCHEME")?.trim()
+    ?: "id.warung.monitor"
+
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 // Every packaging build (assemble/bundle/install/package/connected/build)
 // bumps `versionCode` by one and the patch of `versionName` by one, so a newly
 // built APK can always replace the one already installed on a shop phone.
@@ -87,6 +120,13 @@ android {
         // baru, dan 1.0.0 setelah alur order/struk stabil di warung nyata.
         // The `-dev` suffix is added only by the debug build below.
         versionName = buildVersionName
+        manifestPlaceholders["appAuthRedirectScheme"] = googleOAuthRedirectScheme
+        buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", buildConfigString(googleOAuthClientId))
+        buildConfigField(
+            "String",
+            "GOOGLE_OAUTH_REDIRECT_SCHEME",
+            buildConfigString(googleOAuthRedirectScheme),
+        )
         // The on-device benchmark is an instrumented test, so it needs a runner.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -262,6 +302,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
+    implementation(libs.appauth)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.androidx.datastore.preferences)
