@@ -82,6 +82,7 @@ fun AndroidOrderRoute(
     appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var destination by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
@@ -419,6 +420,7 @@ fun AndroidOrderRoute(
                     onOpenLogo = { openLogo(OrderDestination.Settings) },
                     onOpenCatalog = { destination = OrderDestination.Catalog.name },
                     onOpenPaymentMethods = { destination = OrderDestination.Payments.name },
+                    onOpenBackup = onOpenBackup,
                     onLeave = autosave::flush,
                     onDelete = {
                         autosave.cancel()

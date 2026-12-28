@@ -49,8 +49,10 @@ import id.warung.monitor.feature.home.ui.HomeRoute
 import id.warung.monitor.feature.onboarding.domain.DeviceProfile
 import id.warung.monitor.feature.onboarding.ui.DeviceCheckRoute
 import id.warung.monitor.feature.settings.ui.DetectionRoute
+import id.warung.monitor.feature.settings.ui.BackupRoute
 import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
+import id.warung.monitor.core.ui.theme.MonitorTheme
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.feature.order.data.CatalogRepository
@@ -132,26 +134,38 @@ class MainActivity : ComponentActivity() {
             // file for the camera flow that is not part of this MVP screen.
             // AppShell(...) is intentionally not called here.
             var darkTheme by rememberSaveable { mutableStateOf(true) }
+            var showBackup by rememberSaveable { mutableStateOf(false) }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView)
                     .isAppearanceLightStatusBars = !darkTheme
             }
-            OrderRoute(
-                appVersion = BuildConfig.VERSION_NAME,
-                darkTheme = darkTheme,
-                onToggleTheme = { darkTheme = !darkTheme },
-            ) { version, dark, toggle ->
-                AndroidOrderRoute(
-                    repository = orderRepository,
-                    catalogRepository = catalogRepository,
-                    paymentMethodRepository = paymentMethodRepository,
-                    reportRepository = reportRepository,
-                    reportDbPath = reportDbPath,
-                    transferRepository = transferRepository,
-                    appVersion = version,
-                    darkTheme = dark,
-                    onToggleTheme = toggle,
-                )
+            if (showBackup) {
+                MonitorTheme(darkTheme = darkTheme) {
+                    BackupRoute(
+                        onBack = { showBackup = false },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                BackHandler { showBackup = false }
+            } else {
+                OrderRoute(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    darkTheme = darkTheme,
+                    onToggleTheme = { darkTheme = !darkTheme },
+                ) { version, dark, toggle ->
+                    AndroidOrderRoute(
+                        repository = orderRepository,
+                        catalogRepository = catalogRepository,
+                        paymentMethodRepository = paymentMethodRepository,
+                        reportRepository = reportRepository,
+                        reportDbPath = reportDbPath,
+                        transferRepository = transferRepository,
+                        appVersion = version,
+                        darkTheme = dark,
+                        onToggleTheme = toggle,
+                        onOpenBackup = { showBackup = true },
+                    )
+                }
             }
         }
     }

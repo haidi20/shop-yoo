@@ -20,6 +20,7 @@ fun SyncSettingsRoute(
     onSaved: () -> Unit,
     onOpenRetention: () -> Unit,
     onOpenDetection: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SyncSettingsViewModel = hiltViewModel(),
 ) {
@@ -32,6 +33,7 @@ fun SyncSettingsRoute(
         onClearToken = viewModel::clearToken,
         onOpenRetention = onOpenRetention,
         onOpenDetection = onOpenDetection,
+        onOpenBackup = onOpenBackup,
         onDismissMessage = viewModel::dismissMessage,
         onBack = onBack,
         modifier = modifier,

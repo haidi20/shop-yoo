@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.settings.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ fun SyncSettingsScreen(
     onOpenDetection: () -> Unit,
     onDismissMessage: () -> Unit,
     onBack: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -210,6 +212,25 @@ fun SyncSettingsScreen(
                     modifier = Modifier.fillMaxWidth().testTag("settings-open-retention"),
                 ) {
                     Text("Penyimpanan & Riwayat")
+                }
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenBackup)
+                        .testTag("settings-open-backup"),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Sinkronisasi & Backup Google Drive",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Sinkron dua arah antar-HP dan backup terjadwal ke Google Drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }

@@ -74,7 +74,8 @@ private val DeleteRed = Color(0xFFD32F2F)
  * logo row only summarizes the stored logo; picking, replacing, hiding or
  * deleting it happens on [StoreLogoScreen], opened through [onOpenLogo].
  * [onOpenCatalog] and [onOpenPaymentMethods] open the CRUD pages of the
- * products and payment methods the order form offers.
+ * products and payment methods the order form offers. [onOpenBackup] opens
+ * the Google Drive sync and backup screen owned by the app shell.
  */
 @Composable
 fun StoreSettingsScreen(
@@ -88,6 +89,7 @@ fun StoreSettingsScreen(
     onOpenLogo: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
     onOpenPaymentMethods: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -203,6 +205,13 @@ fun StoreSettingsScreen(
             subtitle = "Tambah, ubah, atau hapus metode pembayaran",
             tag = "settings-payment-row",
             onClick = onOpenPaymentMethods,
+        )
+        SettingsLinkRow(
+            colors = colors,
+            title = "Sinkronisasi & Backup Google Drive",
+            subtitle = "Sync antar-HP dan backup terjadwal ke Google Drive",
+            tag = "settings-google-drive-row",
+            onClick = onOpenBackup,
         )
         ToggleRow(
             colors = colors,

@@ -180,6 +180,22 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun google_drive_row_opens_the_backup_screen() {
+        var opened = 0
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(),
+                onChange = {},
+                onOpenBackup = { opened += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-google-drive-row").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun version_is_shown_at_the_bottom() {
         composeRule.setContent {
             StoreSettingsScreen(

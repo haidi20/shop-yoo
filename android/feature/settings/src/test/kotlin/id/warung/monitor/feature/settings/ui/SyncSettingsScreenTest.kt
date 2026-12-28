@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsDisplayed
 import id.warung.monitor.feature.settings.domain.SyncSettingsState
@@ -33,6 +34,7 @@ class SyncSettingsScreenTest {
         onClearToken: () -> Unit = {},
         onOpenRetention: () -> Unit = {},
         onOpenDetection: () -> Unit = {},
+        onOpenBackup: () -> Unit = {},
         onBack: () -> Unit = {},
         consumeMessages: Boolean = false,
     ) {
@@ -49,6 +51,7 @@ class SyncSettingsScreenTest {
                 onClearToken = onClearToken,
                 onOpenRetention = onOpenRetention,
                 onOpenDetection = onOpenDetection,
+                onOpenBackup = onOpenBackup,
                 onDismissMessage = { if (consumeMessages) current = current.copy(message = null) },
                 onBack = onBack,
             )
@@ -150,6 +153,16 @@ class SyncSettingsScreenTest {
         render(onOpenDetection = { opened += 1 })
 
         composeRule.onNodeWithTag("settings-open-detection").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun the_google_drive_entry_point_opens_the_backup_screen() {
+        var opened = 0
+        render(onOpenBackup = { opened += 1 })
+
+        composeRule.onNodeWithTag("settings-open-backup").performScrollTo().performClick()
 
         assertEquals(1, opened)
     }
