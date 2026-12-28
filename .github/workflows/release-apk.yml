@@ -28,6 +28,10 @@ jobs:
     env:
       NDK_VERSION: "28.2.13676358"
       RUST_VERSION: "1.96.0"
+      # Client ID OAuth Android bukan rahasia; simpan sebagai repository
+      # variable. Secret tetap didukung untuk repo yang sudah terlanjur memakainya.
+      GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID || secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_REDIRECT_SCHEME: ${{ vars.GOOGLE_OAUTH_REDIRECT_SCHEME || 'id.warung.monitor' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,6 +76,12 @@ jobs:
       - name: Build Rust core for Android
         run: pwsh -NoProfile -File tools/android-build/build-rust.ps1
 
+      - name: Check Google OAuth client
+        run: |
+          if [ -z "$GOOGLE_OAUTH_CLIENT_ID" ]; then
+            echo "::warning::GOOGLE_OAUTH_CLIENT_ID belum diisi - login Google Drive nonaktif di APK ini."
+          fi
+
       - name: Write release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -99,6 +109,24 @@ jobs:
             ARGS="$ARGS -PversionName=${{ inputs.version_name }}"
           fi
           ./gradlew $ARGS
+
+      # assembleRelease menaikkan android/version.properties di runner. Simpan
+      # kembali ke branch agar build berikutnya tidak memakai versionCode yang
+      # sama; push dilakukan sebelum Release dibuat supaya kegagalan push tidak
+      # meninggalkan rilis yang versinya tidak tercatat.
+      - name: Persist version bump
+        run: |
+          if git diff --quiet -- android/version.properties; then
+            echo "android/version.properties tidak berubah"
+            exit 0
+          fi
+          CODE=$(sed -n 's/^versionCode=//p' android/version.properties)
+          NAME=$(sed -n 's/^versionName=//p' android/version.properties)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/version.properties
+          git commit -m "[Chore] Simpan versi ${CODE} (${NAME}) dari build release"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Collect APKs
         run: |
