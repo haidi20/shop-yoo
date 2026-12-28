@@ -145,6 +145,9 @@ DriveClient (REST v3, Android)
 - Redirect memakai custom scheme `id.warung.monitor:/oauth2redirect`.
 - Tombol **"Putuskan akun"** menghentikan sync, menghapus token dan checkpoint
   lokal; data lokal dan file Drive tetap.
+- Build rilis GitHub Actions meneruskan `GOOGLE_OAUTH_CLIENT_ID` dari repository
+  variable (fallback secret dengan nama sama); bila kosong, login Google Drive
+  nonaktif dan layar menampilkan status "belum dikonfigurasi".
 
 ## 7. Alur sync dan backup
 

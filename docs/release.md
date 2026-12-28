@@ -155,8 +155,11 @@ Langkah workflow:
    `jniLibs/` dan binding UniFFI.
 4. Menulis `android/release.jks` dan `android/keystore.properties` dari secret,
    lalu `:app:assembleRelease` (split ABI).
-5. Mengunggah APK sebagai artifact dan (bila dipilih) GitHub Release.
-6. Menghapus material signing dari runner.
+5. Menyimpan kenaikan `android/version.properties` kembali ke branch sebagai
+   commit `[Chore]` sebelum Release dibuat, supaya build berikutnya selalu
+   memakai `versionCode` yang lebih tinggi.
+6. Mengunggah APK sebagai artifact dan (bila dipilih) GitHub Release.
+7. Menghapus material signing dari runner.
 
 Secret yang harus dibuat di repo (Settings -> Secrets and variables ->
 Actions):
@@ -168,6 +171,13 @@ Actions):
 | `RELEASE_KEY_ALIAS` | alias key |
 | `RELEASE_KEY_PASSWORD` | password key |
 
+Variabel (Settings -> Secrets and variables -> Actions -> Variables):
+
+| Variable | Isi |
+| --- | --- |
+| `GOOGLE_OAUTH_CLIENT_ID` | client ID OAuth Android untuk Google Drive; boleh juga disimpan sebagai secret dengan nama sama |
+| `GOOGLE_OAUTH_REDIRECT_SCHEME` | opsional, default `id.warung.monitor` |
+
 Cara membuat base64 di PowerShell:
 
 ```powershell
@@ -178,3 +188,7 @@ Bila `RELEASE_KEYSTORE_BASE64` kosong, workflow tetap jalan tapi APK ditandatang
 debug key (muncul warning) dan **tidak boleh dibagikan**. `versionCode` dan
 `versionName` naik otomatis saat `:app:assembleRelease`; bila perlu workflow
 menerima `-PversionCode` dan `-PversionName` untuk menimpa nilai otomatis.
+Kenaikan versi itu di-commit otomatis ke branch oleh langkah `Persist version
+bump`. Bila `GOOGLE_OAUTH_CLIENT_ID` kosong, workflow mencetak warning dan APK
+tetap bisa dipakai offline, tetapi menu login/backup Google Drive menampilkan
+status "belum dikonfigurasi".
