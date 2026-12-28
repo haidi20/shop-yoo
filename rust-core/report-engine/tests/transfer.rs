@@ -173,6 +173,7 @@ fn export_options(db_path: &str, jsonl: bool) -> ExportOptions {
         include_camera_config: false,
         app_version: "1.4.2 (12)".to_string(),
         now_millis: NOW,
+        device_id: "android-test".to_string(),
     }
 }
 
@@ -424,7 +425,7 @@ fn newer_format_version_is_rejected_with_its_number() {
     // Bump the version and fix the checksum by re-hashing the payload.
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let footer = lines.pop().expect("footer");
-    lines[0] = lines[0].replacen("\"version\":1", "\"version\":99", 1);
+    lines[0] = lines[0].replacen("\"version\":2", "\"version\":99", 1);
     let payload = lines.join("\n") + "\n";
     let hash = sha256::hex(payload.as_bytes());
     let footer = footer.replace(
@@ -435,7 +436,7 @@ fn newer_format_version_is_rejected_with_its_number() {
     let bytes = (lines.join("\n") + "\n").into_bytes();
     assert_eq!(
         ImportSession::open(bytes).err(),
-        Some(TransferError::VersionNewer { found: 99, max: 1 })
+        Some(TransferError::VersionNewer { found: 99, max: 2 })
     );
 }
 
@@ -1222,6 +1223,7 @@ fn apply(db_path: &str, rows: &[TransferRow]) {
                     )
                     .expect("revision");
             }
+            TransferRow::Tombstone(_) => {}
         }
     }
     connection

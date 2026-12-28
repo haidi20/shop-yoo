@@ -15,6 +15,7 @@ import id.warung.monitor.feature.order.domain.TransactionReport
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
 import id.warung.monitor.feature.order.domain.TransferCancelled
+import id.warung.monitor.feature.order.domain.TransferChangeExportRequest
 import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
@@ -84,6 +85,15 @@ class ErrorMappingTransferEngine(
 
     override fun openImport(path: String): ImportSession =
         transferGuard { GuardedImportSession(delegate.openImport(path)) }
+
+    override fun exportChanges(
+        request: TransferChangeExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult = transferGuard { delegate.exportChanges(request, outFd, cancel) }
+
+    override fun openImportBytes(bytes: ByteArray): ImportSession =
+        transferGuard { GuardedImportSession(delegate.openImportBytes(bytes)) }
 }
 
 private class GuardedImportSession(

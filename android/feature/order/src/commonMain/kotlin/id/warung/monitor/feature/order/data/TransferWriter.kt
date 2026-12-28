@@ -16,11 +16,17 @@ import id.warung.monitor.core.database.PaymentMethodEntity
 import id.warung.monitor.core.database.PaymentMethodMetaEntity
 import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
+import id.warung.monitor.core.database.SyncDao
+import id.warung.monitor.core.database.SyncTombstoneEntity
 import id.warung.monitor.core.database.TableConfigRevisionDao
 import id.warung.monitor.core.database.TableConfigRevisionEntity
+import id.warung.monitor.core.database.newSyncUid
 import id.warung.monitor.core.database.withRoomTransaction
 import id.warung.monitor.feature.order.domain.TransferBatch
+import id.warung.monitor.feature.order.domain.TransferEntry
 import id.warung.monitor.feature.order.domain.TransferRow
+import id.warung.monitor.feature.order.domain.TransferTombstone
+import kotlin.time.Clock
 
 /**
  * Executes the batches Rust already decided, in Room transactions.
@@ -39,6 +45,10 @@ class TransferWriter(
     private val deviceSettings: DeviceSettingsDao = database.deviceSettings(),
     private val cameraProfiles: CameraProfileDao = database.cameraProfiles(),
     private val tableRevisions: TableConfigRevisionDao = database.tableConfigRevisions(),
+    private val sync: SyncDao = database.sync(),
+    private val localDeviceId: () -> String = { "" },
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val uidFactory: () -> String = { newSyncUid() },
 ) {
 
     /**
@@ -59,34 +69,96 @@ class TransferWriter(
      */
     suspend fun write(batch: TransferBatch): Int = database.withRoomTransaction {
         for (entry in batch.entries) {
-            when (val row = entry.row) {
-                is TransferRow.Order -> orders.upsertImported(
-                    order = row.row.toEntity(),
-                    items = row.row.items.map { it.toEntity() },
-                )
-                is TransferRow.CatalogProduct -> catalog.upsertAll(listOf(row.row.toEntity()))
-                is TransferRow.CatalogMeta -> catalog.saveMeta(
-                    CatalogMetaEntity(id = row.row.id.toInt(), seeded = row.row.seeded),
-                )
-                is TransferRow.PaymentMethod ->
-                    paymentMethods.upsertAll(listOf(row.row.toEntity()))
-                is TransferRow.PaymentMethodMeta -> paymentMethods.saveMeta(
-                    PaymentMethodMetaEntity(id = row.row.id.toInt(), seeded = row.row.seeded),
-                )
-                is TransferRow.StoreSettings -> storeSettings.save(row.row.toEntity())
-                is TransferRow.DeviceSettings -> deviceSettings.save(row.row.toEntity())
-                is TransferRow.CameraProfile -> cameraProfiles.upsertAll(listOf(row.row.toEntity()))
-                is TransferRow.TableRevision ->
-                    tableRevisions.insertImported(listOf(row.row.toEntity()))
+            when (entry) {
+                is TransferEntry.Delete -> deleteRow(entry.row)
+                is TransferEntry.Insert, is TransferEntry.Replace -> writeRow(entry.row)
             }
         }
         batch.entries.size
     }
+
+    private suspend fun writeRow(row: TransferRow) {
+        when (row) {
+            is TransferRow.Order -> writeOrder(row.row)
+            is TransferRow.CatalogProduct -> {
+                catalog.upsertAll(listOf(row.row.toEntity()))
+                sync.deleteTombstone("catalog", row.row.id)
+            }
+            is TransferRow.CatalogMeta -> catalog.saveMeta(
+                CatalogMetaEntity(id = row.row.id.toInt(), seeded = row.row.seeded),
+            )
+            is TransferRow.PaymentMethod -> {
+                paymentMethods.upsertAll(listOf(row.row.toEntity()))
+                sync.deleteTombstone("payment_methods", row.row.id)
+            }
+            is TransferRow.PaymentMethodMeta -> paymentMethods.saveMeta(
+                PaymentMethodMetaEntity(id = row.row.id.toInt(), seeded = row.row.seeded),
+            )
+            is TransferRow.StoreSettings -> {
+                storeSettings.save(row.row.toEntity())
+                sync.deleteTombstone("store", "1")
+            }
+            is TransferRow.DeviceSettings -> deviceSettings.save(row.row.toEntity())
+            is TransferRow.CameraProfile -> cameraProfiles.upsertAll(listOf(row.row.toEntity()))
+            is TransferRow.TableRevision ->
+                tableRevisions.insertImported(listOf(row.row.toEntity()))
+            is TransferRow.Tombstone -> saveTombstone(row.row)
+        }
+    }
+
+    private suspend fun deleteRow(row: TransferRow) {
+        val tombstone = (row as? TransferRow.Tombstone)?.row
+            ?: error("aksi hapus hanya berlaku untuk tombstone")
+        when (tombstone.table) {
+            "orders" -> orders.deleteByUid(tombstone.key)
+            "catalog" -> catalog.delete(tombstone.key)
+            "payment_methods" -> paymentMethods.delete(tombstone.key)
+            "store" -> storeSettings.clear()
+            else -> error("tabel tombstone tidak dikenal: ${tombstone.table}")
+        }
+        saveTombstone(tombstone)
+    }
+
+    private suspend fun saveTombstone(tombstone: TransferTombstone) {
+        sync.saveTombstone(
+            SyncTombstoneEntity(
+                tableName = tombstone.table,
+                rowKey = tombstone.key,
+                deletedAt = tombstone.deletedAt,
+                deviceId = tombstone.deviceId.ifBlank { localDeviceId() },
+            ),
+        )
+    }
+
+    private suspend fun writeOrder(order: id.warung.monitor.feature.order.domain.TransferOrder) {
+        val existing = when {
+            order.id > 0 -> orders.find(order.id)?.order
+            order.uid.isNotBlank() -> orders.findByUid(order.uid)?.order
+            else -> null
+        }
+        val uid = order.uid.ifBlank { existing?.uid ?: uidFactory() }
+        val timestamp = order.updatedAt.takeIf { it > 0 } ?: now()
+        val device = order.deviceId.ifBlank { localDeviceId() }
+        val entity = order.toEntity(uid = uid, updatedAt = timestamp, updatedBy = device)
+        val items = order.items.map { it.toEntity() }
+        if (order.id == 0L && existing == null) {
+            orders.insert(entity.copy(id = 0), items)
+        } else {
+            val localId = existing?.id ?: order.id
+            orders.upsertImported(entity.copy(id = localId), items)
+        }
+        sync.deleteTombstone("orders", uid)
+    }
 }
 
-private fun id.warung.monitor.feature.order.domain.TransferOrder.toEntity(): OrderEntity =
+private fun id.warung.monitor.feature.order.domain.TransferOrder.toEntity(
+    uid: String,
+    updatedAt: Long,
+    updatedBy: String,
+): OrderEntity =
     OrderEntity(
         id = id,
+        uid = uid,
         customerName = customerName,
         customerPhone = customerPhone,
         dateText = dateText,
@@ -101,6 +173,7 @@ private fun id.warung.monitor.feature.order.domain.TransferOrder.toEntity(): Ord
         grandTotal = grandTotal,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        updatedBy = updatedBy,
     )
 
 private fun id.warung.monitor.feature.order.domain.TransferOrderItem.toEntity(): OrderItemEntity =
@@ -128,11 +201,18 @@ private fun id.warung.monitor.feature.order.domain.TransferCatalogProduct.toEnti
         badgeColor2 = badgeColor2.toInt(),
         position = position.toInt(),
         showInReport = showInReport,
+        updatedAt = updatedAt,
+        updatedBy = deviceId,
     )
 
 private fun id.warung.monitor.feature.order.domain.TransferPaymentMethod.toEntity():
-    PaymentMethodEntity =
-    PaymentMethodEntity(id = id, name = name, position = position.toInt())
+    PaymentMethodEntity = PaymentMethodEntity(
+    id = id,
+    name = name,
+    position = position.toInt(),
+    updatedAt = updatedAt,
+    updatedBy = deviceId,
+)
 
 private fun id.warung.monitor.feature.order.domain.TransferStoreSettings.toEntity():
     StoreSettingsEntity =
@@ -146,6 +226,8 @@ private fun id.warung.monitor.feature.order.domain.TransferStoreSettings.toEntit
         timeZone = timeZone,
         logo = logo,
         showLogo = showLogo,
+        updatedAt = updatedAt,
+        updatedBy = deviceId,
     )
 
 private fun id.warung.monitor.feature.order.domain.TransferDeviceSettings.toEntity():

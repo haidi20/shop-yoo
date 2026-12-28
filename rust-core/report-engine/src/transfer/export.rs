@@ -21,9 +21,10 @@ use super::base64::encode as base64;
 use super::error::TransferError;
 use super::json::write_string;
 use super::model::{
-    ExportOptions, ExportPreview, ExportSummary, TransferCameraProfile, TransferCatalogMeta,
-    TransferCatalogProduct, TransferDeviceSettings, TransferOrder, TransferOrderItem,
-    TransferPaymentMethod, TransferPaymentMethodMeta, TransferStoreSettings, TransferTableRevision,
+    ChangeExportOptions, ExportOptions, ExportPreview, ExportSummary, TransferCameraProfile,
+    TransferCatalogMeta, TransferCatalogProduct, TransferDeviceSettings, TransferOrder,
+    TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferStoreSettings,
+    TransferTableRevision, TransferTombstone,
 };
 use super::sha256::Sha256;
 use super::{FORMAT_NAME, FORMAT_VERSION};
@@ -44,6 +45,7 @@ pub fn export_data(
     if cancel.is_cancelled() {
         return Err(TransferError::Cancelled);
     }
+    let sync = schema_version(&connection) >= 18;
     if !options.jsonl {
         return write_csv(
             out,
@@ -51,14 +53,15 @@ pub fn export_data(
             &bounds,
             zone,
             &options.hidden_product_ids,
+            sync,
             cancel,
         );
     }
-    let store = read_store_settings(&connection, options.include_logo)?;
+    let store = read_store_settings(&connection, options.include_logo, sync)?;
     let catalog_meta = read_catalog_meta(&connection)?;
     let payment_meta = read_payment_meta(&connection)?;
-    let catalog = read_catalog(&connection)?;
-    let payment_methods = read_payment_methods(&connection)?;
+    let catalog = read_catalog(&connection, sync)?;
+    let payment_methods = read_payment_methods(&connection, sync)?;
     let device = if options.include_device_settings {
         read_device_settings(&connection)?
     } else {
@@ -69,11 +72,17 @@ pub fn export_data(
     } else {
         (Vec::new(), Vec::new())
     };
+    let tombstones = if sync {
+        read_tombstones(&connection, 0, "")?
+    } else {
+        Vec::new()
+    };
     write_jsonl(
         out,
         options,
         &connection,
         &bounds,
+        sync,
         store,
         catalog_meta,
         payment_meta,
@@ -82,8 +91,80 @@ pub fn export_data(
         device,
         cameras,
         revisions,
+        tombstones,
         cancel,
     )
+}
+
+/// Exports incremental sync rows (or a full snapshot when `since_millis == 0`).
+///
+/// The file is the same JSONL v2 format as a normal backup, so an incoming
+/// change file can be validated and previewed by [`super::ImportSession`].
+pub fn export_changes(
+    options: &ChangeExportOptions,
+    out: &mut dyn Write,
+    cancel: &CancelToken,
+) -> Result<ExportSummary, TransferError> {
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
+    let connection = open_read_only(Path::new(&options.db_path))?;
+    let version = schema_version(&connection);
+    if version < 18 {
+        return Err(TransferError::UnsupportedSchema { found: version });
+    }
+    let since = options.since_millis.max(0);
+    let store = read_store_settings_since(
+        &connection,
+        options.include_logo,
+        since,
+        &options.device_id,
+    )?;
+    // The seeded markers are only needed by a full snapshot. Sending them in
+    // every incremental file would make an otherwise empty push look non-empty.
+    let (catalog_meta, payment_meta) = if since == 0 {
+        (read_catalog_meta(&connection)?, read_payment_meta(&connection)?)
+    } else {
+        (None, None)
+    };
+    let catalog = read_catalog_since(&connection, since, &options.device_id)?;
+    let payment_methods =
+        read_payment_methods_since(&connection, since, &options.device_id)?;
+    let (cameras, revisions) = if options.include_camera_config {
+        (read_cameras(&connection)?, read_revisions(&connection)?)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let tombstones = read_tombstones(&connection, since, &options.device_id)?;
+    let mut orders = read_orders_since(&connection, since, &options.device_id)?;
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
+    let order_count = orders.len() as u32;
+    write_jsonl_changes(
+        out,
+        options,
+        store,
+        catalog_meta,
+        payment_meta,
+        catalog,
+        payment_methods,
+        cameras,
+        revisions,
+        std::mem::take(&mut orders),
+        tombstones,
+        cancel,
+    )
+    .map(|mut summary| {
+        summary.orders = order_count;
+        summary
+    })
+}
+
+fn schema_version(connection: &Connection) -> i32 {
+    connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap_or(0)
 }
 
 /// Counts what would be exported, for the preview text in the sheet.
@@ -155,15 +236,19 @@ where
 fn read_store_settings(
     connection: &Connection,
     include_logo: bool,
+    sync: bool,
 ) -> Result<Option<TransferStoreSettings>, TransferError> {
-    let sql = if include_logo {
-        "SELECT id, name, phone, tiktok, show_phone, show_tiktok, time_zone, logo, show_logo \
-         FROM store_settings WHERE id = 1"
+    let sync_columns = if sync {
+        "updated_at, updated_by"
     } else {
-        "SELECT id, name, phone, tiktok, show_phone, show_tiktok, time_zone, NULL, show_logo \
-         FROM store_settings WHERE id = 1"
+        "0, ''"
     };
-    read_optional(connection, sql, |row| {
+    let logo_column = if include_logo { "logo" } else { "NULL" };
+    let sql = format!(
+        "SELECT id, name, phone, tiktok, show_phone, show_tiktok, time_zone, {logo_column}, \
+         show_logo, {sync_columns} FROM store_settings WHERE id = 1"
+    );
+    read_optional(connection, &sql, |row| {
         Ok(TransferStoreSettings {
             id: row.get(0)?,
             name: row.get(1)?,
@@ -174,8 +259,50 @@ fn read_store_settings(
             time_zone: row.get(6)?,
             logo: row.get(7)?,
             show_logo: row.get(8)?,
+            updated_at: row.get(9)?,
+            device_id: row.get(10)?,
         })
     })
+}
+
+fn read_store_settings_since(
+    connection: &Connection,
+    include_logo: bool,
+    since: i64,
+    device_id: &str,
+) -> Result<Option<TransferStoreSettings>, TransferError> {
+    let logo_column = if include_logo { "logo" } else { "NULL" };
+    let sql = format!(
+        "SELECT id, name, phone, tiktok, show_phone, show_tiktok, time_zone, {logo_column}, \
+         show_logo, updated_at, updated_by FROM store_settings \
+         WHERE id = 1 AND updated_at >= ?1 \
+           AND (?1 = 0 OR updated_by = '' OR updated_by = ?2)"
+    );
+    let mut statement = connection.prepare_cached(&sql).map_err(map_sql_error)?;
+    let mut rows = statement
+        .query(rusqlite::params![since, device_id])
+        .map_err(map_sql_error)?;
+    match rows.next().map_err(map_sql_error)? {
+        Some(row) => Ok(Some(
+            (|| -> rusqlite::Result<TransferStoreSettings> {
+                Ok(TransferStoreSettings {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    phone: row.get(2)?,
+                    tiktok: row.get(3)?,
+                    show_phone: row.get(4)?,
+                    show_tiktok: row.get(5)?,
+                    time_zone: row.get(6)?,
+                    logo: row.get(7)?,
+                    show_logo: row.get(8)?,
+                    updated_at: row.get(9)?,
+                    device_id: row.get(10)?,
+                })
+            })()
+            .map_err(|error| TransferError::from(map_sql_error(error)))?,
+        )),
+        None => Ok(None),
+    }
 }
 
 fn read_catalog_meta(
@@ -208,12 +335,22 @@ fn read_payment_meta(
     )
 }
 
-fn read_catalog(connection: &Connection) -> Result<Vec<TransferCatalogProduct>, TransferError> {
+fn read_catalog(
+    connection: &Connection,
+    sync: bool,
+) -> Result<Vec<TransferCatalogProduct>, TransferError> {
+    let sync_columns = if sync {
+        "updated_at, updated_by"
+    } else {
+        "0, ''"
+    };
+    let sql = format!(
+        "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
+         position, show_in_report, {sync_columns} \
+         FROM catalog_products ORDER BY position, name, id"
+    );
     let mut statement = connection
-        .prepare(
-            "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
-             position, show_in_report FROM catalog_products ORDER BY position, name, id",
-        )
+        .prepare(&sql)
         .map_err(map_sql_error)?;
     let rows = statement
         .query_map([], |row| {
@@ -227,6 +364,43 @@ fn read_catalog(connection: &Connection) -> Result<Vec<TransferCatalogProduct>, 
                 badge_color2: row.get(6)?,
                 position: row.get(7)?,
                 show_in_report: row.get(8)?,
+                updated_at: row.get(9)?,
+                device_id: row.get(10)?,
+            })
+        })
+        .map_err(map_sql_error)?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| TransferError::from(map_sql_error(error)))
+}
+
+fn read_catalog_since(
+    connection: &Connection,
+    since: i64,
+    device_id: &str,
+) -> Result<Vec<TransferCatalogProduct>, TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
+             position, show_in_report, updated_at, updated_by FROM catalog_products \
+             WHERE updated_at >= ?1 \
+               AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+             ORDER BY updated_at, id",
+        )
+        .map_err(map_sql_error)?;
+    let rows = statement
+        .query_map(rusqlite::params![since, device_id], |row| {
+            Ok(TransferCatalogProduct {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                subtitle: row.get(2)?,
+                price: row.get(3)?,
+                badge_label: row.get(4)?,
+                badge_color1: row.get(5)?,
+                badge_color2: row.get(6)?,
+                position: row.get(7)?,
+                show_in_report: row.get(8)?,
+                updated_at: row.get(9)?,
+                device_id: row.get(10)?,
             })
         })
         .map_err(map_sql_error)?;
@@ -236,9 +410,19 @@ fn read_catalog(connection: &Connection) -> Result<Vec<TransferCatalogProduct>, 
 
 fn read_payment_methods(
     connection: &Connection,
+    sync: bool,
 ) -> Result<Vec<TransferPaymentMethod>, TransferError> {
+    let sync_columns = if sync {
+        "updated_at, updated_by"
+    } else {
+        "0, ''"
+    };
+    let sql = format!(
+        "SELECT id, name, position, {sync_columns} \
+         FROM payment_methods ORDER BY position, name, id"
+    );
     let mut statement = connection
-        .prepare("SELECT id, name, position FROM payment_methods ORDER BY position, name, id")
+        .prepare(&sql)
         .map_err(map_sql_error)?;
     let rows = statement
         .query_map([], |row| {
@@ -246,6 +430,63 @@ fn read_payment_methods(
                 id: row.get(0)?,
                 name: row.get(1)?,
                 position: row.get(2)?,
+                updated_at: row.get(3)?,
+                device_id: row.get(4)?,
+            })
+        })
+        .map_err(map_sql_error)?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| TransferError::from(map_sql_error(error)))
+}
+
+fn read_payment_methods_since(
+    connection: &Connection,
+    since: i64,
+    device_id: &str,
+) -> Result<Vec<TransferPaymentMethod>, TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, name, position, updated_at, updated_by FROM payment_methods \
+             WHERE updated_at >= ?1 \
+               AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+             ORDER BY updated_at, id",
+        )
+        .map_err(map_sql_error)?;
+    let rows = statement
+        .query_map(rusqlite::params![since, device_id], |row| {
+            Ok(TransferPaymentMethod {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                position: row.get(2)?,
+                updated_at: row.get(3)?,
+                device_id: row.get(4)?,
+            })
+        })
+        .map_err(map_sql_error)?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| TransferError::from(map_sql_error(error)))
+}
+
+fn read_tombstones(
+    connection: &Connection,
+    since: i64,
+    device_id: &str,
+) -> Result<Vec<TransferTombstone>, TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT table_name, row_key, deleted_at, device_id FROM sync_tombstones \
+             WHERE deleted_at >= ?1 \
+               AND (?1 = 0 OR device_id = '' OR device_id = ?2) \
+             ORDER BY deleted_at, table_name, row_key",
+        )
+        .map_err(map_sql_error)?;
+    let rows = statement
+        .query_map(rusqlite::params![since, device_id], |row| {
+            Ok(TransferTombstone {
+                table: row.get(0)?,
+                key: row.get(1)?,
+                deleted_at: row.get(2)?,
+                device_id: row.get(3)?,
             })
         })
         .map_err(map_sql_error)?;
@@ -334,6 +575,7 @@ fn write_jsonl(
     options: &ExportOptions,
     connection: &Connection,
     bounds: &crate::model::PeriodBounds,
+    sync: bool,
     store: Option<TransferStoreSettings>,
     catalog_meta: Option<TransferCatalogMeta>,
     payment_meta: Option<TransferPaymentMethodMeta>,
@@ -342,6 +584,7 @@ fn write_jsonl(
     device: Option<TransferDeviceSettings>,
     cameras: Vec<TransferCameraProfile>,
     revisions: Vec<TransferTableRevision>,
+    tombstones: Vec<TransferTombstone>,
     cancel: &CancelToken,
 ) -> Result<ExportSummary, TransferError> {
     if cancel.is_cancelled() {
@@ -374,6 +617,8 @@ fn write_jsonl(
     write_string(&mut meta, &options.app_version);
     meta.push_str(",\"exported_at\":");
     write_string(&mut meta, &exported_at);
+    meta.push_str(",\"device_id\":");
+    write_string(&mut meta, &options.device_id);
     meta.push_str(",\"scope\":[");
     for (index, name) in scope.iter().enumerate() {
         if index > 0 {
@@ -387,13 +632,13 @@ fn write_jsonl(
     if let Some(store) = &store {
         writer.line(&format!(
             "{{\"type\":\"store\",\"row\":{}}}",
-            store_json(store)
+            store_json(store, &options.device_id)
         ))?;
     }
     for product in &catalog {
         writer.line(&format!(
             "{{\"type\":\"catalog\",\"row\":{}}}",
-            catalog_json(product)
+            catalog_json(product, &options.device_id)
         ))?;
     }
     if let Some(meta_row) = &catalog_meta {
@@ -404,10 +649,13 @@ fn write_jsonl(
     }
     for method in &payment_methods {
         writer.line(&format!(
-            "{{\"type\":\"payment_method\",\"row\":{{\"id\":{},\"name\":{},\"position\":{}}}}}",
+            "{{\"type\":\"payment_method\",\"row\":{{\"id\":{},\"name\":{},\"position\":{},\
+             \"updated_at\":{},\"device_id\":{}}}}}",
             quote(&method.id),
             quote(&method.name),
-            method.position
+            method.position,
+            method.updated_at,
+            quote(&fallback_device(&method.device_id, &options.device_id))
         ))?;
     }
     if let Some(meta_row) = &payment_meta {
@@ -448,7 +696,13 @@ fn write_jsonl(
         if cancel.is_cancelled() {
             return Err(TransferError::Cancelled);
         }
-        let page = read_order_page(connection, bounds.start_millis, bounds.end_millis, cursor)?;
+        let page = read_order_page(
+            connection,
+            bounds.start_millis,
+            bounds.end_millis,
+            cursor,
+            sync,
+        )?;
         let Some(last) = page.last().map(|order| (order.created_at, order.id)) else {
             break;
         };
@@ -456,7 +710,7 @@ fn write_jsonl(
             orders = orders.saturating_add(1);
             writer.line(&format!(
                 "{{\"type\":\"order\",\"row\":{},\"items\":[{}]}}",
-                order_json(&order),
+                order_json(&order, &options.device_id),
                 order
                     .items
                     .iter()
@@ -466,6 +720,9 @@ fn write_jsonl(
             ))?;
         }
         cursor = Some(last);
+    }
+    for tombstone in &tombstones {
+        writer.line(&tombstone_json(tombstone, &options.device_id))?;
     }
     let payload = writer.payload_lines;
     let sha256 = writer.hasher.finish_hex();
@@ -486,43 +743,194 @@ fn write_jsonl(
     })
 }
 
+/// Writes a JSONL v2 change/snapshot file from rows already selected.
+#[allow(clippy::too_many_arguments)]
+fn write_jsonl_changes(
+    out: &mut dyn Write,
+    options: &ChangeExportOptions,
+    store: Option<TransferStoreSettings>,
+    catalog_meta: Option<TransferCatalogMeta>,
+    payment_meta: Option<TransferPaymentMethodMeta>,
+    catalog: Vec<TransferCatalogProduct>,
+    payment_methods: Vec<TransferPaymentMethod>,
+    cameras: Vec<TransferCameraProfile>,
+    revisions: Vec<TransferTableRevision>,
+    orders: Vec<TransferOrder>,
+    tombstones: Vec<TransferTombstone>,
+    cancel: &CancelToken,
+) -> Result<ExportSummary, TransferError> {
+    if cancel.is_cancelled() {
+        return Err(TransferError::Cancelled);
+    }
+    let mut writer = JsonlWriter::new(out);
+    let mut scope: Vec<&str> = vec!["orders", "catalog", "payment_methods", "store_settings"];
+    if store.as_ref().is_some_and(|row| row.logo.is_some()) {
+        scope.push("logo");
+    }
+    if !cameras.is_empty() {
+        scope.push("camera_profiles");
+    }
+    if !revisions.is_empty() {
+        scope.push("table_config");
+    }
+    let exported_at = DateTime::from_timestamp_millis(options.now_millis)
+        .unwrap_or_default()
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
+    let mut meta = String::from("{\"type\":\"meta\",\"format\":");
+    write_string(&mut meta, FORMAT_NAME);
+    meta.push_str(&format!(
+        ",\"version\":{FORMAT_VERSION},\"db_schema\":{},\"app_version\":",
+        crate::db::MAX_SCHEMA
+    ));
+    write_string(&mut meta, &options.app_version);
+    meta.push_str(",\"exported_at\":");
+    write_string(&mut meta, &exported_at);
+    meta.push_str(",\"device_id\":");
+    write_string(&mut meta, &options.device_id);
+    meta.push_str(",\"scope\":[");
+    for (index, name) in scope.iter().enumerate() {
+        if index > 0 {
+            meta.push(',');
+        }
+        write_string(&mut meta, name);
+    }
+    meta.push_str("]}");
+    writer.line(&meta)?;
+
+    if let Some(store) = &store {
+        writer.line(&format!(
+            "{{\"type\":\"store\",\"row\":{}}}",
+            store_json(store, &options.device_id)
+        ))?;
+    }
+    for product in &catalog {
+        writer.line(&format!(
+            "{{\"type\":\"catalog\",\"row\":{}}}",
+            catalog_json(product, &options.device_id)
+        ))?;
+    }
+    if let Some(meta_row) = &catalog_meta {
+        writer.line(&format!(
+            "{{\"type\":\"catalog_meta\",\"row\":{{\"id\":{},\"seeded\":{}}}}}",
+            meta_row.id, meta_row.seeded
+        ))?;
+    }
+    for method in &payment_methods {
+        writer.line(&format!(
+            "{{\"type\":\"payment_method\",\"row\":{{\"id\":{},\"name\":{},\"position\":{},\
+             \"updated_at\":{},\"device_id\":{}}}}}",
+            quote(&method.id),
+            quote(&method.name),
+            method.position,
+            method.updated_at,
+            quote(fallback_device(&method.device_id, &options.device_id))
+        ))?;
+    }
+    if let Some(meta_row) = &payment_meta {
+        writer.line(&format!(
+            "{{\"type\":\"payment_method_meta\",\"row\":{{\"id\":{},\"seeded\":{}}}}}",
+            meta_row.id, meta_row.seeded
+        ))?;
+    }
+    for camera in &cameras {
+        writer.line(&format!(
+            "{{\"type\":\"camera_profile\",\"row\":{}}}",
+            camera_json(camera)
+        ))?;
+    }
+    for revision in &revisions {
+        writer.line(&format!(
+            "{{\"type\":\"table_config_revision\",\"row\":{}}}",
+            revision_json(revision)
+        ))?;
+    }
+    let order_count = orders.len() as u32;
+    for order in &orders {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        writer.line(&format!(
+            "{{\"type\":\"order\",\"row\":{},\"items\":[{}]}}",
+            order_json(order, &options.device_id),
+            order
+                .items
+                .iter()
+                .map(item_json)
+                .collect::<Vec<_>>()
+                .join(",")
+        ))?;
+    }
+    for tombstone in &tombstones {
+        writer.line(&tombstone_json(tombstone, &options.device_id))?;
+    }
+    let payload = writer.payload_lines;
+    let sha256 = writer.hasher.finish_hex();
+    let mut footer = format!("{{\"type\":\"footer\",\"lines\":{payload},\"sha256\":");
+    write_string(&mut footer, &sha256);
+    footer.push('}');
+    writer
+        .out
+        .write_all(footer.as_bytes())
+        .and_then(|_| writer.out.write_all(b"\n"))
+        .map_err(|_| TransferError::OutputUnavailable)?;
+    let bytes = writer.bytes + footer.len() as u64 + 1;
+    Ok(ExportSummary {
+        bytes,
+        lines: payload.saturating_add(1),
+        orders: order_count,
+        sha256,
+    })
+}
+
 fn read_order_page(
     connection: &Connection,
     start: i64,
     end: i64,
     cursor: Option<(i64, i64)>,
+    sync: bool,
 ) -> Result<Vec<TransferOrder>, TransferError> {
     let (cursor_at, cursor_id) = cursor.unwrap_or((i64::MAX, i64::MAX));
-    let mut statement = connection
-        .prepare_cached(
-            "SELECT id, customer_name, customer_phone, date_text, mode, payment_method, \
-             instructions, discount_percent, shipping_idr, tax_percent, custom_charge_amount, \
-             custom_charge_desc, grand_total, created_at, updated_at \
-             FROM orders WHERE created_at >= ?1 AND created_at < ?2 \
-               AND (created_at < ?3 OR (created_at = ?3 AND id < ?4)) \
-             ORDER BY created_at DESC, id DESC LIMIT ?5",
-        )
-        .map_err(map_sql_error)?;
+    // A schema-17 database has no `uid` column yet. Derive a deterministic
+    // legacy identity so the v2 writer never emits an empty uid, and a later
+    // import has a stable key instead of rejecting the row.
+    let uid = if sync { "uid" } else { "('legacy-' || id) AS uid" };
+    let updated_by = if sync {
+        "updated_by"
+    } else {
+        "'' AS updated_by"
+    };
+    let sql = format!(
+        "SELECT id, {uid}, customer_name, customer_phone, date_text, mode, payment_method, \
+         instructions, discount_percent, shipping_idr, tax_percent, custom_charge_amount, \
+         custom_charge_desc, grand_total, created_at, updated_at, {updated_by} \
+         FROM orders WHERE created_at >= ?1 AND created_at < ?2 \
+           AND (created_at < ?3 OR (created_at = ?3 AND id < ?4)) \
+         ORDER BY created_at DESC, id DESC LIMIT ?5"
+    );
+    let mut statement = connection.prepare_cached(&sql).map_err(map_sql_error)?;
     let mut page: Vec<TransferOrder> = statement
         .query_map(
             rusqlite::params![start, end, cursor_at, cursor_id, PAGE_SIZE],
             |row| {
                 Ok(TransferOrder {
                     id: row.get(0)?,
-                    customer_name: row.get(1)?,
-                    customer_phone: row.get(2)?,
-                    date_text: row.get(3)?,
-                    mode: row.get(4)?,
-                    payment_method: row.get(5)?,
-                    instructions: row.get(6)?,
-                    discount_idr: row.get(7)?,
-                    shipping_idr: row.get(8)?,
-                    tax_percent: row.get(9)?,
-                    custom_charge_amount: row.get(10)?,
-                    custom_charge_desc: row.get(11)?,
-                    grand_total: row.get(12)?,
-                    created_at: row.get(13)?,
-                    updated_at: row.get(14)?,
+                    uid: row.get(1)?,
+                    customer_name: row.get(2)?,
+                    customer_phone: row.get(3)?,
+                    date_text: row.get(4)?,
+                    mode: row.get(5)?,
+                    payment_method: row.get(6)?,
+                    instructions: row.get(7)?,
+                    discount_idr: row.get(8)?,
+                    shipping_idr: row.get(9)?,
+                    tax_percent: row.get(10)?,
+                    custom_charge_amount: row.get(11)?,
+                    custom_charge_desc: row.get(12)?,
+                    grand_total: row.get(13)?,
+                    created_at: row.get(14)?,
+                    updated_at: row.get(15)?,
+                    device_id: row.get(16)?,
                     items: Vec::new(),
                 })
             },
@@ -530,8 +938,108 @@ fn read_order_page(
         .map_err(map_sql_error)?
         .collect::<Result<_, _>>()
         .map_err(map_sql_error)?;
+    attach_items(connection, &mut page)?;
+    Ok(page)
+}
+
+fn read_orders_since(
+    connection: &Connection,
+    since: i64,
+    device_id: &str,
+) -> Result<Vec<TransferOrder>, TransferError> {
+    let mut page_out = Vec::new();
+    let mut cursor: Option<(i64, i64)> = None;
+    let mut pages = 0u32;
+    loop {
+        pages += 1;
+        if pages > MAX_PAGES {
+            return Err(TransferError::MalformedRow {
+                reason: "pagination did not terminate".to_string(),
+            });
+        }
+        let mut statement = if let Some((cursor_at, cursor_id)) = cursor {
+            let mut statement = connection
+                .prepare_cached(
+                    "SELECT id, uid, customer_name, customer_phone, date_text, mode, \
+                     payment_method, instructions, discount_percent, shipping_idr, tax_percent, \
+                     custom_charge_amount, custom_charge_desc, grand_total, created_at, \
+                     updated_at, updated_by FROM orders \
+                     WHERE updated_at >= ?1 \
+                       AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+                       AND (updated_at > ?3 OR (updated_at = ?3 AND id > ?4)) \
+                     ORDER BY updated_at ASC, id ASC LIMIT ?5",
+                )
+                .map_err(map_sql_error)?;
+            let page = statement
+                .query_map(
+                    rusqlite::params![since, device_id, cursor_at, cursor_id, PAGE_SIZE],
+                    order_from_row,
+                )
+                .map_err(map_sql_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sql_error)?;
+            page
+        } else {
+            let mut statement = connection
+                .prepare_cached(
+                    "SELECT id, uid, customer_name, customer_phone, date_text, mode, \
+                     payment_method, instructions, discount_percent, shipping_idr, tax_percent, \
+                     custom_charge_amount, custom_charge_desc, grand_total, created_at, \
+                     updated_at, updated_by FROM orders \
+                     WHERE updated_at >= ?1 \
+                       AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+                     ORDER BY updated_at ASC, id ASC LIMIT ?3",
+                )
+                .map_err(map_sql_error)?;
+            let page = statement
+                .query_map(
+                    rusqlite::params![since, device_id, PAGE_SIZE],
+                    order_from_row,
+                )
+                .map_err(map_sql_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sql_error)?;
+            page
+        };
+        let Some(last) = statement.last().map(|order| (order.updated_at, order.id)) else {
+            break;
+        };
+        attach_items(connection, &mut statement)?;
+        page_out.extend(statement);
+        cursor = Some(last);
+    }
+    Ok(page_out)
+}
+
+fn order_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransferOrder> {
+    Ok(TransferOrder {
+        id: row.get(0)?,
+        uid: row.get(1)?,
+        customer_name: row.get(2)?,
+        customer_phone: row.get(3)?,
+        date_text: row.get(4)?,
+        mode: row.get(5)?,
+        payment_method: row.get(6)?,
+        instructions: row.get(7)?,
+        discount_idr: row.get(8)?,
+        shipping_idr: row.get(9)?,
+        tax_percent: row.get(10)?,
+        custom_charge_amount: row.get(11)?,
+        custom_charge_desc: row.get(12)?,
+        grand_total: row.get(13)?,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
+        device_id: row.get(16)?,
+        items: Vec::new(),
+    })
+}
+
+fn attach_items(
+    connection: &Connection,
+    page: &mut Vec<TransferOrder>,
+) -> Result<(), TransferError> {
     if page.is_empty() {
-        return Ok(page);
+        return Ok(());
     }
     let placeholders = (1..=page.len())
         .map(|index| format!("?{index}"))
@@ -568,7 +1076,7 @@ fn read_order_page(
             position: row.get(8).map_err(map_sql_error)?,
         });
     }
-    Ok(page)
+    Ok(())
 }
 
 /// Writes lines and keeps the running hash of the payload.
@@ -622,14 +1130,22 @@ fn optional_text(value: &Option<String>) -> String {
     }
 }
 
-fn store_json(store: &TransferStoreSettings) -> String {
+fn fallback_device<'a>(stored: &'a str, fallback: &'a str) -> &'a str {
+    if stored.is_empty() {
+        fallback
+    } else {
+        stored
+    }
+}
+
+fn store_json(store: &TransferStoreSettings, fallback: &str) -> String {
     let logo = match &store.logo {
         Some(bytes) => format!(",\"logo_base64\":{}", quote(&base64(bytes))),
         None => String::new(),
     };
     format!(
         "{{\"id\":{},\"name\":{},\"phone\":{},\"tiktok\":{},\"show_phone\":{},\"show_tiktok\":{},\
-         \"time_zone\":{},\"show_logo\":{}{logo}}}",
+         \"time_zone\":{},\"show_logo\":{}{logo},\"updated_at\":{},\"device_id\":{}}}",
         store.id,
         quote(&store.name),
         quote(&store.phone),
@@ -637,14 +1153,17 @@ fn store_json(store: &TransferStoreSettings) -> String {
         store.show_phone,
         store.show_tiktok,
         quote(&store.time_zone),
-        store.show_logo
+        store.show_logo,
+        store.updated_at,
+        quote(fallback_device(&store.device_id, fallback))
     )
 }
 
-fn catalog_json(product: &TransferCatalogProduct) -> String {
+fn catalog_json(product: &TransferCatalogProduct, fallback: &str) -> String {
     format!(
         "{{\"id\":{},\"name\":{},\"subtitle\":{},\"price\":{},\"badge_label\":{},\
-         \"badge_color1\":{},\"badge_color2\":{},\"position\":{},\"show_in_report\":{}}}",
+         \"badge_color1\":{},\"badge_color2\":{},\"position\":{},\"show_in_report\":{},\
+         \"updated_at\":{},\"device_id\":{}}}",
         quote(&product.id),
         quote(&product.name),
         optional_text(&product.subtitle),
@@ -653,7 +1172,9 @@ fn catalog_json(product: &TransferCatalogProduct) -> String {
         product.badge_color1,
         product.badge_color2,
         product.position,
-        product.show_in_report
+        product.show_in_report,
+        product.updated_at,
+        quote(fallback_device(&product.device_id, fallback))
     )
 }
 
@@ -704,13 +1225,15 @@ fn revision_json(revision: &TransferTableRevision) -> String {
     )
 }
 
-fn order_json(order: &TransferOrder) -> String {
+fn order_json(order: &TransferOrder, fallback: &str) -> String {
     format!(
-        "{{\"id\":{},\"customer_name\":{},\"customer_phone\":{},\"date_text\":{},\"mode\":{},\
+        "{{\"id\":{},\"uid\":{},\"customer_name\":{},\"customer_phone\":{},\"date_text\":{},\
+         \"mode\":{},\
          \"payment_method\":{},\"instructions\":{},\"discount_idr\":{},\"shipping_idr\":{},\
          \"tax_percent\":{},\"custom_charge_amount\":{},\"custom_charge_desc\":{},\
-         \"grand_total\":{},\"created_at\":{},\"updated_at\":{}}}",
+         \"grand_total\":{},\"created_at\":{},\"updated_at\":{},\"device_id\":{}}}",
         order.id,
+        quote(&order.uid),
         quote(&order.customer_name),
         quote(&order.customer_phone),
         quote(&order.date_text),
@@ -724,7 +1247,18 @@ fn order_json(order: &TransferOrder) -> String {
         quote(&order.custom_charge_desc),
         order.grand_total,
         order.created_at,
-        order.updated_at
+        order.updated_at,
+        quote(fallback_device(&order.device_id, fallback))
+    )
+}
+
+fn tombstone_json(tombstone: &TransferTombstone, fallback: &str) -> String {
+    format!(
+        "{{\"type\":\"tombstone\",\"table\":{},\"key\":{},\"deleted_at\":{},\"device_id\":{}}}",
+        quote(&tombstone.table),
+        quote(&tombstone.key),
+        tombstone.deleted_at,
+        quote(fallback_device(&tombstone.device_id, fallback))
     )
 }
 
@@ -750,6 +1284,7 @@ fn write_csv(
     bounds: &crate::model::PeriodBounds,
     zone: Tz,
     hidden_product_ids: &[String],
+    sync: bool,
     cancel: &CancelToken,
 ) -> Result<ExportSummary, TransferError> {
     if cancel.is_cancelled() {
@@ -776,7 +1311,13 @@ fn write_csv(
         if cancel.is_cancelled() {
             return Err(TransferError::Cancelled);
         }
-        let page = read_order_page(connection, bounds.start_millis, bounds.end_millis, cursor)?;
+        let page = read_order_page(
+            connection,
+            bounds.start_millis,
+            bounds.end_millis,
+            cursor,
+            sync,
+        )?;
         let Some(last) = page.last().map(|order| (order.created_at, order.id)) else {
             break;
         };

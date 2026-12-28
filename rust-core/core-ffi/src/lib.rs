@@ -22,12 +22,14 @@ pub use api::{frame_stale_after_ms, Engine, EngineListener};
 pub use error::EngineError;
 pub use report::{report_period_bounds, summarize_products, summarize_transactions, ReportError};
 pub use transfer::{
-    export_data, preview_export, ConflictPolicy, ExportFormat, ImportSession, TransferAction,
-    TransferBatch, TransferCameraProfile, TransferCatalogMeta, TransferCatalogProduct,
-    TransferCounts, TransferDeviceSettings, TransferEntry, TransferError, TransferExportOptions,
+    export_changes, export_data, open_import_bytes, preview_export, ConflictPolicy,
+    ConflictWinner, ExportFormat, ImportSession, TransferAction, TransferBatch,
+    TransferCameraProfile, TransferCatalogMeta,
+    TransferCatalogProduct, TransferChangeExportOptions, TransferConflict, TransferCounts,
+    TransferDeviceSettings, TransferEntry, TransferError, TransferExportOptions,
     TransferExportPreview, TransferExportSummary, TransferLineError, TransferOrder,
     TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview,
-    TransferRow, TransferStoreSettings, TransferSummary, TransferTableRevision,
+    TransferRow, TransferStoreSettings, TransferSummary, TransferTableRevision, TransferTombstone,
 };
 pub use types::{
     DetectionBox, EngineConfig, EngineEvent, EngineHealth, StreamStatus, TableEvent, TableSnapshot,

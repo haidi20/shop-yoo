@@ -41,6 +41,9 @@ import androidx.room.migration.Migration
  * hidden from the Products report tab; existing rows stay visible.
  * Version 17 adds `orders(created_at, id)` so the Rust report reader walks a
  * period with a keyset cursor instead of scanning or sorting the table.
+ * Version 18 adds Google Drive sync identity/bookkeeping: `orders.uid`,
+ * `updated_at`/`updated_by` for syncable tables, and the `sync_tombstones`,
+ * `sync_checkpoints`, and `sync_conflicts` tables.
  */
 @Database(
     entities = [
@@ -56,6 +59,9 @@ import androidx.room.migration.Migration
         CatalogMetaEntity::class,
         PaymentMethodEntity::class,
         PaymentMethodMetaEntity::class,
+        SyncTombstoneEntity::class,
+        SyncCheckpointEntity::class,
+        SyncConflictEntity::class,
     ],
     version = MonitorDatabase.VERSION,
     exportSchema = true,
@@ -81,8 +87,10 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun paymentMethods(): PaymentMethodDao
 
+    abstract fun sync(): SyncDao
+
     companion object {
-        const val VERSION: Int = 17
+        const val VERSION: Int = 18
         const val NAME: String = "monitor.db"
 
         /**
@@ -123,6 +131,56 @@ abstract class MonitorDatabase : RoomDatabase() {
         internal val REPORT_INDEX_SQL: String =
             "CREATE INDEX IF NOT EXISTS `index_orders_created_at_id` " +
                 "ON `orders` (`created_at`, `id`)"
+
+        /** SQL of [MIGRATION_17_18], exposed so tests can inspect the upgrade. */
+        internal val SYNC_V18_SQL: String =
+            """
+            ALTER TABLE `orders` ADD COLUMN `uid` TEXT NOT NULL DEFAULT '';
+            ALTER TABLE `orders` ADD COLUMN `updated_by` TEXT NOT NULL DEFAULT '';
+            UPDATE `orders` SET `uid` = lower(
+                hex(randomblob(4)) || '-' ||
+                hex(randomblob(2)) || '-4' ||
+                substr(hex(randomblob(2)), 2) || '-' ||
+                substr('89ab', 1 + (abs(random()) % 4), 1) ||
+                substr(hex(randomblob(2)), 2) || '-' ||
+                hex(randomblob(6))
+            ) WHERE `uid` = '';
+            CREATE UNIQUE INDEX IF NOT EXISTS `index_orders_uid`
+                ON `orders` (`uid`);
+            ALTER TABLE `catalog_products` ADD COLUMN `updated_at` INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE `catalog_products` ADD COLUMN `updated_by` TEXT NOT NULL DEFAULT '';
+            ALTER TABLE `payment_methods` ADD COLUMN `updated_at` INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE `payment_methods` ADD COLUMN `updated_by` TEXT NOT NULL DEFAULT '';
+            ALTER TABLE `store_settings` ADD COLUMN `updated_at` INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE `store_settings` ADD COLUMN `updated_by` TEXT NOT NULL DEFAULT '';
+            CREATE TABLE IF NOT EXISTS `sync_tombstones` (
+                `table_name` TEXT NOT NULL,
+                `row_key` TEXT NOT NULL,
+                `deleted_at` INTEGER NOT NULL,
+                `device_id` TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(`table_name`, `row_key`)
+            );
+            CREATE TABLE IF NOT EXISTS `sync_checkpoints` (
+                `device_id` TEXT NOT NULL,
+                `last_seq` INTEGER NOT NULL,
+                `last_synced_at` INTEGER NOT NULL,
+                `last_pulled_at` INTEGER NOT NULL,
+                `last_uploaded_at` INTEGER NOT NULL,
+                PRIMARY KEY(`device_id`)
+            );
+            CREATE TABLE IF NOT EXISTS `sync_conflicts` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `table_name` TEXT NOT NULL,
+                `row_key` TEXT NOT NULL,
+                `local_updated_at` INTEGER NOT NULL,
+                `remote_updated_at` INTEGER NOT NULL,
+                `remote_device_id` TEXT NOT NULL,
+                `winner` TEXT NOT NULL,
+                `detected_at` INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS `index_sync_conflicts_detected_at`
+                ON `sync_conflicts` (`detected_at`);
+            """.trimIndent()
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
         val MIGRATION_1_2: Migration = migration(
@@ -411,6 +469,17 @@ abstract class MonitorDatabase : RoomDatabase() {
         val MIGRATION_16_17: Migration = migration(16, 17, REPORT_INDEX_SQL)
 
         /**
+         * Adds sync identity and bookkeeping. Existing rows keep their local
+         * ids and get fresh UUIDs/timestamps; no user data is replaced.
+         */
+        val MIGRATION_17_18: Migration = migration(
+            17,
+            18,
+            *SYNC_V18_SQL.split(";\n").map { it.trim() }.filter { it.isNotEmpty() }
+                .map { "$it;" }.toTypedArray(),
+        )
+
+        /**
          * Every step an installed copy must pass to reach [VERSION].
          *
          * The upgrade-path test builds a database for each released schema and
@@ -435,6 +504,7 @@ abstract class MonitorDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
+            MIGRATION_17_18,
         )
     }
 }

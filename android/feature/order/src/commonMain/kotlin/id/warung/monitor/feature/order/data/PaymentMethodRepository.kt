@@ -2,11 +2,13 @@ package id.warung.monitor.feature.order.data
 
 import id.warung.monitor.core.database.PaymentMethodDao
 import id.warung.monitor.core.database.PaymentMethodEntity
+import id.warung.monitor.core.database.SyncTombstoneRecorder
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.defaultPaymentMethods
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlin.time.Clock
 
 /** Local CRUD for the payment methods shown on the order form. */
 interface PaymentMethodRepository {
@@ -26,6 +28,9 @@ interface PaymentMethodRepository {
  */
 class RoomPaymentMethodRepository(
     private val dao: PaymentMethodDao,
+    private val syncTombstones: SyncTombstoneRecorder? = null,
+    private val deviceId: suspend () -> String = { "" },
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : PaymentMethodRepository {
 
     override fun observeAll(): Flow<List<PaymentMethod>> =
@@ -39,12 +44,23 @@ class RoomPaymentMethodRepository(
         if (name.isEmpty()) return
         val position = dao.all().firstOrNull { it.id == method.id }?.position
             ?: (dao.maxPosition() + 1)
-        dao.upsert(PaymentMethodEntity(id = method.id, name = name, position = position))
+        val timestamp = now()
+        dao.upsert(
+            PaymentMethodEntity(
+                id = method.id,
+                name = name,
+                position = position,
+                updatedAt = timestamp,
+                updatedBy = deviceId(),
+            ),
+        )
     }
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
-        return dao.delete(id) > 0
+        if (dao.delete(id) <= 0) return false
+        syncTombstones?.record("payment_methods", id, now(), deviceId())
+        return true
     }
 
     private suspend fun ensureSeeded() {

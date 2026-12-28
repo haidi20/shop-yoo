@@ -4,11 +4,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import id.warung.monitor.core.database.CatalogDao
 import id.warung.monitor.core.database.CatalogProductEntity
+import id.warung.monitor.core.database.SyncTombstoneRecorder
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlin.time.Clock
 
 /** Local CRUD for the product catalog shown on the order form. */
 interface CatalogRepository {
@@ -35,6 +37,9 @@ interface CatalogRepository {
 class RoomCatalogRepository(
     private val dao: CatalogDao,
     private val seedDefaults: Boolean = false,
+    private val syncTombstones: SyncTombstoneRecorder? = null,
+    private val deviceId: suspend () -> String = { "" },
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : CatalogRepository {
 
     override fun observeAll(): Flow<List<CatalogProduct>> =
@@ -52,18 +57,20 @@ class RoomCatalogRepository(
 
     override suspend fun upsert(product: CatalogProduct) {
         ensureSeeded()
-        val position = dao.all().firstOrNull { it.id == product.id }?.position
-            ?: (dao.maxPosition() + 1)
-        dao.upsert(product.toEntity(position))
+        val existing = dao.find(product.id)
+        val position = existing?.position ?: (dao.maxPosition() + 1)
+        dao.upsert(product.toEntity(position, now(), deviceId()))
     }
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
-        return dao.delete(id) > 0
+        if (dao.delete(id) <= 0) return false
+        syncTombstones?.record("catalog", id, now(), deviceId())
+        return true
     }
 
     override suspend fun setShowInReport(id: String, show: Boolean): Boolean =
-        dao.setShowInReport(id, show) > 0
+        dao.setShowInReportSynced(id, show, now(), deviceId()) > 0
 
     private suspend fun ensureSeeded() {
         if (!seedDefaults) return
@@ -86,7 +93,12 @@ private fun CatalogProductEntity.toDomain(): CatalogProduct = CatalogProduct(
     showInReport = showInReport,
 )
 
-private fun CatalogProduct.toEntity(position: Int): CatalogProductEntity = CatalogProductEntity(
+private fun CatalogProduct.toEntity(
+    position: Int,
+    updatedAt: Long = 0,
+    updatedBy: String = "",
+): CatalogProductEntity =
+    CatalogProductEntity(
     id = id,
     name = name.trim(),
     subtitle = subtitle?.trim()?.ifBlank { null },
@@ -97,4 +109,6 @@ private fun CatalogProduct.toEntity(position: Int): CatalogProductEntity = Catal
     badgeColor2 = badgeColor2.toArgb(),
     position = position,
     showInReport = showInReport,
+    updatedAt = updatedAt,
+    updatedBy = updatedBy,
 )

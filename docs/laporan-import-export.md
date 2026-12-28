@@ -1,6 +1,6 @@
 # Perencanaan: Import (Upsert) dan Export di Menu Laporan
 
-Status: perencanaan (belum diimplementasikan). Tanggal: 2026-12-19.
+Status: format v2 (2026-12-28) selaras dengan sinkronisasi Google Drive.
 Menemani `docs/laporan-ux.md` dan `docs/report-rust-db-plan.md`.
 
 ## 1. Keputusan
@@ -159,39 +159,54 @@ product_id;nama;badge;qty;omzet
 1;Pempek bulat;PB;12;960000
 ```
 
-### 5.2 JSONL (kanonik)
+### 5.2 JSONL (kanonik, format v2)
 
 UTF-8 tanpa BOM, satu objek JSON per baris, urutan baris:
 `meta` -> `store` -> `catalog`/`catalog_meta` -> `payment_method`/
 `payment_method_meta` -> (opsional `device_settings`, `camera_profile`,
-`table_config_revision`) -> `order` (item inline) -> `footer`.
+`table_config_revision`) -> `order` (item inline) -> `tombstone` -> `footer`.
 
 ```json
-{"type":"meta","format":"shop-yoo-data","version":1,"db_schema":17,
+{"type":"meta","format":"shop-yoo-data","version":2,"db_schema":18,
  "app_version":"1.4.2 (12)","exported_at":"2026-12-19T08:00:00Z",
+ "device_id":"android-7f3a...",
  "scope":["orders","catalog","payment_methods","store_settings"]}
 {"type":"store","row":{"id":1,"name":"Cemilin Pempek","phone":"...",
  "tiktok":"...","show_phone":true,"show_tiktok":false,
- "time_zone":"Asia/Makassar","show_logo":true}}
+ "time_zone":"Asia/Makassar","show_logo":true,
+ "updated_at":1797681600000,"device_id":"android-7f3a..."}}
 {"type":"catalog","row":{"id":"1","name":"Pempek bulat","price":8000,
  "badge_label":"PB","badge_color1":-1,"badge_color2":-1,
- "position":0,"show_in_report":true}}
-{"type":"payment_method","row":{"id":"p1","name":"Tunai","position":0}}
-{"type":"order","row":{"id":123,"customer_name":"Ani",
+ "position":0,"show_in_report":true,
+ "updated_at":1797681600000,"device_id":"android-7f3a..."}}
+{"type":"payment_method","row":{"id":"p1","name":"Tunai","position":0,
+ "updated_at":1797681600000,"device_id":"android-7f3a..."}}
+{"type":"order","row":{"id":123,"uid":"1f2e...","customer_name":"Ani",
  "customer_phone":"","date_text":"19/12/2026","mode":"Dine-in",
  "payment_method":"Tunai","instructions":"","discount_idr":"0",
  "shipping_idr":"0","tax_percent":"0","custom_charge_amount":"0",
  "custom_charge_desc":"","grand_total":90000,
- "created_at":1797681600000,"updated_at":1797681600000},
+ "created_at":1797681600000,"updated_at":1797681600000,
+ "device_id":"android-7f3a..."},
  "items":[{"id":1,"product_id":"1","name":"Pempek bulat",
   "subtitle":null,"price":80000,"qty":1,"badge_label":"PB","position":0}]}
+{"type":"tombstone","table":"catalog","key":"cat-lama",
+ "deleted_at":1797681700000,"device_id":"android-7f3a..."}
 {"type":"footer","lines":5,"sha256":"<hash baris meta..order>"}
 ```
 
 Aturan format:
 
-- `version` adalah versi format dan yang menentukan cara parse; `db_schema`
+- `version` adalah versi format (terbaru **2**) dan yang menentukan cara
+  parse; import tetap menerima file `version` 1 lama. `db_schema`
   hanya informasi diagnostik (dipakai untuk peringatan).
+- Baris v2 membawa `updated_at` dan `device_id` (perangkat penulis terakhir);
+  order membawa `uid` global UUID. Tombstone membawa `table`, `key`
+  (`orders` = uid, `catalog`/`payment_methods` = id, `store` = `1`),
+  `deleted_at`, dan `device_id`.
+- Snapshot backup memakai format v2 yang sama, menyertakan tombstone dan
+  (opsional) kamera/revisi meja. File incremental Google Drive memakai writer
+  yang sama dengan filter `updated_at`/`deleted_at >= kursor`.
 - Uang selalu integer rupiah; timestamp epoch millis + teks lokal.
 - `logo` disimpan base64 di baris `store` hanya bila dicentang.
 - Checksum SHA-256 dihitung Rust atas semua baris sebelum `footer`.
@@ -280,10 +295,12 @@ Pilihan transaksi:
 
 ## 8. Identitas dan aturan upsert
 
-- Kunci MVP: `orders.id` + `updated_at`; katalog/metode bayar/setelan toko
-  memakai primary key-nya.
-- `id` autoincrement tidak stabil antar perangkat. Tahap 2: kolom
-  `external_id` (UUID) di `orders` (Room v18) dan upsert berbasis UUID.
+- Kunci: order memakai `uid` UUID (Room v18; baris lama di-backfill saat
+  migrasi), katalog/metode bayar memakai primary key, setelan toko `1`.
+- `orders.id` tetap ID lokal untuk laporan/relasi Room; `id` autoincrement
+  tidak dipakai sebagai identitas lintas perangkat.
+- LWW: `(updated_at, device_id)`; tombstone yang lebih baru menghapus baris,
+  baris yang lebih baru mengalahkan tombstone lama.
 - Idempotent: mengimpor file yang sama dua kali tidak mengubah apa pun.
 - Order yang sudah ada dan file lebih lama -> `skip` (default).
 - `REPLACE_ALL` hanya untuk DB kosong atau setelah konfirmasi `GANTI`.
@@ -365,7 +382,17 @@ UI:
 
 Total MVP: ± 4,5 jam.
 
-## 14. Status implementasi (2026-12-19)
+## 14. Status implementasi
+
+### 14.1 Pembaruan 2026-12-28 (format v2 + sinkronisasi)
+
+- Format JSONL naik ke **v2** (`uid`, `updated_at`, `device_id`, tombstone,
+  meta `device_id`); import kompatibel dengan v1.
+- Room naik ke **v18**; `MAX_SCHEMA` Rust = 18.
+- `export_changes`/snapshot backup disiapkan untuk Google Drive sync.
+Detail keputusan ada di `docs/backup-google-drive-plan.md` dan ADR 0012.
+
+### 14.2 Implementasi awal (2026-12-19)
 
 Sudah dikerjakan:
 

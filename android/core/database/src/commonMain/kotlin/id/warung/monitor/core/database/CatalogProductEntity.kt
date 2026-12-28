@@ -35,6 +35,10 @@ data class CatalogProductEntity(
     val position: Int,
     @ColumnInfo(name = "show_in_report", defaultValue = "1")
     val showInReport: Boolean = true,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0,
+    @ColumnInfo(name = "updated_by", defaultValue = "''")
+    val updatedBy: String = "",
 )
 
 /**

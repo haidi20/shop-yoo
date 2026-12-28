@@ -20,6 +20,10 @@ data class PaymentMethodEntity(
     val name: String,
     @ColumnInfo(name = "position")
     val position: Int,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0,
+    @ColumnInfo(name = "updated_by", defaultValue = "''")
+    val updatedBy: String = "",
 )
 
 /**

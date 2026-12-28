@@ -23,6 +23,18 @@ interface PaymentMethodDao {
     @Query("SELECT * FROM payment_methods ORDER BY position ASC, name ASC")
     suspend fun all(): List<PaymentMethodEntity>
 
+    @Query("SELECT * FROM payment_methods WHERE id = :id")
+    suspend fun find(id: String): PaymentMethodEntity?
+
+    @Query(
+        "SELECT * FROM payment_methods WHERE updated_at >= :since " +
+            "ORDER BY updated_at ASC, id ASC",
+    )
+    suspend fun syncChangesSince(since: Long): List<PaymentMethodEntity>
+
+    @Query("UPDATE payment_methods SET updated_by = :deviceId WHERE id = :id")
+    suspend fun setUpdatedBy(id: String, deviceId: String): Int
+
     @Query("SELECT COALESCE(MAX(position), 0) FROM payment_methods")
     suspend fun maxPosition(): Int
 

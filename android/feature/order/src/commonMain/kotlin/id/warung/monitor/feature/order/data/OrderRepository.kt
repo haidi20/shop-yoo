@@ -8,6 +8,8 @@ import id.warung.monitor.core.database.OrderTotals
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
+import id.warung.monitor.core.database.SyncTombstoneRecorder
+import id.warung.monitor.core.database.newSyncUid
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
@@ -52,6 +54,9 @@ class RoomOrderRepository(
     private val dao: OrderDao,
     private val storeDao: StoreSettingsDao? = null,
     private val catalogRepository: CatalogRepository? = null,
+    private val syncTombstones: SyncTombstoneRecorder? = null,
+    private val uidFactory: () -> String = { newSyncUid() },
+    private val deviceId: suspend () -> String = { "" },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : OrderRepository {
 
@@ -104,7 +109,11 @@ class RoomOrderRepository(
             id = id ?: 0,
             now = timestamp,
             createdAt = createdAt,
-        ).copy(dateText = label)
+        ).copy(
+            dateText = label,
+            uid = existing?.uid ?: uidFactory(),
+            updatedBy = deviceId(),
+        )
         return if (id == null) {
             dao.insert(entity, items)
         } else {
@@ -121,7 +130,14 @@ class RoomOrderRepository(
         storeDao?.settings()?.timeZone,
     ).zone
 
-    override suspend fun delete(id: Long): Boolean = dao.delete(id) > 0
+    override suspend fun delete(id: Long): Boolean {
+        val existing = dao.find(id)?.order
+        if (dao.delete(id) <= 0) return false
+        if (existing != null) {
+            syncTombstones?.record("orders", existing.uid, now(), deviceId())
+        }
+        return true
+    }
 
     override fun observeStoreSettings(): Flow<StoreSettings> =
         storeDao?.observe()?.map { it?.toDomain() ?: StoreSettings() }
@@ -131,11 +147,22 @@ class RoomOrderRepository(
         storeDao?.settings()?.toDomain() ?: StoreSettings()
 
     override suspend fun saveStoreSettings(settings: StoreSettings) {
-        storeDao?.save(settings.toEntity())
+        val timestamp = now()
+        val existing = storeDao?.settings()
+        storeDao?.save(
+            settings.toEntity(
+                timestamp = timestamp,
+                existing = existing,
+                updatedBy = deviceId(),
+            ),
+        )
     }
 
-    override suspend fun deleteStoreSettings(): Boolean =
-        (storeDao?.clear() ?: 0) > 0
+    override suspend fun deleteStoreSettings(): Boolean {
+        if ((storeDao?.clear() ?: 0) <= 0) return false
+        syncTombstones?.record("store", "1", now(), deviceId())
+        return true
+    }
 }
 
 private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(
@@ -149,7 +176,11 @@ private fun StoreSettingsEntity.toDomain(): StoreSettings = StoreSettings(
     showLogo = showLogo,
 )
 
-private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
+private fun StoreSettings.toEntity(
+    timestamp: Long = 0,
+    existing: StoreSettingsEntity? = null,
+    updatedBy: String = "",
+): StoreSettingsEntity = StoreSettingsEntity(
     name = name,
     phone = phone,
     tiktok = tiktok,
@@ -158,4 +189,6 @@ private fun StoreSettings.toEntity(): StoreSettingsEntity = StoreSettingsEntity(
     timeZone = timeZone.zoneId,
     logo = logo,
     showLogo = showLogo,
+    updatedAt = timestamp,
+    updatedBy = updatedBy,
 )

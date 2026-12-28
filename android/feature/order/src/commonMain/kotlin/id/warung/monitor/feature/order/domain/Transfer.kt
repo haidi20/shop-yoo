@@ -42,6 +42,18 @@ data class TransferExportRequest(
     val includeCameraConfig: Boolean = false,
     val appVersion: String = "",
     val nowMillis: Long = 0,
+    val deviceId: String = "",
+)
+
+/** What to export for incremental sync or an all-time backup snapshot. */
+data class TransferChangeExportRequest(
+    val dbPath: String,
+    val deviceId: String,
+    val sinceMillis: Long = 0,
+    val appVersion: String = "",
+    val nowMillis: Long = 0,
+    val includeLogo: Boolean = false,
+    val includeCameraConfig: Boolean = false,
 )
 
 /** Short description of an export before it is written. */
@@ -76,6 +88,7 @@ data class TransferOrderItem(
 /** One row of `orders` plus its lines. */
 data class TransferOrder(
     val id: Long,
+    val uid: String = "",
     val customerName: String,
     val customerPhone: String,
     val dateText: String,
@@ -91,6 +104,7 @@ data class TransferOrder(
     val createdAt: Long,
     val updatedAt: Long,
     val items: List<TransferOrderItem>,
+    val deviceId: String = "",
 )
 
 /** One row of `catalog_products`. */
@@ -104,13 +118,21 @@ data class TransferCatalogProduct(
     val badgeColor2: Long,
     val position: Long,
     val showInReport: Boolean,
+    val updatedAt: Long = 0,
+    val deviceId: String = "",
 )
 
 /** The one-row `catalog_meta` marker. */
 data class TransferCatalogMeta(val id: Long, val seeded: Boolean)
 
 /** One row of `payment_methods`. */
-data class TransferPaymentMethod(val id: String, val name: String, val position: Long)
+data class TransferPaymentMethod(
+    val id: String,
+    val name: String,
+    val position: Long,
+    val updatedAt: Long = 0,
+    val deviceId: String = "",
+)
 
 /** The one-row `payment_method_meta` marker. */
 data class TransferPaymentMethodMeta(val id: Long, val seeded: Boolean)
@@ -126,6 +148,8 @@ data class TransferStoreSettings(
     val timeZone: String,
     val logo: ByteArray?,
     val showLogo: Boolean,
+    val updatedAt: Long = 0,
+    val deviceId: String = "",
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -138,7 +162,9 @@ data class TransferStoreSettings(
             showTiktok == other.showTiktok &&
             timeZone == other.timeZone &&
             logo.contentEquals(other.logo) &&
-            showLogo == other.showLogo
+            showLogo == other.showLogo &&
+            updatedAt == other.updatedAt &&
+            deviceId == other.deviceId
     }
 
     override fun hashCode(): Int {
@@ -151,9 +177,19 @@ data class TransferStoreSettings(
         result = 31 * result + timeZone.hashCode()
         result = 31 * result + (logo?.contentHashCode() ?: 0)
         result = 31 * result + showLogo.hashCode()
+        result = 31 * result + updatedAt.hashCode()
+        result = 31 * result + deviceId.hashCode()
         return result
     }
 }
+
+/** One deletion record shared between devices. */
+data class TransferTombstone(
+    val table: String,
+    val key: String,
+    val deletedAt: Long,
+    val deviceId: String = "",
+)
 
 /** The one-row `device_settings`. */
 data class TransferDeviceSettings(
@@ -203,6 +239,7 @@ sealed interface TransferRow {
     data class DeviceSettings(val row: TransferDeviceSettings) : TransferRow
     data class CameraProfile(val row: TransferCameraProfile) : TransferRow
     data class TableRevision(val row: TransferTableRevision) : TransferRow
+    data class Tombstone(val row: TransferTombstone) : TransferRow
 }
 
 /** One row with the action Rust decided. */
@@ -214,6 +251,9 @@ sealed interface TransferEntry {
 
     /** The key exists and the file row replaces it. */
     data class Replace(override val row: TransferRow) : TransferEntry
+
+    /** The tombstone is newer and the local row must be removed. */
+    data class Delete(override val row: TransferRow) : TransferEntry
 }
 
 /** One batch the caller must write, then acknowledge. */
@@ -235,6 +275,19 @@ data class TransferCounts(
 /** One rejected line of the file. */
 data class TransferLineError(val line: Int, val reason: String)
 
+/** Which side won one LWW comparison. */
+enum class TransferConflictWinner { Local, Remote }
+
+/** One LWW conflict reported by Rust for the 60-day local log. */
+data class TransferConflict(
+    val table: String,
+    val rowKey: String,
+    val localUpdatedAt: Long,
+    val remoteUpdatedAt: Long,
+    val remoteDeviceId: String,
+    val winner: TransferConflictWinner,
+)
+
 /** Result of validating a file against the database, before any write. */
 data class TransferPreview(
     val counts: TransferCounts,
@@ -251,6 +304,7 @@ data class TransferPreview(
     val exportedAt: String,
     val firstOrderAt: Long? = null,
     val lastOrderAt: Long? = null,
+    val conflicts: List<TransferConflict> = emptyList(),
 )
 
 /** Final tally of one import run. */
@@ -316,6 +370,16 @@ interface TransferEngine {
         cancel: TransferCancelHandle,
     ): TransferExportResult
 
+    /** Streams an incremental change file or backup snapshot to [outFd]. */
+    fun exportChanges(
+        request: TransferChangeExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult
+
     /** Opens and verifies a backup file already copied to the app cache. */
     fun openImport(path: String): ImportSession
+
+    /** Opens and verifies a backup/change file already held in memory. */
+    fun openImportBytes(bytes: ByteArray): ImportSession
 }

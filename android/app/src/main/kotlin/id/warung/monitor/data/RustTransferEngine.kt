@@ -7,6 +7,9 @@ import id.warung.monitor.core.ReportCancelToken as FfiReportCancelToken
 import id.warung.monitor.core.TransferBatch as FfiBatch
 import id.warung.monitor.core.TransferCatalogMeta as FfiCatalogMeta
 import id.warung.monitor.core.TransferCatalogProduct as FfiCatalogProduct
+import id.warung.monitor.core.TransferChangeExportOptions as FfiChangeExportOptions
+import id.warung.monitor.core.TransferConflict as FfiConflict
+import id.warung.monitor.core.ConflictWinner as FfiConflictWinner
 import id.warung.monitor.core.TransferCounts as FfiCounts
 import id.warung.monitor.core.TransferEntry as FfiEntry
 import id.warung.monitor.core.TransferException as FfiTransferError
@@ -20,9 +23,12 @@ import id.warung.monitor.core.TransferRow as FfiRow
 import id.warung.monitor.core.TransferStoreSettings as FfiStoreSettings
 import id.warung.monitor.core.TransferSummary as FfiSummary
 import id.warung.monitor.core.TransferTableRevision as FfiTableRevision
+import id.warung.monitor.core.TransferTombstone as FfiTombstone
 import id.warung.monitor.core.TransferCameraProfile as FfiCameraProfile
 import id.warung.monitor.core.TransferDeviceSettings as FfiDeviceSettings
 import id.warung.monitor.core.exportData
+import id.warung.monitor.core.exportChanges as ffiExportChanges
+import id.warung.monitor.core.openImportBytes as ffiOpenImportBytes
 import id.warung.monitor.core.previewExport
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.TransferBatch
@@ -31,6 +37,9 @@ import id.warung.monitor.feature.order.domain.TransferCancelled
 import id.warung.monitor.feature.order.domain.TransferCameraProfile
 import id.warung.monitor.feature.order.domain.TransferCatalogMeta
 import id.warung.monitor.feature.order.domain.TransferCatalogProduct
+import id.warung.monitor.feature.order.domain.TransferChangeExportRequest
+import id.warung.monitor.feature.order.domain.TransferConflict
+import id.warung.monitor.feature.order.domain.TransferConflictWinner
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferCounts
 import id.warung.monitor.feature.order.domain.TransferDeviceSettings
@@ -51,6 +60,7 @@ import id.warung.monitor.feature.order.domain.TransferRow
 import id.warung.monitor.feature.order.domain.TransferStoreSettings
 import id.warung.monitor.feature.order.domain.TransferSummary
 import id.warung.monitor.feature.order.domain.TransferTableRevision
+import id.warung.monitor.feature.order.domain.TransferTombstone
 
 /**
  * [TransferEngine] backed by the Rust `report-engine` through UniFFI.
@@ -93,6 +103,28 @@ class RustTransferEngine : TransferEngine {
 
     override fun openImport(path: String): ImportSession = transferCall {
         FfiImportSession.open(path).let(::FfiImportSessionWrapper)
+    }
+
+    override fun exportChanges(
+        request: TransferChangeExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult {
+        val token = (cancel as? RustTransferCancelHandle)?.token
+            ?: throw TransferFailure("Handle pembatalan tidak dikenal")
+        val summary = transferCall {
+            ffiExportChanges(options = request.toFfi(), outFd = outFd, cancel = token)
+        }
+        return TransferExportResult(
+            bytes = summary.bytes.toLong(),
+            lines = summary.lines.toInt(),
+            orders = summary.orders.toInt(),
+            sha256 = summary.sha256,
+        )
+    }
+
+    override fun openImportBytes(bytes: ByteArray): ImportSession = transferCall {
+        ffiOpenImportBytes(bytes).let(::FfiImportSessionWrapper)
     }
 }
 
@@ -175,7 +207,19 @@ private fun TransferExportRequest.toFfi(): FfiExportOptions = FfiExportOptions(
     includeCameraConfig = includeCameraConfig,
     appVersion = appVersion,
     nowMillis = nowMillis,
+    deviceId = deviceId,
 )
+
+private fun TransferChangeExportRequest.toFfi(): FfiChangeExportOptions =
+    FfiChangeExportOptions(
+        dbPath = dbPath,
+        deviceId = deviceId,
+        sinceMillis = sinceMillis,
+        appVersion = appVersion,
+        nowMillis = nowMillis,
+        includeLogo = includeLogo,
+        includeCameraConfig = includeCameraConfig,
+    )
 
 private fun TransferConflictPolicy.toFfi(): FfiConflictPolicy = when (this) {
     TransferConflictPolicy.SkipExisting -> FfiConflictPolicy.SKIP_EXISTING
@@ -198,6 +242,19 @@ private fun FfiPreview.toDomain(): TransferPreview = TransferPreview(
     exportedAt = exportedAt,
     firstOrderAt = firstOrderAt,
     lastOrderAt = lastOrderAt,
+    conflicts = conflicts.map { it.toDomain() },
+)
+
+private fun FfiConflict.toDomain(): TransferConflict = TransferConflict(
+    table = table,
+    rowKey = rowKey,
+    localUpdatedAt = localUpdatedAt,
+    remoteUpdatedAt = remoteUpdatedAt,
+    remoteDeviceId = remoteDeviceId,
+    winner = when (winner) {
+        FfiConflictWinner.LOCAL -> TransferConflictWinner.Local
+        FfiConflictWinner.REMOTE -> TransferConflictWinner.Remote
+    },
 )
 
 private fun FfiCounts.toDomain(): TransferCounts = TransferCounts(
@@ -217,6 +274,7 @@ private fun FfiBatch.toDomain(): TransferBatch = TransferBatch(
 private fun FfiEntry.toDomain(): TransferEntry = when (this) {
     is FfiEntry.Insert -> TransferEntry.Insert(row.toDomain())
     is FfiEntry.Replace -> TransferEntry.Replace(row.toDomain())
+    is FfiEntry.Delete -> TransferEntry.Delete(row.toDomain())
 }
 
 private fun FfiSummary.toDomain(): TransferSummary = TransferSummary(
@@ -236,10 +294,12 @@ private fun FfiRow.toDomain(): TransferRow = when (this) {
     is FfiRow.DeviceSettings -> TransferRow.DeviceSettings(row.toDomain())
     is FfiRow.CameraProfile -> TransferRow.CameraProfile(row.toDomain())
     is FfiRow.TableRevision -> TransferRow.TableRevision(row.toDomain())
+    is FfiRow.Tombstone -> TransferRow.Tombstone(row.toDomain())
 }
 
 private fun FfiOrder.toDomain(): TransferOrder = TransferOrder(
     id = id,
+    uid = uid,
     customerName = customerName,
     customerPhone = customerPhone,
     dateText = dateText,
@@ -255,6 +315,7 @@ private fun FfiOrder.toDomain(): TransferOrder = TransferOrder(
     createdAt = createdAt,
     updatedAt = updatedAt,
     items = items.map { it.toDomain() },
+    deviceId = deviceId,
 )
 
 private fun FfiOrderItem.toDomain(): TransferOrderItem = TransferOrderItem(
@@ -279,13 +340,21 @@ private fun FfiCatalogProduct.toDomain(): TransferCatalogProduct = TransferCatal
     badgeColor2 = badgeColor2,
     position = position,
     showInReport = showInReport,
+    updatedAt = updatedAt,
+    deviceId = deviceId,
 )
 
 private fun FfiCatalogMeta.toDomain(): TransferCatalogMeta =
     TransferCatalogMeta(id = id, seeded = seeded)
 
 private fun FfiPaymentMethod.toDomain(): TransferPaymentMethod =
-    TransferPaymentMethod(id = id, name = name, position = position)
+    TransferPaymentMethod(
+        id = id,
+        name = name,
+        position = position,
+        updatedAt = updatedAt,
+        deviceId = deviceId,
+    )
 
 private fun FfiPaymentMethodMeta.toDomain(): TransferPaymentMethodMeta =
     TransferPaymentMethodMeta(id = id, seeded = seeded)
@@ -300,6 +369,15 @@ private fun FfiStoreSettings.toDomain(): TransferStoreSettings = TransferStoreSe
     timeZone = timeZone,
     logo = logo,
     showLogo = showLogo,
+    updatedAt = updatedAt,
+    deviceId = deviceId,
+)
+
+private fun FfiTombstone.toDomain(): TransferTombstone = TransferTombstone(
+    table = table,
+    key = key,
+    deletedAt = deletedAt,
+    deviceId = deviceId,
 )
 
 private fun FfiDeviceSettings.toDomain(): TransferDeviceSettings = TransferDeviceSettings(

@@ -23,6 +23,18 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_products ORDER BY position ASC, name ASC")
     suspend fun all(): List<CatalogProductEntity>
 
+    @Query("SELECT * FROM catalog_products WHERE id = :id")
+    suspend fun find(id: String): CatalogProductEntity?
+
+    @Query(
+        "SELECT * FROM catalog_products WHERE updated_at >= :since " +
+            "ORDER BY updated_at ASC, id ASC",
+    )
+    suspend fun syncChangesSince(since: Long): List<CatalogProductEntity>
+
+    @Query("UPDATE catalog_products SET updated_by = :deviceId WHERE id = :id")
+    suspend fun setUpdatedBy(id: String, deviceId: String): Int
+
     @Query("SELECT COUNT(*) FROM catalog_products")
     suspend fun count(): Int
 
@@ -40,6 +52,17 @@ interface CatalogDao {
 
     @Query("UPDATE catalog_products SET show_in_report = :show WHERE id = :id")
     suspend fun setShowInReport(id: String, show: Boolean): Int
+
+    @Query(
+        "UPDATE catalog_products SET show_in_report = :show, updated_at = :updatedAt, " +
+            "updated_by = :deviceId WHERE id = :id",
+    )
+    suspend fun setShowInReportSynced(
+        id: String,
+        show: Boolean,
+        updatedAt: Long,
+        deviceId: String,
+    ): Int
 
     @Query("SELECT seeded FROM catalog_meta WHERE id = ${CatalogMetaEntity.SINGLETON_ID}")
     suspend fun seeded(): Boolean?

@@ -37,6 +37,10 @@ data class StoreSettingsEntity(
     val logo: ByteArray? = null,
     @ColumnInfo(name = "show_logo", defaultValue = "1")
     val showLogo: Boolean = true,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0,
+    @ColumnInfo(name = "updated_by", defaultValue = "''")
+    val updatedBy: String = "",
 ) {
     // Room entities compare by value; the logo needs its own equals/hashCode.
     override fun equals(other: Any?): Boolean {
@@ -50,7 +54,9 @@ data class StoreSettingsEntity(
             showTiktok == other.showTiktok &&
             timeZone == other.timeZone &&
             logo.contentEquals(other.logo) &&
-            showLogo == other.showLogo
+            showLogo == other.showLogo &&
+            updatedAt == other.updatedAt &&
+            updatedBy == other.updatedBy
     }
 
     override fun hashCode(): Int {
@@ -63,6 +69,8 @@ data class StoreSettingsEntity(
         result = 31 * result + timeZone.hashCode()
         result = 31 * result + (logo?.contentHashCode() ?: 0)
         result = 31 * result + showLogo.hashCode()
+        result = 31 * result + updatedAt.hashCode()
+        result = 31 * result + updatedBy.hashCode()
         return result
     }
 

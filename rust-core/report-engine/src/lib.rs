@@ -34,7 +34,7 @@ pub use model::{
 };
 pub use period::{date_to_epoch_day, epoch_day_to_date, parse_zone, period_bounds};
 pub use transfer::{
-    export_data, preview_export, ConflictPolicy, ExportOptions, ExportPreview, ExportSummary,
-    ImportSession, TransferAction, TransferBatch, TransferError, TransferPreview, TransferRow,
-    TransferSummary,
+    export_changes, export_data, preview_export, ChangeExportOptions, ConflictPolicy,
+    ConflictWinner, ExportOptions, ExportPreview, ExportSummary, ImportSession, TransferAction,
+    TransferBatch, TransferConflict, TransferError, TransferPreview, TransferRow, TransferSummary,
 };

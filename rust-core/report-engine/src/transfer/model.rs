@@ -10,6 +10,8 @@
 pub struct TransferOrder {
     /// Room row id. `0` means "new row" on import.
     pub id: i64,
+    /// Global UUID shared between devices; empty for a legacy v1 file.
+    pub uid: String,
     /// Customer name snapshot.
     pub customer_name: String,
     /// Customer phone snapshot.
@@ -38,6 +40,8 @@ pub struct TransferOrder {
     pub created_at: i64,
     /// UTC epoch millis of the last edit.
     pub updated_at: i64,
+    /// Device that wrote the last edit (`updated_by` in Room, or meta fallback).
+    pub device_id: String,
     /// Product lines, in display order.
     pub items: Vec<TransferOrderItem>,
 }
@@ -86,6 +90,10 @@ pub struct TransferCatalogProduct {
     pub position: i64,
     /// Whether it appears in the Products report tab.
     pub show_in_report: bool,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
 }
 
 /// The one-row `catalog_meta` marker.
@@ -106,6 +114,10 @@ pub struct TransferPaymentMethod {
     pub name: String,
     /// Sort position.
     pub position: i64,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
 }
 
 /// The one-row `payment_method_meta` marker.
@@ -138,6 +150,23 @@ pub struct TransferStoreSettings {
     pub logo: Option<Vec<u8>>,
     /// Whether the logo is printed.
     pub show_logo: bool,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
+}
+
+/// One deletion record shared between devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferTombstone {
+    /// Sync table name: `orders`, `catalog`, `payment_methods`, or `store`.
+    pub table: String,
+    /// Row key: order uid, catalog/payment id, or `1` for the store row.
+    pub key: String,
+    /// UTC epoch millis of the deletion.
+    pub deleted_at: i64,
+    /// Device that deleted the row.
+    pub device_id: String,
 }
 
 /// The one-row `device_settings` (optional export).
@@ -230,6 +259,8 @@ pub enum TransferRow {
     CameraProfile(TransferCameraProfile),
     /// Insert one table revision.
     TableRevision(TransferTableRevision),
+    /// Record a tombstone and remove the row if it is older.
+    Tombstone(TransferTombstone),
 }
 
 /// What happens to one row.
@@ -241,6 +272,34 @@ pub enum TransferAction {
     Replace,
     /// The key exists and the file row is older (or the policy says skip).
     Skip,
+    /// The tombstone is newer than the local row; delete it.
+    Delete,
+}
+
+/// Which side won an LWW decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictWinner {
+    /// The local row has the newer `(updated_at, device_id)`.
+    Local,
+    /// The incoming file row has the newer `(updated_at, device_id)`.
+    Remote,
+}
+
+/// One conflict detected while comparing a file with the local database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferConflict {
+    /// Sync table name.
+    pub table: String,
+    /// Row key.
+    pub row_key: String,
+    /// Local timestamp.
+    pub local_updated_at: i64,
+    /// Incoming timestamp.
+    pub remote_updated_at: i64,
+    /// Device that wrote the incoming row/tombstone.
+    pub remote_device_id: String,
+    /// Which side won after the `(updated_at, device_id)` comparison.
+    pub winner: ConflictWinner,
 }
 
 /// One row of a batch with its decided action.
@@ -330,6 +389,8 @@ pub struct TransferPreview {
     pub first_order_at: Option<i64>,
     /// Latest order date in the file as UTC epoch millis.
     pub last_order_at: Option<i64>,
+    /// LWW conflicts detected against the local database (for the 60-day log).
+    pub conflicts: Vec<TransferConflict>,
 }
 
 /// One batch the caller must write, then acknowledge.
@@ -416,4 +477,25 @@ pub struct ExportOptions {
     pub app_version: String,
     /// Clock of the meta line, UTC epoch millis.
     pub now_millis: i64,
+    /// Device id written in the meta line.
+    pub device_id: String,
+}
+
+/// What to export for incremental sync or a backup snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeExportOptions {
+    /// Room database file, opened read-only.
+    pub db_path: String,
+    /// Device writing the file.
+    pub device_id: String,
+    /// Include rows/tombstones at or after this UTC epoch millis (0 = all).
+    pub since_millis: i64,
+    /// App version written in the meta line.
+    pub app_version: String,
+    /// Clock of the meta line, UTC epoch millis.
+    pub now_millis: i64,
+    /// Include the store logo bytes.
+    pub include_logo: bool,
+    /// Include camera profiles and table revisions (backup snapshot).
+    pub include_camera_config: bool,
 }

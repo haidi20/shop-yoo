@@ -22,12 +22,16 @@ import androidx.room.Relation
         Index(value = ["updated_at"], name = "index_orders_updated_at"),
         // The report reader walks the period by (created_at, id) keyset.
         Index(value = ["created_at", "id"], name = "index_orders_created_at_id"),
+        // Global identity shared with Google Drive sync files.
+        Index(value = ["uid"], name = "index_orders_uid", unique = true),
     ],
 )
 data class OrderEntity(
     @PrimaryKey(autoGenerate = true)
     @ColumnInfo(name = "id")
     val id: Long = 0,
+    @ColumnInfo(name = "uid", defaultValue = "''")
+    val uid: String = newSyncUid(),
     @ColumnInfo(name = "customer_name")
     val customerName: String,
     @ColumnInfo(name = "customer_phone")
@@ -59,6 +63,8 @@ data class OrderEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "updated_by", defaultValue = "''")
+    val updatedBy: String = "",
 )
 
 /**

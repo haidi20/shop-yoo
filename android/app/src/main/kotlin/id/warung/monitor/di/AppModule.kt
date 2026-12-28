@@ -16,6 +16,9 @@ import id.warung.monitor.core.database.create
 import id.warung.monitor.core.database.OrderDao
 import id.warung.monitor.core.database.OutboxDao
 import id.warung.monitor.core.database.StoreSettingsDao
+import id.warung.monitor.core.database.SyncDao
+import id.warung.monitor.core.database.RoomSyncTombstoneRecorder
+import id.warung.monitor.core.database.SyncTombstoneRecorder
 import id.warung.monitor.core.database.TableConfigRevisionDao
 import id.warung.monitor.core.database.TableLogDao
 import id.warung.monitor.core.model.CameraId
@@ -32,6 +35,7 @@ import id.warung.monitor.feature.cameras.ui.CameraScanSource
 import id.warung.monitor.feature.cameras.ui.ConnectionTestSource
 import id.warung.monitor.data.DemoEngineStatusSource
 import id.warung.monitor.data.DeviceSettingsStore
+import id.warung.monitor.data.DeviceIdStore
 import id.warung.monitor.data.ErrorMappingReportEngine
 import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.data.KeystoreCameraSecretStore
@@ -130,15 +134,41 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideCatalogRepository(dao: CatalogDao): CatalogRepository =
-        // Dev builds seed the sample catalog; production starts empty.
-        RoomCatalogRepository(dao, seedDefaults = BuildConfig.DEV_MODE)
+    fun provideSyncDao(database: MonitorDatabase): SyncDao = database.sync()
 
     @Provides
     @Singleton
-    fun providePaymentMethodRepository(dao: PaymentMethodDao): PaymentMethodRepository =
+    fun provideSyncTombstoneRecorder(dao: SyncDao): SyncTombstoneRecorder =
+        RoomSyncTombstoneRecorder(dao)
+
+    @Provides
+    @Singleton
+    fun provideCatalogRepository(
+        dao: CatalogDao,
+        tombstones: SyncTombstoneRecorder,
+        deviceIds: DeviceIdStore,
+    ): CatalogRepository =
+        // Dev builds seed the sample catalog; production starts empty.
+        RoomCatalogRepository(
+            dao,
+            seedDefaults = BuildConfig.DEV_MODE,
+            syncTombstones = tombstones,
+            deviceId = deviceIds::deviceId,
+        )
+
+    @Provides
+    @Singleton
+    fun providePaymentMethodRepository(
+        dao: PaymentMethodDao,
+        tombstones: SyncTombstoneRecorder,
+        deviceIds: DeviceIdStore,
+    ): PaymentMethodRepository =
         // The starting methods are seeded once in every build, dev or production.
-        RoomPaymentMethodRepository(dao)
+        RoomPaymentMethodRepository(
+            dao,
+            syncTombstones = tombstones,
+            deviceId = deviceIds::deviceId,
+        )
 
     @Provides
     @Singleton
@@ -146,7 +176,15 @@ object AppModule {
         dao: OrderDao,
         storeSettingsDao: StoreSettingsDao,
         catalogRepository: CatalogRepository,
-    ): OrderRepository = RoomOrderRepository(dao, storeSettingsDao, catalogRepository)
+        tombstones: SyncTombstoneRecorder,
+        deviceIds: DeviceIdStore,
+    ): OrderRepository = RoomOrderRepository(
+        dao,
+        storeSettingsDao,
+        catalogRepository,
+        syncTombstones = tombstones,
+        deviceId = deviceIds::deviceId,
+    )
 
     @Provides
     @Singleton

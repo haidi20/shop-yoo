@@ -8,6 +8,7 @@ import id.warung.monitor.feature.order.domain.ReportPeriod
 import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
+import id.warung.monitor.feature.order.domain.TransferChangeExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportResult
@@ -73,6 +74,15 @@ class ReportTransferRepositoryTest {
         }
 
         override fun openImport(path: String): ImportSession = throw AssertionError("not used")
+
+        override fun exportChanges(
+            request: TransferChangeExportRequest,
+            outFd: Long,
+            cancel: TransferCancelHandle,
+        ): TransferExportResult = throw AssertionError("not used")
+
+        override fun openImportBytes(bytes: ByteArray): ImportSession =
+            throw AssertionError("not used")
     }
 
     private val request = TransferExportRequest(

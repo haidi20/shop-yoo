@@ -148,6 +148,27 @@ pub struct TransferExportOptions {
     pub app_version: String,
     /// Clock of the meta line, UTC epoch millis.
     pub now_millis: i64,
+    /// Device id written in the meta line.
+    pub device_id: String,
+}
+
+/// What to export for incremental sync or a backup snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TransferChangeExportOptions {
+    /// Room database file, opened read-only.
+    pub db_path: String,
+    /// Device writing the file.
+    pub device_id: String,
+    /// Include rows/tombstones at or after this UTC epoch millis (0 = all).
+    pub since_millis: i64,
+    /// App version written in the meta line.
+    pub app_version: String,
+    /// Clock of the meta line, UTC epoch millis.
+    pub now_millis: i64,
+    /// Include the store logo bytes.
+    pub include_logo: bool,
+    /// Include camera profiles and table revisions (backup snapshot).
+    pub include_camera_config: bool,
 }
 
 /// Short description of an export before it is written.
@@ -192,6 +213,8 @@ pub enum ConflictPolicy {
 pub struct TransferOrder {
     /// Room row id.
     pub id: i64,
+    /// Global UUID shared between devices.
+    pub uid: String,
     /// Customer name snapshot.
     pub customer_name: String,
     /// Customer phone snapshot.
@@ -220,6 +243,8 @@ pub struct TransferOrder {
     pub created_at: i64,
     /// UTC epoch millis of the last edit.
     pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
     /// Product lines.
     pub items: Vec<TransferOrderItem>,
 }
@@ -268,6 +293,10 @@ pub struct TransferCatalogProduct {
     pub position: i64,
     /// Whether it appears in the Products report tab.
     pub show_in_report: bool,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
 }
 
 /// The one-row `catalog_meta` marker.
@@ -288,6 +317,10 @@ pub struct TransferPaymentMethod {
     pub name: String,
     /// Sort position.
     pub position: i64,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
 }
 
 /// The one-row `payment_method_meta` marker.
@@ -320,6 +353,23 @@ pub struct TransferStoreSettings {
     pub logo: Option<Vec<u8>>,
     /// Whether the logo is printed.
     pub show_logo: bool,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
+}
+
+/// One deletion record shared between devices.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TransferTombstone {
+    /// Sync table name: `orders`, `catalog`, `payment_methods`, or `store`.
+    pub table: String,
+    /// Row key: order uid, catalog/payment id, or `1` for the store row.
+    pub key: String,
+    /// UTC epoch millis of the deletion.
+    pub deleted_at: i64,
+    /// Device that deleted the row.
+    pub device_id: String,
 }
 
 /// The one-row `device_settings`.
@@ -435,6 +485,11 @@ pub enum TransferRow {
         /// The revision.
         row: TransferTableRevision,
     },
+    /// A deletion that must remove the older row and record a tombstone.
+    Tombstone {
+        /// The tombstone.
+        row: TransferTombstone,
+    },
 }
 
 /// What happens to one row.
@@ -446,6 +501,8 @@ pub enum TransferAction {
     Replace,
     /// The key exists and stays as it is.
     Skip,
+    /// The tombstone is newer than the local row.
+    Delete,
 }
 
 /// One row of a batch with its decided action.
@@ -461,6 +518,37 @@ pub enum TransferEntry {
         /// The row.
         row: TransferRow,
     },
+    /// A newer tombstone deletes the row and records the deletion.
+    Delete {
+        /// The tombstone.
+        row: TransferRow,
+    },
+}
+
+/// Which side won an LWW decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ConflictWinner {
+    /// The local row is newer.
+    Local,
+    /// The incoming row/tombstone is newer.
+    Remote,
+}
+
+/// One LWW conflict detected during preview.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TransferConflict {
+    /// Sync table name.
+    pub table: String,
+    /// Row key.
+    pub row_key: String,
+    /// Local timestamp.
+    pub local_updated_at: i64,
+    /// Incoming timestamp.
+    pub remote_updated_at: i64,
+    /// Device that wrote the incoming row/tombstone.
+    pub remote_device_id: String,
+    /// Which side won.
+    pub winner: ConflictWinner,
 }
 
 /// Error of a single line.
@@ -516,6 +604,8 @@ pub struct TransferPreview {
     pub first_order_at: Option<i64>,
     /// Latest order date in the file as UTC epoch millis.
     pub last_order_at: Option<i64>,
+    /// LWW conflicts detected against the local database.
+    pub conflicts: Vec<TransferConflict>,
 }
 
 /// One batch the caller must write, then acknowledge.
@@ -555,6 +645,34 @@ fn guard<T>(operation: impl FnOnce() -> Result<T, TransferError>) -> Result<T, T
 /// Writes an export to `out_fd` (a SAF `ParcelFileDescriptor`).
 ///
 /// The descriptor stays owned by Kotlin: it is wrapped and not closed here.
+fn output_file(out_fd: i64) -> Result<std::mem::ManuallyDrop<std::fs::File>, TransferError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::FromRawFd;
+        // SAFETY: Kotlin passes an open, writable descriptor and keeps it
+        // open until the call returns; `ManuallyDrop` prevents double close.
+        Ok(std::mem::ManuallyDrop::new(unsafe {
+            std::fs::File::from_raw_fd(out_fd as i32)
+        }))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::FromRawHandle;
+        extern "C" {
+            fn _get_osfhandle(fd: i32) -> isize;
+        }
+        // SAFETY: same contract as above; the handle is a CRT file
+        // descriptor, converted to the OS handle it names.
+        let handle = unsafe { _get_osfhandle(out_fd as i32) };
+        if handle == -1 {
+            return Err(TransferError::OutputUnavailable);
+        }
+        Ok(std::mem::ManuallyDrop::new(unsafe {
+            std::fs::File::from_raw_handle(handle as *mut _)
+        }))
+    }
+}
+
 #[uniffi::export]
 pub fn export_data(
     options: TransferExportOptions,
@@ -562,29 +680,24 @@ pub fn export_data(
     cancel: Arc<ReportCancelToken>,
 ) -> Result<TransferExportSummary, TransferError> {
     guard(|| {
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::io::FromRawFd;
-            // SAFETY: Kotlin passes an open, writable descriptor and keeps it
-            // open until this call returns; `ManuallyDrop` prevents double close.
-            std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(out_fd as i32) })
-        };
-        #[cfg(windows)]
-        let file = {
-            use std::os::windows::io::FromRawHandle;
-            extern "C" {
-                fn _get_osfhandle(fd: i32) -> isize;
-            }
-            // SAFETY: same contract as above; the handle is a CRT file
-            // descriptor, converted to the OS handle it names.
-            let handle = unsafe { _get_osfhandle(out_fd as i32) };
-            if handle == -1 {
-                return Err(TransferError::OutputUnavailable);
-            }
-            std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_handle(handle as *mut _) })
-        };
+        let file = output_file(out_fd)?;
         let mut writer = &*file;
         let summary = engine::export_data(&options.to_engine(), &mut writer, &cancel.inner)?;
+        Ok(summary.into())
+    })
+}
+
+/// Writes an incremental change file or all-time backup snapshot to `out_fd`.
+#[uniffi::export]
+pub fn export_changes(
+    options: TransferChangeExportOptions,
+    out_fd: i64,
+    cancel: Arc<ReportCancelToken>,
+) -> Result<TransferExportSummary, TransferError> {
+    guard(|| {
+        let file = output_file(out_fd)?;
+        let mut writer = &*file;
+        let summary = engine::export_changes(&options.to_engine(), &mut writer, &cancel.inner)?;
         Ok(summary.into())
     })
 }
@@ -644,6 +757,19 @@ impl ImportSession {
     }
 }
 
+/// Opens and verifies an in-memory backup or change file.
+#[uniffi::export]
+pub fn open_import_bytes(
+    bytes: Vec<u8>,
+) -> Result<std::sync::Arc<ImportSession>, TransferError> {
+    guard(|| {
+        let session = engine::ImportSession::open(bytes)?;
+        Ok(std::sync::Arc::new(ImportSession {
+            inner: std::sync::Mutex::new(session),
+        }))
+    })
+}
+
 impl ImportSession {
     fn session(&self) -> std::sync::MutexGuard<'_, engine::ImportSession> {
         self.inner
@@ -664,6 +790,21 @@ impl TransferExportOptions {
             include_camera_config: self.include_camera_config,
             app_version: self.app_version.clone(),
             now_millis: self.now_millis,
+            device_id: self.device_id.clone(),
+        }
+    }
+}
+
+impl TransferChangeExportOptions {
+    fn to_engine(&self) -> engine::ChangeExportOptions {
+        engine::ChangeExportOptions {
+            db_path: self.db_path.clone(),
+            device_id: self.device_id.clone(),
+            since_millis: self.since_millis,
+            app_version: self.app_version.clone(),
+            now_millis: self.now_millis,
+            include_logo: self.include_logo,
+            include_camera_config: self.include_camera_config,
         }
     }
 }
@@ -707,6 +848,23 @@ impl From<engine::TransferPreview> for TransferPreview {
             exported_at: preview.exported_at,
             first_order_at: preview.first_order_at,
             last_order_at: preview.last_order_at,
+            conflicts: preview.conflicts.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<engine::TransferConflict> for TransferConflict {
+    fn from(conflict: engine::TransferConflict) -> Self {
+        Self {
+            table: conflict.table,
+            row_key: conflict.row_key,
+            local_updated_at: conflict.local_updated_at,
+            remote_updated_at: conflict.remote_updated_at,
+            remote_device_id: conflict.remote_device_id,
+            winner: match conflict.winner {
+                engine::ConflictWinner::Local => ConflictWinner::Local,
+                engine::ConflictWinner::Remote => ConflictWinner::Remote,
+            },
         }
     }
 }
@@ -755,6 +913,9 @@ impl From<engine::TransferBatch> for TransferBatch {
                     engine::TransferAction::Replace => TransferEntry::Replace {
                         row: entry.row.into(),
                     },
+                    engine::TransferAction::Delete => TransferEntry::Delete {
+                        row: entry.row.into(),
+                    },
                     engine::TransferAction::Skip => TransferEntry::Insert {
                         row: entry.row.into(),
                     },
@@ -791,6 +952,9 @@ impl From<engine::TransferRow> for TransferRow {
             engine::TransferRow::TableRevision(revision) => Self::TableRevision {
                 row: revision.into(),
             },
+            engine::TransferRow::Tombstone(tombstone) => Self::Tombstone {
+                row: tombstone.into(),
+            },
         }
     }
 }
@@ -799,6 +963,7 @@ impl From<engine::TransferOrder> for TransferOrder {
     fn from(order: engine::TransferOrder) -> Self {
         Self {
             id: order.id,
+            uid: order.uid,
             customer_name: order.customer_name,
             customer_phone: order.customer_phone,
             date_text: order.date_text,
@@ -813,6 +978,7 @@ impl From<engine::TransferOrder> for TransferOrder {
             grand_total: order.grand_total,
             created_at: order.created_at,
             updated_at: order.updated_at,
+            device_id: order.device_id,
             items: order.items.into_iter().map(Into::into).collect(),
         }
     }
@@ -846,6 +1012,8 @@ impl From<engine::TransferCatalogProduct> for TransferCatalogProduct {
             badge_color2: product.badge_color2,
             position: product.position,
             show_in_report: product.show_in_report,
+            updated_at: product.updated_at,
+            device_id: product.device_id,
         }
     }
 }
@@ -865,6 +1033,8 @@ impl From<engine::TransferPaymentMethod> for TransferPaymentMethod {
             id: method.id,
             name: method.name,
             position: method.position,
+            updated_at: method.updated_at,
+            device_id: method.device_id,
         }
     }
 }
@@ -890,6 +1060,19 @@ impl From<engine::TransferStoreSettings> for TransferStoreSettings {
             time_zone: store.time_zone,
             logo: store.logo,
             show_logo: store.show_logo,
+            updated_at: store.updated_at,
+            device_id: store.device_id,
+        }
+    }
+}
+
+impl From<engine::TransferTombstone> for TransferTombstone {
+    fn from(tombstone: engine::TransferTombstone) -> Self {
+        Self {
+            table: tombstone.table,
+            key: tombstone.key,
+            deleted_at: tombstone.deleted_at,
+            device_id: tombstone.device_id,
         }
     }
 }

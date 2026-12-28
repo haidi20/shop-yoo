@@ -91,6 +91,15 @@ interface OrderDao {
     @Query("SELECT * FROM orders WHERE id = :id")
     suspend fun find(id: Long): OrderWithItems?
 
+    @Transaction
+    @Query("SELECT * FROM orders WHERE uid = :uid")
+    suspend fun findByUid(uid: String): OrderWithItems?
+
+    /** Incremental sync feed: rows written at or after the device watermark. */
+    @Transaction
+    @Query("SELECT * FROM orders WHERE updated_at >= :since ORDER BY updated_at ASC, id ASC")
+    suspend fun syncChangesSince(since: Long): List<OrderWithItems>
+
     @Insert
     suspend fun insertOrder(order: OrderEntity): Long
 
@@ -105,6 +114,12 @@ interface OrderDao {
 
     @Query("DELETE FROM orders WHERE id = :id")
     suspend fun delete(id: Long): Int
+
+    @Query("DELETE FROM orders WHERE uid = :uid")
+    suspend fun deleteByUid(uid: String): Int
+
+    @Query("UPDATE orders SET updated_by = :deviceId WHERE uid = :uid")
+    suspend fun setUpdatedBy(uid: String, deviceId: String): Int
 
     @Query("SELECT COUNT(*) FROM orders")
     suspend fun count(): Int

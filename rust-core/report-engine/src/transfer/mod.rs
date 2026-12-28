@@ -16,22 +16,23 @@ mod model;
 mod sha256;
 
 pub use error::TransferError;
-pub use export::{export_data, preview_export};
+pub use export::{export_changes, export_data, preview_export};
 pub use import::{
     ImportSession, MAX_IMPORT_BYTES, MAX_IMPORT_LINES, MAX_REPORTED_ERRORS, SPOOL_THRESHOLD,
 };
 pub use model::{
-    ConflictPolicy, ExportOptions, ExportPreview, ExportSummary, TransferAction, TransferBatch,
-    TransferCameraProfile, TransferCatalogMeta, TransferCatalogProduct, TransferCounts,
-    TransferDeviceSettings, TransferEntry, TransferLineError, TransferOrder, TransferOrderItem,
-    TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview, TransferRow, TransferScope,
-    TransferStoreSettings, TransferSummary, TransferTableRevision,
+    ChangeExportOptions, ConflictPolicy, ConflictWinner, ExportOptions, ExportPreview,
+    ExportSummary, TransferAction, TransferBatch, TransferCameraProfile, TransferCatalogMeta,
+    TransferCatalogProduct, TransferConflict, TransferCounts, TransferDeviceSettings,
+    TransferEntry, TransferLineError, TransferOrder, TransferOrderItem, TransferPaymentMethod,
+    TransferPaymentMethodMeta, TransferPreview, TransferRow, TransferScope, TransferStoreSettings,
+    TransferSummary, TransferTableRevision, TransferTombstone,
 };
 
 /// Name written in the meta line; import rejects anything else.
 pub const FORMAT_NAME: &str = "shop-yoo-data";
 /// Version of the JSONL format this build reads and writes.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// SHA-256 as lowercase hex; public so integration tests can build backups.
 #[doc(hidden)]

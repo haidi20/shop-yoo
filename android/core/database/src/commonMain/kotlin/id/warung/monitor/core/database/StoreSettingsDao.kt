@@ -13,6 +13,18 @@ interface StoreSettingsDao {
     @Query("SELECT * FROM store_settings WHERE id = ${StoreSettingsEntity.SINGLETON_ID}")
     suspend fun settings(): StoreSettingsEntity?
 
+    @Query(
+        "SELECT * FROM store_settings WHERE id = ${StoreSettingsEntity.SINGLETON_ID} " +
+            "AND updated_at >= :since",
+    )
+    suspend fun syncChangeSince(since: Long): StoreSettingsEntity?
+
+    @Query(
+        "UPDATE store_settings SET updated_by = :deviceId " +
+            "WHERE id = ${StoreSettingsEntity.SINGLETON_ID}",
+    )
+    suspend fun setUpdatedBy(deviceId: String): Int
+
     @Query("SELECT * FROM store_settings WHERE id = ${StoreSettingsEntity.SINGLETON_ID}")
     fun observe(): Flow<StoreSettingsEntity?>
 
