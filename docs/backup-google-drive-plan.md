@@ -1,7 +1,9 @@
 # Perencanaan: Sinkronisasi & Backup Google Drive (Menu Pengaturan)
 
-Status: dikonfirmasi 2026-12-28, implementasi dimulai. Dokumen ini menggantikan
-rencana lama 2026-12-19 yang hanya backup satu arah dengan folder picker.
+Status: P0-P5 selesai di kode 2026-12-28; verifikasi akun Google nyata, sync
+dua HP, backup, restore, dan cabut akses masih menunggu perangkat/akun asli
+(belum diverifikasi). Dokumen ini menggantikan rencana lama 2026-12-19 yang
+hanya backup satu arah dengan folder picker.
 Menemani `docs/laporan-import-export.md` (format JSONL v2) dan
 `docs/android-sync.md` (DataStore, Keystore, WorkManager).
 
@@ -173,7 +175,8 @@ DriveClient (REST v3, Android)
 
 ## 8. UI Pengaturan
 
-Kartu baru di `SyncSettingsScreen`:
+Kartu baru di `SyncSettingsScreen` (dan baris "Sinkronisasi & Backup Google
+Drive" di `StoreSettingsScreen` alur order MVP yang aktif):
 
 ```text
 Pengaturan
@@ -185,7 +188,7 @@ Pengaturan
    "Terakhir sinkron: ..."               [Atur]
 ```
 
-Layar khusus (`ShellDestination.Backup` di `MainActivity.kt`, lebar maks
+Layar khusus (`BackupRoute` yang dibuka dari `MainActivity.kt`, lebar maks
 560 dp, mode gelap default):
 
 - Akun Google: `Hubungkan akun Google` / email + status + `Putuskan akun`.
@@ -203,12 +206,18 @@ Layar khusus (`ShellDestination.Backup` di `MainActivity.kt`, lebar maks
 
 | Tahap | Isi |
 | --- | --- |
-| **P0** | Room v18 (Android + iOS) + format JSONL v2 Rust + `MAX_SCHEMA = 18` + test migrasi 1..18 |
-| **P1** | Sync engine commonMain + checkpoint/tombstone/konflik + fake Drive + E2E/property/differential |
-| **P2** | AppAuth + Drive REST v3 + Keystore token + folder `ShopYoo` |
-| **P3** | Runtime sync: upload debounce 5 dtk, pull 15 menit, WorkManager, prune 60 hari, full resync, putus akun |
-| **P4** | Snapshot backup: export all-time, jadwal, retensi 12 file, Wi-Fi only |
-| **P5** | UI Pengaturan + integrasi akun Google nyata + uji manual |
+| **P0** | Room v18 (Android + iOS) + format JSONL v2 Rust + `MAX_SCHEMA = 18` + test migrasi 1..18 - selesai |
+| **P1** | Sync engine commonMain + checkpoint/tombstone/konflik + fake Drive + E2E/property/differential - selesai |
+| **P2** | AppAuth + Drive REST v3 + Keystore token + folder `ShopYoo` - selesai |
+| **P3** | Runtime sync: upload debounce 5 dtk, pull 15 menit, WorkManager, prune 60 hari, full resync, putus akun - selesai |
+| **P4** | Snapshot backup: export all-time, jadwal, retensi 12 file, Wi-Fi only - selesai |
+| **P5** | UI Pengaturan selesai (`BackupRoute`/`BackupScreen` + `GoogleDriveBackupViewModel`); integrasi akun Google nyata + uji manual belum diverifikasi |
+
+Implementasi kode P0-P5 tersebar di `rust-core/report-engine/src/transfer/`,
+`android/core/database/`, `android/feature/order/.../sync/`,
+`android/app/.../drive/`, dan `android/feature/settings/.../ui/BackupScreen.kt`.
+Gate otomatis (unit test, Robolectric, lint, assembleDebug) belum menggantikan
+uji manual dengan akun Google dan dua HP.
 
 ## 10. Verifikasi
 
