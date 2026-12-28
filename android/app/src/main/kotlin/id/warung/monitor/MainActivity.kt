@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
             // AppShell(...) is intentionally not called here.
             var darkTheme by rememberSaveable { mutableStateOf(true) }
             var showBackup by rememberSaveable { mutableStateOf(false) }
+            val orderState = rememberSaveableStateHolder()
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView)
                     .isAppearanceLightStatusBars = !darkTheme
@@ -148,23 +150,25 @@ class MainActivity : ComponentActivity() {
                 }
                 BackHandler { showBackup = false }
             } else {
-                OrderRoute(
-                    appVersion = BuildConfig.VERSION_NAME,
-                    darkTheme = darkTheme,
-                    onToggleTheme = { darkTheme = !darkTheme },
-                ) { version, dark, toggle ->
-                    AndroidOrderRoute(
-                        repository = orderRepository,
-                        catalogRepository = catalogRepository,
-                        paymentMethodRepository = paymentMethodRepository,
-                        reportRepository = reportRepository,
-                        reportDbPath = reportDbPath,
-                        transferRepository = transferRepository,
-                        appVersion = version,
-                        darkTheme = dark,
-                        onToggleTheme = toggle,
-                        onOpenBackup = { showBackup = true },
-                    )
+                orderState.SaveableStateProvider("order") {
+                    OrderRoute(
+                        appVersion = BuildConfig.VERSION_NAME,
+                        darkTheme = darkTheme,
+                        onToggleTheme = { darkTheme = !darkTheme },
+                    ) { version, dark, toggle ->
+                        AndroidOrderRoute(
+                            repository = orderRepository,
+                            catalogRepository = catalogRepository,
+                            paymentMethodRepository = paymentMethodRepository,
+                            reportRepository = reportRepository,
+                            reportDbPath = reportDbPath,
+                            transferRepository = transferRepository,
+                            appVersion = version,
+                            darkTheme = dark,
+                            onToggleTheme = toggle,
+                            onOpenBackup = { showBackup = true },
+                        )
+                    }
                 }
             }
         }
