@@ -317,28 +317,23 @@ fun StoreSettingsScreen(
                 )
             }
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.card)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = settings.receiptTitle,
-                color = colors.textPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            // Same row as the receipt: TikTok on the left, the store phone on
-            // the right. A preview that stacks them would not show what the
-            // customer actually receives.
-            val tiktokRow = "TikTok: ${settings.tiktokHandle}"
-                .takeIf { settings.showTiktok && settings.tiktok.isNotBlank() }
-            val phoneRow = "WA: ${settings.phone.trim()}"
-                .takeIf { settings.showPhone && settings.phone.isNotBlank() }
-            if (tiktokRow != null || phoneRow != null) {
+        // Same row as the receipt: TikTok on the left, the store phone on the
+        // right. A preview that stacks them would not show what the customer
+        // actually receives. The store name is not repeated here: it already
+        // has its own field above.
+        val tiktokRow = "TikTok: ${settings.tiktokHandle}"
+            .takeIf { settings.showTiktok && settings.tiktok.isNotBlank() }
+        val phoneRow = "WA: ${settings.phone.trim()}"
+            .takeIf { settings.showPhone && settings.phone.isNotBlank() }
+        if (tiktokRow != null || phoneRow != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.card)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

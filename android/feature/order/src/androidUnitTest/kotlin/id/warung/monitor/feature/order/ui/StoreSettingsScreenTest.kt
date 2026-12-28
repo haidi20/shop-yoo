@@ -100,6 +100,32 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun contact_preview_does_not_repeat_the_store_name() {
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(
+                    name = "Warung A",
+                    tiktok = "warunga",
+                    phone = "0812",
+                ),
+                onChange = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-contact-preview").assertExists()
+        composeRule.onNodeWithText("WARUNG A").assertDoesNotExist()
+    }
+
+    @Test
+    fun contact_preview_is_hidden_when_no_contact_is_saved() {
+        composeRule.setContent {
+            StoreSettingsScreen(settings = StoreSettings(name = "Warung A"), onChange = {})
+        }
+
+        composeRule.onNodeWithTag("settings-contact-preview").assertDoesNotExist()
+    }
+
+    @Test
     fun contact_preview_is_hidden_when_both_rows_are_switched_off() {
         composeRule.setContent {
             StoreSettingsScreen(
