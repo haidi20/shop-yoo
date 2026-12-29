@@ -9,7 +9,7 @@ berjalan di emulator. Model ONNX produksi dan distribusi Play Store belum ada.
 | Artefak | Lokasi | Dikelola |
 | --- | --- | --- |
 | APK/AAB | CI artifact + distribusi terpilih | Gradle + signing key |
-| `libcore_ffi.so` | `jniLibs/<abi>` di APK | `tools/android-build/build-rust.ps1` |
+| `libcore_ffi.so` | `jniLibs/<abi>` di APK | `tools/android-build/build-rust.{ps1,sh}` |
 | Binding Kotlin UniFFI | `app/build/generated/uniffi/kotlin` | Build script; jangan edit tangan |
 | Model ONNX | Asset APK atau unduhan terpisah | Checksum + lisensi |
 | Symbol native | Crash reporting | Upload tiap rilis |
@@ -43,11 +43,19 @@ berjalan di emulator. Model ONNX produksi dan distribusi Play Store belum ada.
   `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) sudah terisi untuk
   `haidi20/shop-yoo`; `GOOGLE_OAUTH_CLIENT_ID` dan
   `GOOGLE_OAUTH_REDIRECT_SCHEME` diset sebagai Variables.
-- Alur lokal: `android/keystore.properties` menunjuk
-  `../../../.shop-yoo-signing/release.jks` (git-ignored), lalu
-  `./gradlew :app:assembleRelease` menghasilkan tiga APK split ABI bertanda
-  tangan sertifikat di atas. APK debug tetap memakai debug key, jadi build
-  debug **tidak** bisa memperbarui build rilis atau sebaliknya.
+- Alur lokal (macOS/Linux):
+  1. Jalankan `tools/android-build/build-rust.sh Release` agar `jniLibs/` dan
+     binding Kotlin UniFFI dibuat dari source Rust yang sama. Di Windows
+     gunakan `tools/android-build/build-rust.ps1`.
+  2. `android/keystore.properties` menunjuk
+     `../../../.shop-yoo-signing/release.jks` (git-ignored), lalu
+     `./gradlew :app:assembleRelease` menghasilkan tiga APK split ABI bertanda
+     tangan sertifikat di atas.
+  Jangan menjalankan Gradle rilis tanpa langkah 1 setelah source Rust/UniFFI
+  berubah: `.so` lama di `jniLibs/` dapat kehilangan simbol baru sehingga layar
+  Laporan gagal dengan pesan "Layanan laporan gagal dimuat".
+  APK debug tetap memakai debug key, jadi build debug **tidak** bisa memperbarui
+  build rilis atau sebaliknya.
 
 ## 3. Strategi update
 
