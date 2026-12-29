@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -42,10 +43,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -60,12 +66,49 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val BackupTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
 
 private const val MaxVisibleConflicts = 20
 private const val MaxDeviceLabelLength = 40
+
+private val CopyErrorIcon: ImageVector = ImageVector.Builder(
+    name = "CopyError",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(16f, 1f)
+        horizontalLineTo(4f)
+        curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+        verticalLineToRelative(14f)
+        horizontalLineToRelative(2f)
+        verticalLineTo(3f)
+        horizontalLineToRelative(12f)
+        verticalLineTo(1f)
+        close()
+        moveTo(19f, 5f)
+        horizontalLineTo(8f)
+        curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+        verticalLineToRelative(14f)
+        curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+        horizontalLineToRelative(11f)
+        curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+        verticalLineTo(7f)
+        curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
+        close()
+        moveTo(19f, 21f)
+        horizontalLineTo(8f)
+        verticalLineTo(7f)
+        horizontalLineToRelative(11f)
+        verticalLineToRelative(14f)
+        close()
+    }
+}.build()
 
 /**
  * Stateless Google Drive sync and backup screen.
@@ -87,10 +130,12 @@ fun BackupScreen(
     onSetEnabled: (Boolean) -> Unit,
     onSetWifiOnly: (Boolean) -> Unit,
     onSetDeviceLabel: (String) -> Unit,
+    onCopyError: (String) -> Unit,
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var confirmingDisconnect by rememberSaveable { mutableStateOf(false) }
     var labelDraft by remember(state.currentDeviceId, state.deviceLabel) {
         mutableStateOf(state.deviceLabel)
@@ -143,6 +188,12 @@ fun BackupScreen(
                 if (state.lastError != null) {
                     ErrorCard(
                         message = state.lastError,
+                        onCopy = {
+                            onCopyError(state.lastError)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Error disalin ke clipboard")
+                            }
+                        },
                         onDismiss = onDismissMessage,
                     )
                 }
@@ -312,8 +363,10 @@ private fun accountDetail(state: GoogleDriveBackupState): String = when {
 @Composable
 private fun ErrorCard(
     message: String,
+    onCopy: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var copied by remember(message) { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -322,11 +375,25 @@ private fun ErrorCard(
         ),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("backup-error"),
-            )
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).testTag("backup-error"),
+                )
+                IconButton(
+                    onClick = {
+                        onCopy()
+                        copied = true
+                    },
+                    modifier = Modifier.testTag("backup-error-copy"),
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Filled.Check else CopyErrorIcon,
+                        contentDescription = if (copied) "Error disalin" else "Salin pesan error",
+                    )
+                }
+            }
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("backup-error-dismiss"),

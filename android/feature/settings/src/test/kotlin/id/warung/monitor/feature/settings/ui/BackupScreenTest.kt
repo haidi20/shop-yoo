@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +53,7 @@ class BackupScreenTest {
         onSetEnabled: (Boolean) -> Unit = {},
         onSetWifiOnly: (Boolean) -> Unit = {},
         onSetDeviceLabel: (String) -> Unit = {},
+        onCopyError: (String) -> Unit = {},
         onDismissMessage: () -> Unit = {},
         mutateState: Boolean = false,
     ) {
@@ -80,6 +82,7 @@ class BackupScreenTest {
                     onSetDeviceLabel(label)
                     if (mutateState) current = current.copy(deviceLabel = label)
                 },
+                onCopyError = onCopyError,
                 onDismissMessage = {
                     onDismissMessage()
                     if (mutateState) {
@@ -253,15 +256,21 @@ class BackupScreenTest {
     }
 
     @Test
-    fun an_error_is_visible_and_can_be_dismissed() {
+    fun an_error_is_visible_and_can_be_copied_or_dismissed() {
+        val error = "Tidak dapat menghubungi Google"
+        var copied = ""
         var dismissed = 0
         render(
-            connected.copy(lastError = "Tidak dapat menghubungi Google"),
+            connected.copy(lastError = error),
+            onCopyError = { copied = it },
             onDismissMessage = { dismissed += 1 },
             mutateState = true,
         )
 
-        composeRule.onNodeWithTag("backup-error").assertTextEquals("Tidak dapat menghubungi Google")
+        composeRule.onNodeWithTag("backup-error").assertTextEquals(error)
+        composeRule.onNodeWithContentDescription("Salin pesan error").performClick()
+        assertEquals(error, copied)
+        composeRule.onNodeWithContentDescription("Error disalin").assertIsDisplayed()
         composeRule.onNodeWithTag("backup-error-dismiss").performClick()
         assertEquals(1, dismissed)
     }
