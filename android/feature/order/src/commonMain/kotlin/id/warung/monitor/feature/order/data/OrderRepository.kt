@@ -10,6 +10,7 @@ import id.warung.monitor.core.database.StoreSettingsDao
 import id.warung.monitor.core.database.StoreSettingsEntity
 import id.warung.monitor.core.database.SyncTombstoneRecorder
 import id.warung.monitor.core.database.newSyncUid
+import id.warung.monitor.core.database.nextSyncTimestamp
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
@@ -91,9 +92,9 @@ class RoomOrderRepository(
     }
 
     override suspend fun save(state: CreateOrderUiState, id: Long?): Long {
-        val timestamp = now()
-        val items = OrderMapper.toItemEntities(state)
         val existing = id?.let { dao.find(it)?.order }
+        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val items = OrderMapper.toItemEntities(state)
         // A picked date wins. Without one, a new order keeps "now" and an edit
         // keeps the instant it was first saved with, so re-saving a past order
         // never drags it into today's report.
@@ -137,7 +138,12 @@ class RoomOrderRepository(
         val existing = dao.find(id)?.order
         if (dao.delete(id) <= 0) return false
         if (existing != null) {
-            syncTombstones?.record("orders", existing.uid, now(), deviceId())
+            syncTombstones?.record(
+                "orders",
+                existing.uid,
+                nextSyncTimestamp(now(), existing.updatedAt),
+                deviceId(),
+            )
         }
         onLocalChange()
         return true
@@ -151,8 +157,8 @@ class RoomOrderRepository(
         storeDao?.settings()?.toDomain() ?: StoreSettings()
 
     override suspend fun saveStoreSettings(settings: StoreSettings) {
-        val timestamp = now()
         val existing = storeDao?.settings()
+        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
         storeDao?.save(
             settings.toEntity(
                 timestamp = timestamp,
@@ -164,8 +170,14 @@ class RoomOrderRepository(
     }
 
     override suspend fun deleteStoreSettings(): Boolean {
+        val existing = storeDao?.settings()
         if ((storeDao?.clear() ?: 0) <= 0) return false
-        syncTombstones?.record("store", "1", now(), deviceId())
+        syncTombstones?.record(
+            "store",
+            "1",
+            nextSyncTimestamp(now(), existing?.updatedAt ?: 0L),
+            deviceId(),
+        )
         onLocalChange()
         return true
     }

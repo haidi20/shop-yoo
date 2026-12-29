@@ -4,7 +4,8 @@ package id.warung.monitor.feature.order.sync
  * Metadata of one file or folder in the app's fixed Google Drive tree.
  *
  * [appProperties] carries the small, app-owned keys (`kind`, `deviceId`, `seq`,
- * `createdAt`) so pruning never has to trust a user-editable file name.
+ * `createdAt`, `complete`) so pruning never has to trust a user-editable file
+ * name and only prunes after a complete backup snapshot exists.
  */
 data class DriveFile(
     val id: String,

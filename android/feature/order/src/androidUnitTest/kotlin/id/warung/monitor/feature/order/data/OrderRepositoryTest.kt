@@ -6,6 +6,7 @@ import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.core.database.OrderCursor
 import id.warung.monitor.core.database.OrderEntity
 import id.warung.monitor.core.database.OrderRevision
+import id.warung.monitor.core.database.RoomSyncTombstoneRecorder
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.CustomerInfo
 import id.warung.monitor.feature.order.domain.OrderItem
@@ -51,7 +52,11 @@ class OrderRepositoryTest {
             ApplicationProvider.getApplicationContext(),
             MonitorDatabase::class.java,
         ).allowMainThreadQueries().build()
-        repository = RoomOrderRepository(database.orders(), database.storeSettings()) { clock }
+        repository = RoomOrderRepository(
+            dao = database.orders(),
+            storeDao = database.storeSettings(),
+            syncTombstones = RoomSyncTombstoneRecorder(database.sync()),
+        ) { clock }
     }
 
     @After
@@ -122,6 +127,16 @@ class OrderRepositoryTest {
     }
 
     @Test
+    fun resaving_in_the_same_millisecond_bumps_the_lww_version() = runTest {
+        val id = repository.save(state())
+
+        repository.save(state().copy(paymentMethod = "COD"), id)
+
+        val row = database.orders().find(id)!!.order
+        assertEquals(1_001L, row.updatedAt)
+    }
+
+    @Test
     fun a_picked_date_becomes_created_at_and_survives_reopening() = runTest {
         val picked = 1_750_000_000_000L
         val id = repository.save(
@@ -174,6 +189,17 @@ class OrderRepositoryTest {
         assertTrue(repository.delete(id))
         assertNull(repository.load(id))
         assertEquals(0, database.orders().all().size)
+    }
+
+    @Test
+    fun deleting_in_the_same_millisecond_creates_a_strictly_newer_tombstone() = runTest {
+        val id = repository.save(state())
+        val uid = database.orders().find(id)!!.order.uid
+
+        assertTrue(repository.delete(id))
+
+        val tombstone = database.sync().tombstone("orders", uid)
+        assertEquals(1_001L, tombstone?.deletedAt)
     }
 
     @Test

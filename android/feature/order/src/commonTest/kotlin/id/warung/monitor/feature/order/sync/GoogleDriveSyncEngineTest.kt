@@ -1,14 +1,7 @@
 package id.warung.monitor.feature.order.sync
 
-import id.warung.monitor.core.database.SyncCheckpointEntity
 import id.warung.monitor.core.database.SyncConflictEntity
-import id.warung.monitor.core.database.SyncDao
 import id.warung.monitor.core.database.SyncTombstoneEntity
-import id.warung.monitor.feature.order.domain.TransferChangeExportRequest
-import id.warung.monitor.feature.order.domain.TransferConflictWinner
-import id.warung.monitor.feature.order.domain.TransferCounts
-import id.warung.monitor.feature.order.domain.TransferExportResult
-import id.warung.monitor.feature.order.domain.TransferPreview
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,303 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
-
-private const val DAY = 24L * 60L * 60L * 1000L
-
-private class FakeDriveClient : DriveClient {
-    private var nextId = 1L
-    private val items = linkedMapOf<String, Pair<DriveFile, ByteArray>>()
-
-    override suspend fun ensureFolder(parentId: String, name: String): DriveFile {
-        listFolders(parentId).firstOrNull { it.name == name }?.let { return it }
-        return createFolder(parentId, name)
-    }
-
-    override suspend fun listFolders(parentId: String): List<DriveFile> =
-        items.values.map { it.first }.filter { it.parentId == parentId && it.isFolder }
-
-    override suspend fun listFiles(parentId: String): List<DriveFile> =
-        items.values.map { it.first }.filter { it.parentId == parentId && !it.isFolder }
-
-    override suspend fun uploadFile(
-        parentId: String,
-        name: String,
-        bytes: ByteArray,
-        mimeType: String,
-        appProperties: Map<String, String>,
-    ): DriveFile {
-        val id = "file-${nextId++}"
-        val createdAt = appProperties["createdAt"]?.toLongOrNull() ?: 0L
-        val file = DriveFile(
-            id = id,
-            name = name,
-            parentId = parentId,
-            isFolder = false,
-            createdAt = createdAt,
-            modifiedAt = createdAt,
-            size = bytes.size.toLong(),
-            appProperties = appProperties,
-        )
-        items[id] = file to bytes.copyOf()
-        return file
-    }
-
-    override suspend fun downloadFile(fileId: String): ByteArray =
-        items[fileId]?.second?.copyOf() ?: error("missing drive file $fileId")
-
-    override suspend fun deleteFile(fileId: String) {
-        items.remove(fileId)
-    }
-
-    fun allFiles(): List<DriveFile> = items.values.map { it.first }.filter { !it.isFolder }
-
-    fun putFolder(parentId: String, name: String): DriveFile = createFolder(parentId, name)
-
-    private fun createFolder(parentId: String, name: String): DriveFile {
-        val id = "folder-${nextId++}"
-        val folder = DriveFile(
-            id = id,
-            name = name,
-            parentId = parentId,
-            isFolder = true,
-            createdAt = 0,
-            modifiedAt = 0,
-            size = 0,
-        )
-        items[id] = folder to ByteArray(0)
-        return folder
-    }
-}
-
-private class FakeSyncDao : SyncDao {
-    val checkpoints = linkedMapOf<String, SyncCheckpointEntity>()
-    val tombstones = mutableListOf<SyncTombstoneEntity>()
-    val conflicts = mutableListOf<SyncConflictEntity>()
-
-    override suspend fun checkpoint(deviceId: String): SyncCheckpointEntity? = checkpoints[deviceId]
-
-    override suspend fun allCheckpoints(): List<SyncCheckpointEntity> = checkpoints.values.toList()
-
-    override suspend fun saveCheckpoint(checkpoint: SyncCheckpointEntity) {
-        checkpoints[checkpoint.deviceId] = checkpoint
-    }
-
-    override suspend fun clearCheckpoints(): Int {
-        val count = checkpoints.size
-        checkpoints.clear()
-        return count
-    }
-
-    override suspend fun saveTombstone(tombstone: SyncTombstoneEntity) {
-        tombstones.removeAll { it.tableName == tombstone.tableName && it.rowKey == tombstone.rowKey }
-        tombstones += tombstone
-    }
-
-    override suspend fun saveTombstones(tombstones: List<SyncTombstoneEntity>) {
-        tombstones.forEach { saveTombstone(it) }
-    }
-
-    override suspend fun tombstonesSince(since: Long): List<SyncTombstoneEntity> =
-        tombstones.filter { it.deletedAt >= since }
-
-    override suspend fun allTombstones(): List<SyncTombstoneEntity> = tombstones.toList()
-
-    override suspend fun tombstone(tableName: String, rowKey: String): SyncTombstoneEntity? =
-        tombstones.firstOrNull { it.tableName == tableName && it.rowKey == rowKey }
-
-    override suspend fun deleteTombstone(tableName: String, rowKey: String): Int {
-        val before = tombstones.size
-        tombstones.removeAll { it.tableName == tableName && it.rowKey == rowKey }
-        return before - tombstones.size
-    }
-
-    override suspend fun insertConflict(conflict: SyncConflictEntity): Long {
-        val id = conflicts.size + 1L
-        conflicts += conflict.copy(id = id)
-        return id
-    }
-
-    override suspend fun conflicts(): List<SyncConflictEntity> = conflicts.reversed()
-
-    override fun observeConflictCount(): Flow<Int> = flowOf(conflicts.size)
-
-    override suspend fun pruneConflicts(cutoff: Long): Int {
-        val before = conflicts.size
-        conflicts.removeAll { it.detectedAt < cutoff }
-        return before - conflicts.size
-    }
-}
-
-/** One row in the fake per-device database, modeled on Rust's LWW fields. */
-private data class FakeRow(
-    val table: String,
-    val key: String,
-    val value: String,
-    val updatedAt: Long,
-    val deviceId: String,
-    val deleted: Boolean = false,
-) {
-    val version: Pair<Long, String> get() = updatedAt to deviceId
-}
-
-private class FakeDeviceDb {
-    private val rows = linkedMapOf<String, FakeRow>()
-
-    fun write(table: String, key: String, value: String, updatedAt: Long, deviceId: String) {
-        rows["$table/$key"] = FakeRow(table, key, value, updatedAt, deviceId, deleted = false)
-    }
-
-    fun delete(table: String, key: String, deletedAt: Long, deviceId: String) {
-        rows["$table/$key"] = FakeRow(table, key, "", deletedAt, deviceId, deleted = true)
-    }
-
-    fun read(table: String, key: String): FakeRow? = rows["$table/$key"]
-
-    fun snapshot(): Map<String, FakeRow> = rows.toMap()
-
-    fun exportLines(deviceId: String, since: Long): List<FakeRow> =
-        rows.values
-            .filter { it.updatedAt >= since }
-            .filter { since == 0L || it.deviceId.isEmpty() || it.deviceId == deviceId }
-            .sortedBy { it.updatedAt }
-
-    fun apply(remote: FakeRow): Pair<String, TransferConflictWinner?> {
-        val key = "${remote.table}/${remote.key}"
-        val local = rows[key]
-        if (local == null) {
-            rows[key] = remote
-            return "insert" to null
-        }
-        if (local.version == remote.version) return "skip" to null
-        val remoteWins = remote.updatedAt > local.updatedAt ||
-            (remote.updatedAt == local.updatedAt && remote.deviceId > local.deviceId)
-        val winner = if (remoteWins) TransferConflictWinner.Remote else TransferConflictWinner.Local
-        if (remoteWins) rows[key] = remote
-        return (if (remoteWins) "update" else "skip") to winner
-    }
-
-    private fun encode(row: FakeRow): String =
-        listOf(
-            row.table,
-            row.key,
-            row.updatedAt.toString(),
-            row.deviceId,
-            if (row.deleted) "1" else "0",
-            row.value,
-        ).joinToString("\t")
-
-    fun encode(rows: List<FakeRow>): ByteArray {
-        if (rows.isEmpty()) return ByteArray(0)
-        return (rows.joinToString("\n") { encode(it) } + "\n").encodeToByteArray()
-    }
-
-    fun decode(bytes: ByteArray): List<FakeRow> {
-        if (bytes.isEmpty()) return emptyList()
-        return bytes.decodeToString().trimEnd('\n').split('\n').map { line ->
-            val parts = line.split('\t', limit = 6)
-            FakeRow(
-                table = parts[0],
-                key = parts[1],
-                value = parts[5],
-                updatedAt = parts[2].toLong(),
-                deviceId = parts[3],
-                deleted = parts[4] == "1",
-            )
-        }
-    }
-}
-
-private class FakeTransferGateway(
-    private val db: FakeDeviceDb,
-    private val sync: FakeSyncDao,
-) : SyncTransferGateway {
-    override suspend fun exportChanges(request: TransferChangeExportRequest): SyncExport {
-        val rows = db.exportLines(request.deviceId, request.sinceMillis)
-        val bytes = db.encode(rows)
-        return SyncExport(
-            bytes = bytes,
-            result = TransferExportResult(
-                bytes = bytes.size.toLong(),
-                lines = GoogleDriveSyncEngine.EMPTY_CHANGE_LINES + rows.size,
-                orders = rows.count { it.table == "orders" },
-                sha256 = "",
-            ),
-        )
-    }
-
-    override suspend fun applyChanges(bytes: ByteArray): TransferPreview {
-        var insert = 0
-        var update = 0
-        var skip = 0
-        val conflicts = mutableListOf<id.warung.monitor.feature.order.domain.TransferConflict>()
-        for (row in db.decode(bytes)) {
-            val (outcome, winner) = db.apply(row)
-            when (outcome) {
-                "insert" -> insert++
-                "update" -> update++
-                else -> skip++
-            }
-            if (winner != null) {
-                conflicts += id.warung.monitor.feature.order.domain.TransferConflict(
-                    table = row.table,
-                    rowKey = row.key,
-                    localUpdatedAt = row.updatedAt,
-                    remoteUpdatedAt = row.updatedAt,
-                    remoteDeviceId = row.deviceId,
-                    winner = winner,
-                )
-            }
-            if (row.deleted) {
-                sync.saveTombstone(
-                    SyncTombstoneEntity(row.table, row.key, row.updatedAt, row.deviceId),
-                )
-            } else {
-                sync.deleteTombstone(row.table, row.key)
-            }
-        }
-        return TransferPreview(
-            counts = TransferCounts(insert = insert, update = update, skip = skip),
-            orders = 0,
-            items = 0,
-            catalog = 0,
-            paymentMethods = 0,
-            hasStore = false,
-            errors = emptyList(),
-            errorsTruncated = false,
-            version = 2,
-            dbSchema = 18,
-            appVersion = "test",
-            exportedAt = "",
-            conflicts = conflicts,
-        )
-    }
-}
-
-private class Device(
-    val id: String,
-    val drive: FakeDriveClient,
-    val sync: FakeSyncDao = FakeSyncDao(),
-    val db: FakeDeviceDb = FakeDeviceDb(),
-    var clock: Long = 1_000_000L,
-) {
-    val engine = GoogleDriveSyncEngine(
-        drive = drive,
-        transfer = FakeTransferGateway(db, sync),
-        sync = sync,
-        dbPath = "unused",
-        deviceId = { id },
-        appVersion = "test",
-        now = { clock },
-    )
-}
-
-private fun twoDevices(): Pair<Device, Device> {
-    val drive = FakeDriveClient()
-    return Device("android-a", drive) to Device("android-b", drive)
-}
 
 class GoogleDriveSyncEngineTest {
 
@@ -425,7 +122,7 @@ class GoogleDriveSyncEngineTest {
         b.engine.backup()
 
         // A was last synced at 3000; come back 61 days later with a fresh edit.
-        a.clock = 3000 + 61 * DAY
+        a.clock = 3000 + 61 * DAY_MILLIS
         a.db.write("orders", "a-late", "late-edit", updatedAt = a.clock, deviceId = a.id)
         val report = a.engine.sync()
 
@@ -443,7 +140,7 @@ class GoogleDriveSyncEngineTest {
         b.clock = 2000
         b.engine.sync()
 
-        a.clock = 1000 + 61 * DAY
+        a.clock = 1000 + 61 * DAY_MILLIS
         val report = a.engine.sync()
         assertTrue(report.fullResync)
         assertTrue(report.uploadedSnapshot)
@@ -483,7 +180,7 @@ class GoogleDriveSyncEngineTest {
             ),
         )
 
-        a.clock = 1000 + 61 * DAY
+        a.clock = 1000 + 61 * DAY_MILLIS
         val withoutSnapshot = a.engine.sync()
         assertEquals(0, withoutSnapshot.prunedRemoteChanges)
         // Conflict rows follow the 60-day retention immediately; only Drive
@@ -508,7 +205,7 @@ class GoogleDriveSyncEngineTest {
             drive.uploadFile(
                 parentId = backup.id,
                 name = "shop-yoo-backup-202601${(index + 10).toString().padStart(2, '0')}-0000.jsonl",
-                bytes = "b".encodeToByteArray(),
+                bytes = ByteArray(0),
                 mimeType = "application/json",
                 appProperties = mapOf("createdAt" to "${index + 1}"),
             )

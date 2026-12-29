@@ -11,14 +11,22 @@ interface SyncTombstoneRecorder {
     suspend fun record(tableName: String, rowKey: String, deletedAt: Long, deviceId: String = "")
 }
 
+/**
+ * Keeps a local LWW version strictly newer than the row or tombstone it
+ * replaces, even when two edits happen in the same wall-clock millisecond.
+ */
+fun nextSyncTimestamp(now: Long, existing: Long): Long =
+    if (now <= existing) existing + 1 else now
+
 /** Room-backed tombstone writer; the sync engine maps empty device ids to this device. */
 class RoomSyncTombstoneRecorder(private val dao: SyncDao) : SyncTombstoneRecorder {
     override suspend fun record(tableName: String, rowKey: String, deletedAt: Long, deviceId: String) {
+        val existing = dao.tombstone(tableName, rowKey)?.deletedAt ?: 0L
         dao.saveTombstone(
             SyncTombstoneEntity(
                 tableName = tableName,
                 rowKey = rowKey,
-                deletedAt = deletedAt,
+                deletedAt = nextSyncTimestamp(deletedAt, existing),
                 deviceId = deviceId,
             ),
         )

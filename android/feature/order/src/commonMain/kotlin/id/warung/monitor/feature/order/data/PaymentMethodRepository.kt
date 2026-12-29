@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.data
 import id.warung.monitor.core.database.PaymentMethodDao
 import id.warung.monitor.core.database.PaymentMethodEntity
 import id.warung.monitor.core.database.SyncTombstoneRecorder
+import id.warung.monitor.core.database.nextSyncTimestamp
 import id.warung.monitor.feature.order.domain.PaymentMethod
 import id.warung.monitor.feature.order.domain.defaultPaymentMethods
 import kotlinx.coroutines.flow.Flow
@@ -43,9 +44,9 @@ class RoomPaymentMethodRepository(
         ensureSeeded()
         val name = method.name.trim()
         if (name.isEmpty()) return
-        val position = dao.all().firstOrNull { it.id == method.id }?.position
-            ?: (dao.maxPosition() + 1)
-        val timestamp = now()
+        val existing = dao.find(method.id)
+        val position = existing?.position ?: (dao.maxPosition() + 1)
+        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
         dao.upsert(
             PaymentMethodEntity(
                 id = method.id,
@@ -60,8 +61,14 @@ class RoomPaymentMethodRepository(
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
+        val existing = dao.find(id)
         if (dao.delete(id) <= 0) return false
-        syncTombstones?.record("payment_methods", id, now(), deviceId())
+        syncTombstones?.record(
+            "payment_methods",
+            id,
+            nextSyncTimestamp(now(), existing?.updatedAt ?: 0L),
+            deviceId(),
+        )
         onLocalChange()
         return true
     }

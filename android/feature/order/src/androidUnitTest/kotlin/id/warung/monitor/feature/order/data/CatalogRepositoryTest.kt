@@ -83,6 +83,21 @@ class CatalogRepositoryTest {
     }
 
     @Test
+    fun repeated_upsert_in_one_millisecond_gets_a_newer_lww_version() = runTest {
+        val repository = RoomCatalogRepository(
+            dao = database.catalog(),
+            seedDefaults = false,
+            now = { 1_000L },
+        )
+        val product = defaultPempekCatalog().first().copy(id = "p1")
+
+        repository.upsert(product)
+        repository.upsert(product.copy(name = "Nama baru"))
+
+        assertEquals(1_001L, database.catalog().find("p1")?.updatedAt)
+    }
+
+    @Test
     fun delete_removes_one_product_and_reports_it() = runTest {
         val repository = RoomCatalogRepository(database.catalog(), seedDefaults = false)
         val product = defaultPempekCatalog().first().copy(id = "p1")

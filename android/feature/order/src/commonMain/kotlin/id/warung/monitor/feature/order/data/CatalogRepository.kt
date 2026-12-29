@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toArgb
 import id.warung.monitor.core.database.CatalogDao
 import id.warung.monitor.core.database.CatalogProductEntity
 import id.warung.monitor.core.database.SyncTombstoneRecorder
+import id.warung.monitor.core.database.nextSyncTimestamp
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.Flow
@@ -60,20 +61,29 @@ class RoomCatalogRepository(
         ensureSeeded()
         val existing = dao.find(product.id)
         val position = existing?.position ?: (dao.maxPosition() + 1)
-        dao.upsert(product.toEntity(position, now(), deviceId()))
+        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        dao.upsert(product.toEntity(position, timestamp, deviceId()))
         onLocalChange()
     }
 
     override suspend fun delete(id: String): Boolean {
         ensureSeeded()
+        val existing = dao.find(id)
         if (dao.delete(id) <= 0) return false
-        syncTombstones?.record("catalog", id, now(), deviceId())
+        syncTombstones?.record(
+            "catalog",
+            id,
+            nextSyncTimestamp(now(), existing?.updatedAt ?: 0L),
+            deviceId(),
+        )
         onLocalChange()
         return true
     }
 
     override suspend fun setShowInReport(id: String, show: Boolean): Boolean {
-        val updated = dao.setShowInReportSynced(id, show, now(), deviceId()) > 0
+        val existing = dao.find(id)
+        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val updated = dao.setShowInReportSynced(id, show, timestamp, deviceId()) > 0
         if (updated) onLocalChange()
         return updated
     }

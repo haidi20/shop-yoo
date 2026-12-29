@@ -167,10 +167,17 @@ DriveClient (REST v3, Android)
    memulihkan snapshot terbaru agar backup yang dibuat sebelum data lokal
    dihapus tidak hilang.
 4. **Prune**: file perubahan lebih tua dari 60 hari dan konflik lokal > 60 hari
-   dihapus setelah snapshot tersedia; tombstone tidak dihapus.
+   dihapus setelah snapshot lengkap tersedia. Bila snapshot terbaru mungkin
+   belum memuat file perubahan yang akan dipangkas, perangkat yang sudah pull
+   mengunggah snapshot segar terlebih dahulu; tombstone tidak dihapus.
 
 ### 7.2 Backup snapshot
 
+- Sebelum snapshot diunggah, perangkat mendorong perubahan lokal ke
+  `ShopYoo/Sync/<device_id>`, memulihkan snapshot bila basi, lalu menarik semua
+  file perubahan remote yang tersedia. Snapshot yang diunggah karenanya memuat
+  state akun yang sudah konvergen dan ditandai `complete=true`; prune file
+  perubahan lama hanya boleh berjalan setelah snapshot lengkap tersedia.
 - Default **Bulanan 02:00**; pilihan Harian/Mingguan/Bulanan + toggle aktif.
 - Simpan **12 file terbaru** di `ShopYoo/Backup` dengan nama
   `shop-yoo-backup-YYYYMMDD-HHmm.jsonl`; file lama dihapus setelah upload baru
