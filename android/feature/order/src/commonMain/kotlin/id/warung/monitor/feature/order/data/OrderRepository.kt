@@ -93,7 +93,14 @@ class RoomOrderRepository(
 
     override suspend fun save(state: CreateOrderUiState, id: Long?): Long {
         val existing = id?.let { dao.find(it)?.order }
-        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val uid = existing?.uid ?: uidFactory()
+        val timestamp = nextSyncTimestamp(
+            now = now(),
+            existing = existing?.updatedAt ?: 0L,
+            tombstones = syncTombstones,
+            tableName = "orders",
+            rowKey = uid,
+        )
         val items = OrderMapper.toItemEntities(state)
         // A picked date wins. Without one, a new order keeps "now" and an edit
         // keeps the instant it was first saved with, so re-saving a past order
@@ -113,7 +120,7 @@ class RoomOrderRepository(
             createdAt = createdAt,
         ).copy(
             dateText = label,
-            uid = existing?.uid ?: uidFactory(),
+            uid = uid,
             updatedBy = deviceId(),
         )
         val savedId = if (id == null) {
@@ -158,7 +165,13 @@ class RoomOrderRepository(
 
     override suspend fun saveStoreSettings(settings: StoreSettings) {
         val existing = storeDao?.settings()
-        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val timestamp = nextSyncTimestamp(
+            now = now(),
+            existing = existing?.updatedAt ?: 0L,
+            tombstones = syncTombstones,
+            tableName = "store",
+            rowKey = "1",
+        )
         storeDao?.save(
             settings.toEntity(
                 timestamp = timestamp,

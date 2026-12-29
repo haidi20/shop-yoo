@@ -46,7 +46,13 @@ class RoomPaymentMethodRepository(
         if (name.isEmpty()) return
         val existing = dao.find(method.id)
         val position = existing?.position ?: (dao.maxPosition() + 1)
-        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val timestamp = nextSyncTimestamp(
+            now = now(),
+            existing = existing?.updatedAt ?: 0L,
+            tombstones = syncTombstones,
+            tableName = "payment_methods",
+            rowKey = method.id,
+        )
         dao.upsert(
             PaymentMethodEntity(
                 id = method.id,

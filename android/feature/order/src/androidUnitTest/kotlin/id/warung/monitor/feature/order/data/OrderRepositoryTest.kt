@@ -319,6 +319,16 @@ class OrderRepositoryTest {
     }
 
     @Test
+    fun recreating_store_settings_in_one_millisecond_is_newer_than_its_tombstone() = runTest {
+        repository.saveStoreSettings(StoreSettings(name = "Warung A"))
+        assertTrue(repository.deleteStoreSettings())
+        repository.saveStoreSettings(StoreSettings(name = "Warung B"))
+
+        assertEquals(1_001L, database.sync().tombstone("store", "1")?.deletedAt)
+        assertEquals(1_002L, database.storeSettings().settings()?.updatedAt)
+    }
+
+    @Test
     fun shared_saved_order_uses_the_receipt_format_and_the_store_zone() = runTest {
         val id = repository.save(state())
         val saved = database.orders().find(id)!!

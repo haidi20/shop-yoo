@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.data
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.core.database.RoomSyncTombstoneRecorder
 import id.warung.monitor.feature.order.domain.defaultPempekCatalog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -95,6 +96,24 @@ class CatalogRepositoryTest {
         repository.upsert(product.copy(name = "Nama baru"))
 
         assertEquals(1_001L, database.catalog().find("p1")?.updatedAt)
+    }
+
+    @Test
+    fun recreating_same_product_in_one_millisecond_is_newer_than_its_tombstone() = runTest {
+        val repository = RoomCatalogRepository(
+            dao = database.catalog(),
+            seedDefaults = false,
+            syncTombstones = RoomSyncTombstoneRecorder(database.sync()),
+            now = { 1_000L },
+        )
+        val product = defaultPempekCatalog().first().copy(id = "p1")
+
+        repository.upsert(product)
+        assertTrue(repository.delete("p1"))
+        repository.upsert(product.copy(name = "Dibuat ulang"))
+
+        assertEquals(1_001L, database.sync().tombstone("catalog", "p1")?.deletedAt)
+        assertEquals(1_002L, database.catalog().find("p1")?.updatedAt)
     }
 
     @Test

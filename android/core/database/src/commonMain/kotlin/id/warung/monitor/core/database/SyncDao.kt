@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 /** Seam repositories use to record local deletes without depending on Room. */
 interface SyncTombstoneRecorder {
     suspend fun record(tableName: String, rowKey: String, deletedAt: Long, deviceId: String = "")
+
+    suspend fun lastDeletedAt(tableName: String, rowKey: String): Long = 0L
 }
 
 /**
@@ -18,10 +20,28 @@ interface SyncTombstoneRecorder {
 fun nextSyncTimestamp(now: Long, existing: Long): Long =
     if (now <= existing) existing + 1 else now
 
+/**
+ * Same guarantee as [nextSyncTimestamp], also accounting for an existing
+ * tombstone so re-creating a row with the same key cannot lose to its delete.
+ */
+suspend fun nextSyncTimestamp(
+    now: Long,
+    existing: Long,
+    tombstones: SyncTombstoneRecorder?,
+    tableName: String,
+    rowKey: String,
+): Long = nextSyncTimestamp(
+    now = now,
+    existing = maxOf(existing, tombstones?.lastDeletedAt(tableName, rowKey) ?: 0L),
+)
+
 /** Room-backed tombstone writer; the sync engine maps empty device ids to this device. */
 class RoomSyncTombstoneRecorder(private val dao: SyncDao) : SyncTombstoneRecorder {
+    override suspend fun lastDeletedAt(tableName: String, rowKey: String): Long =
+        dao.tombstone(tableName, rowKey)?.deletedAt ?: 0L
+
     override suspend fun record(tableName: String, rowKey: String, deletedAt: Long, deviceId: String) {
-        val existing = dao.tombstone(tableName, rowKey)?.deletedAt ?: 0L
+        val existing = lastDeletedAt(tableName, rowKey)
         dao.saveTombstone(
             SyncTombstoneEntity(
                 tableName = tableName,

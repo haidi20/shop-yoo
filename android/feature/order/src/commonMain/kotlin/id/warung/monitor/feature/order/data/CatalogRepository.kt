@@ -61,7 +61,13 @@ class RoomCatalogRepository(
         ensureSeeded()
         val existing = dao.find(product.id)
         val position = existing?.position ?: (dao.maxPosition() + 1)
-        val timestamp = nextSyncTimestamp(now(), existing?.updatedAt ?: 0L)
+        val timestamp = nextSyncTimestamp(
+            now = now(),
+            existing = existing?.updatedAt ?: 0L,
+            tombstones = syncTombstones,
+            tableName = "catalog",
+            rowKey = product.id,
+        )
         dao.upsert(product.toEntity(position, timestamp, deviceId()))
         onLocalChange()
     }
