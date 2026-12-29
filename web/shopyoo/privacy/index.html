@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi — ShopYoo</title>
+<meta name="description" content="Kebijakan privasi aplikasi ShopYoo: data warung tersimpan di perangkat, backup opsional ke Google Drive milik pengguna.">
+<link rel="stylesheet" href="/shopyoo/style.css">
+<link rel="icon" href="/shopyoo/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <span class="logo">S</span>
+    <strong>ShopYoo</strong>
+    <span style="flex:1"></span>
+    <a href="/">haidinata.my.id</a>
+  </header>
+
+  <h1>Kebijakan Privasi ShopYoo</h1>
+  <p class="muted">Terakhir diperbarui: 29 Desember 2026</p>
+
+  <div class="card">
+    <p><strong>Ringkasnya:</strong> ShopYoo adalah aplikasi kasir warung yang bekerja
+    offline. Data warung Anda disimpan di HP Anda sendiri. Backup dan sinkronisasi ke
+    Google Drive bersifat opsional dan hanya memakai akun Google milik Anda.</p>
+  </div>
+
+  <h2>1. Data yang kami proses</h2>
+  <p>ShopYoo memproses data berikut <strong>di perangkat Anda</strong>:</p>
+  <ul>
+    <li>Data warung: nama toko, nomor telepon, username TikTok, logo, dan zona waktu.</li>
+    <li>Data transaksi: pesanan, item, jumlah, harga, diskon, ongkir, pajak, metode pembayaran, nama pelanggan, dan nomor HP pelanggan bila Anda mengisinya.</li>
+    <li>Katalog produk dan metode pembayaran.</li>
+    <li>Pengaturan aplikasi: tema (terang/gelap), retensi riwayat, dan preferensi backup.</li>
+  </ul>
+  <p>Semua data ini disimpan di database lokal aplikasi pada perangkat. Kami
+  tidak memiliki server yang menerima data warung Anda.</p>
+
+  <h2>2. Izin perangkat yang dipakai</h2>
+  <table>
+    <tr><th>Izin</th><th>Kegunaan</th></tr>
+    <tr><td>Internet &amp; status jaringan</td><td>Hanya untuk sinkronisasi/backup Google Drive bila Anda mengaktifkannya.</td></tr>
+    <tr><td>Kontak</td><td>Untuk memilih pelanggan dari daftar kontak saat membuat pesanan. Hanya dibaca saat Anda memilih; tidak diunggah.</td></tr>
+    <tr><td>Notifikasi</td><td>Menampilkan status pemantauan/berjalan di latar belakang (bila fitur terkait dipakai).</td></tr>
+    <tr><td>Biometrik</td><td>Hanya bila Anda mengaktifkan kunci biometrik; data biometrik tetap dikelola sistem Android dan tidak pernah kami akses.</td></tr>
+  </table>
+
+  <h2>3. Koneksi ke Google</h2>
+  <p>Jika Anda menekan “Hubungkan akun Google”, ShopYoo meminta izin berikut:</p>
+  <ul>
+    <li><code>https://www.googleapis.com/auth/drive.file</code> — hanya untuk membuat dan membaca file yang dibuat ShopYoo di Drive Anda.</li>
+    <li><code>email</code> — untuk menampilkan alamat akun yang terhubung.</li>
+  </ul>
+  <p>Token akses Google disimpan terenkripsi di penyimpanan aman (Android Keystore)
+  pada perangkat. Kami tidak menerima salinan token tersebut. File backup dan
+  perubahan disimpan di folder <code>ShopYoo/</code> pada Drive Anda sendiri dan
+  hanya Anda yang dapat mengaksesnya. Anda dapat memutus akun atau mencabut akses
+  kapan saja lewat aplikasi atau halaman Akun Google.</p>
+
+  <h2>4. Yang tidak kami lakukan</h2>
+  <ul>
+    <li>Tidak menjual atau membagikan data warung Anda kepada pihak ketiga.</li>
+    <li>Tidak memasang iklan atau pelacak iklan.</li>
+    <li>Tidak mengunggah data transaksi ke server milik kami — kami tidak memiliki server data warung.</li>
+  </ul>
+
+  <h2>5. Penyimpanan, retensi, dan penghapusan</h2>
+  <p>Data tersimpan di perangkat sampai Anda menghapusnya di aplikasi atau
+  menghapus instalasi aplikasi. File backup di Google Drive dikendalikan
+  sepenuhnya oleh Anda dan dapat dihapus dari Drive kapan saja. Menghapus
+  instalasi aplikasi akan menghapus seluruh data lokal.</p>
+
+  <h2>6. Keamanan</h2>
+  <p>Data tidak meninggalkan perangkat kecuali Anda mengaktifkan backup/sinkronisasi.
+  Kredensial Google disimpan terenkripsi melalui Android Keystore. Kami tidak
+  mencatat kata sandi atau token di log.</p>
+
+  <h2>7. Anak-anak</h2>
+  <p>ShopYoo ditujukan untuk pelaku usaha warung dan tidak dirancang untuk anak
+  di bawah 13 tahun.</p>
+
+  <h2>8. Perubahan kebijakan</h2>
+  <p>Kebijakan ini dapat diperbarui seiring fitur baru. Tanggal pembaruan akan
+  ditampilkan di bagian atas halaman ini.</p>
+
+  <h2>9. Kontak</h2>
+  <p>Pertanyaan tentang privasi dapat dikirim ke
+  <a href="mailto:haidinurhadinata@gmail.com">haidinurhadinata@gmail.com</a>.</p>
+
+  <footer>
+    <p class="muted">ShopYoo · <code>id.warung.monitor</code> ·
+    <a href="/shopyoo/terms/">Ketentuan Layanan</a> ·
+    <a href="/shopyoo/">Beranda ShopYoo</a></p>
+  </footer>
+</div>
+</body>
+</html>

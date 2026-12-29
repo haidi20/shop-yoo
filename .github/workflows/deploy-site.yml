@@ -1,0 +1,72 @@
+name: Deploy Site
+
+# Publishes the ShopYoo legal pages (privacy policy + terms) that the Google
+# OAuth consent screen links to. Runs on demand and whenever `web/` changes.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "tools/deploy/install-shopyoo-site.sh"
+      - ".github/workflows/deploy-site.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load deploy key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Upload static site
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key \
+            -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'rm -rf /tmp/shopyoo-web && mkdir -p /tmp/shopyoo-web'
+          rsync -az --delete -e "ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key -p $VPS_PORT" \
+            web/shopyoo/ "$VPS_USER@$VPS_HOST:/tmp/shopyoo-web/"
+          rsync -az -e "ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key -p $VPS_PORT" \
+            tools/deploy/install-shopyoo-site.sh "$VPS_USER@$VPS_HOST:/tmp/install-shopyoo-site.sh"
+
+      - name: Install on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key \
+            -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+            "SITE_SRC=/tmp/shopyoo-web WEB_USER='$VPS_USER' bash /tmp/install-shopyoo-site.sh"
+
+      - name: Smoke test
+        env:
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://haidinata.my.id' }}
+        run: |
+          for path in /shopyoo/ /shopyoo/privacy/ /shopyoo/terms/ /shopyoo/style.css; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_ORIGIN$path")
+            echo "$path -> $code"
+            test "$code" = "200"
+          done
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
