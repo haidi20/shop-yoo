@@ -83,3 +83,37 @@ Kunci deploy ini tidak memakai passphrase karena dipakai CI; cabut dengan
 menghapus baris `shop-yoo-deploy` di `~/.ssh/authorized_keys` pada VPS bila
 bocor. User `ubuntu` punya sudo NOPASSWD, jadi perlakukan kunci ini setara
 kredensial root.
+
+## Konfigurasi OAuth consent screen (Google Cloud)
+
+Proyek yang dipakai `client_id` di APK: **`1031294725872`**. Proyek lain
+(mis. `gen-lang-client-0336572403`) tidak berpengaruh.
+
+Nilai yang sudah diisi di **APIs & Services -> OAuth consent screen / Branding**
+(halaman `https://console.cloud.google.com/auth/branding?project=1031294725872`):
+
+| Field | Nilai |
+| --- | --- |
+| App name | `ShopYoo` |
+| User support email | `haidinurhadinata@gmail.com` |
+| Application home page | `https://haidinata.my.id/shopyoo/` |
+| Application privacy policy link | `https://haidinata.my.id/shopyoo/privacy/` |
+| Application terms of service link | `https://haidinata.my.id/shopyoo/terms/` |
+| Authorized domains | `haidinata.my.id` |
+| Developer contact email | `haidinurhadinata@gmail.com` |
+
+Bukti branding aktif: halaman login Google di Custom Tab menampilkan
+"Sign in to continue to **ShopYoo**" dan tautan *Privacy Policy* / *Terms of
+Service*; tautan Privacy Policy membuka
+`https://haidinata.my.id/shopyoo/privacy/` di dalam Custom Tab.
+
+Email pemilik warung sudah ditambahkan sebagai **Test user** di
+`https://console.cloud.google.com/auth/audience?project=1031294725872`.
+Selama status masih *Testing*, refresh token Google berlaku 7 hari; untuk
+pemakaian jangka panjang pilih **Publish app** (In production) setelah
+branding lengkap seperti tabel di atas.
+
+Error `403: access_denied` terjadi di sisi Google sebelum aplikasi menerima
+kode otorisasi, jadi penyebabnya selalu konfigurasi consent screen (status
+Testing tanpa test user, atau pembatasan organisasi Workspace), bukan kode
+AppAuth di aplikasi.
