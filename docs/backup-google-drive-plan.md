@@ -160,9 +160,12 @@ DriveClient (REST v3, Android)
    sendiri, urutkan per `seq`; lewati `seq <= last_seq` checkpoint device itu.
    Unduh, panggil Rust `ImportSession` + `UpdateIfNewer`; tulis batch lewat
    `TransferWriter` (Room), catat konflik, lalu majukan checkpoint.
-3. **Offline > 60 hari**: push lokal dulu, lalu unduh snapshot terbaru dari
-   `ShopYoo/Backup` dan terapkan, kemudian terapkan file perubahan yang masih
-   tersedia (LWW idempotent), reset checkpoint remote ke `seq` terbaru.
+3. **Perangkat baru/instal ulang atau offline > 60 hari**: push lokal dulu,
+   lalu unduh snapshot terbaru dari `ShopYoo/Backup` dan terapkan. Setelah itu
+   terapkan file perubahan yang masih tersedia (LWW idempotent), lalu reset
+   checkpoint remote ke `seq` terbaru. Perangkat tanpa riwayat sync tetap
+   memulihkan snapshot terbaru agar backup yang dibuat sebelum data lokal
+   dihapus tidak hilang.
 4. **Prune**: file perubahan lebih tua dari 60 hari dan konflik lokal > 60 hari
    dihapus setelah snapshot tersedia; tombstone tidak dihapus.
 

@@ -349,6 +349,25 @@ class GoogleDriveSyncEngineTest {
     }
 
     @Test
+    fun fresh_device_restores_backup_when_original_device_only_backed_up() = runTest {
+        val (a, b) = twoDevices()
+        a.db.write("orders", "o1", "from-backup", updatedAt = 1000, deviceId = a.id)
+        a.clock = 2000
+        a.engine.backup()
+
+        // Reinstall/clear-data produces a new device id and empty checkpoints.
+        // The old device never ran incremental sync, so only the snapshot has
+        // the order; a fresh device must still see it after pressing sync.
+        b.clock = 3000
+        val restored = b.engine.sync()
+
+        assertTrue(restored.fullResync)
+        assertEquals(1, restored.appliedRows)
+        assertEquals("from-backup", b.db.read("orders", "o1")?.value)
+        assertFalse(restored.uploadedSnapshot)
+    }
+
+    @Test
     fun equal_timestamp_uses_device_id_tie_break_and_logs_conflict() = runTest {
         val (a, b) = twoDevices()
         a.db.write("orders", "o1", "value-a", updatedAt = 1000, deviceId = a.id)

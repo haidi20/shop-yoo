@@ -115,19 +115,20 @@ class GoogleDriveSyncEngine(
         }
         sync.saveCheckpoint(own)
 
-        // 2. A device that has not completed a sync for more than the retention
-        //    window may have missed pruned change files. Restore the snapshot.
+        // 2. A fresh device has no change-file history to pull, and a device
+        //    that has not synced for more than the retention window may have
+        //    missed pruned change files. Restore the latest snapshot for both.
         val lastSyncReference = maxOf(own.lastSyncedAt, own.lastPulledAt)
         val stale = lastSyncReference > 0 && startedAt - lastSyncReference > retentionMillis
         var backups = listBackups(folders.backup.id)
-        if (stale) {
+        val latestBackup = backups.firstOrNull()
+        if (latestBackup != null && (lastSyncReference == 0L || stale)) {
             fullResync = true
-            val latest = backups.firstOrNull()
-            if (latest != null) {
-                val preview = applyChangeFile(drive.downloadFile(latest.id), startedAt)
-                appliedRows += preview.counts.insert + preview.counts.update
-                conflicts += preview.conflicts.size
-            }
+            val preview = applyChangeFile(drive.downloadFile(latestBackup.id), startedAt)
+            appliedRows += preview.counts.insert + preview.counts.update
+            conflicts += preview.conflicts.size
+        } else if (stale) {
+            fullResync = true
         }
 
         // 3. Pull every remote device's files in seq order.
