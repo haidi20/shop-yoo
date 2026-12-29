@@ -270,6 +270,61 @@ if (bumpsVersion) {
     }
 }
 
+val coreFfiAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val verifyCoreFfiStaging = tasks.register("verifyCoreFfiStaging") {
+    group = "verification"
+    description = "Fails when staged libcore_ffi.so files are out of sync with generated UniFFI bindings."
+    doLast {
+        val bindingFile = file(
+            "build/generated/uniffi/kotlin/id/warung/monitor/core/core_ffi.kt",
+        )
+        if (!bindingFile.isFile) {
+            throw org.gradle.api.GradleException(
+                "Generated UniFFI binding is missing: ${bindingFile.path}. Run " +
+                    "tools/android-build/build-rust.sh Release (macOS/Linux) or " +
+                    "tools/android-build/build-rust.ps1 (Windows) before building Android.",
+            )
+        }
+        val symbols = Regex("uniffi_core_ffi_[A-Za-z0-9_]+")
+            .findAll(bindingFile.readText())
+            .map { it.value }
+            .toSet()
+            .sorted()
+        if (symbols.isEmpty()) {
+            throw org.gradle.api.GradleException(
+                "No UniFFI symbols found in ${bindingFile.path}.",
+            )
+        }
+        val failures = buildList {
+            for (abi in coreFfiAbis) {
+                val library = file("src/main/jniLibs/$abi/libcore_ffi.so")
+                if (!library.isFile) {
+                    add("$abi: missing ${library.path}")
+                    continue
+                }
+                val binaryText = library.readBytes().toString(Charsets.ISO_8859_1)
+                val missing = symbols.filterNot { symbol ->
+                    binaryText.contains("$symbol\u0000")
+                }
+                if (missing.isNotEmpty()) {
+                    add("$abi: missing ${missing.size} (${missing.take(3).joinToString()})")
+                }
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw org.gradle.api.GradleException(
+                "Staged libcore_ffi.so is out of sync with ${bindingFile.name}: " +
+                    failures.joinToString("; ") + ". Run tools/android-build/build-rust.sh Release " +
+                    "(macOS/Linux) or tools/android-build/build-rust.ps1 (Windows) before building.",
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyCoreFfiStaging)
+}
+
 kotlin {
     jvmToolchain(17)
 }

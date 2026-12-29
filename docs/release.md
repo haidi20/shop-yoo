@@ -54,6 +54,9 @@ berjalan di emulator. Model ONNX produksi dan distribusi Play Store belum ada.
   Jangan menjalankan Gradle rilis tanpa langkah 1 setelah source Rust/UniFFI
   berubah: `.so` lama di `jniLibs/` dapat kehilangan simbol baru sehingga layar
   Laporan gagal dengan pesan "Layanan laporan gagal dimuat".
+  Gate `:app:verifyCoreFfiStaging` berjalan otomatis sebelum build debug/release
+  dan menggagalkan build bila salah satu dari tiga `.so` tidak mengekspor semua
+  simbol `uniffi_core_ffi_*` yang dirujuk binding Kotlin.
   APK debug tetap memakai debug key, jadi build debug **tidak** bisa memperbarui
   build rilis atau sebaliknya.
 
