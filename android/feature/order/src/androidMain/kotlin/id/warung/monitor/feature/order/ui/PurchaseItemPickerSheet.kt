@@ -166,12 +166,14 @@ internal fun PurchaseItemPickerSheet(
     val selected = selectedIds.toSet()
     val allAlreadyAdded = catalog.isNotEmpty() && catalog.all { it.id in existingProductIds }
     val needle = query.trim().lowercase()
-    val visible = if (needle.isEmpty()) {
-        catalog
-    } else {
-        catalog.filter { product ->
-            product.name.lowercase().contains(needle) ||
-                product.subtitle?.lowercase()?.contains(needle) == true
+    val visible = remember(catalog, needle) {
+        if (needle.isEmpty()) {
+            catalog
+        } else {
+            catalog.filter { product ->
+                product.name.lowercase().contains(needle) ||
+                    product.subtitle?.lowercase()?.contains(needle) == true
+            }
         }
     }
 

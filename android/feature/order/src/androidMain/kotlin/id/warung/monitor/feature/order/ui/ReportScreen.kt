@@ -738,10 +738,12 @@ private fun CatalogReportVisibilitySheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by rememberSaveable { mutableStateOf("") }
-    val visible = if (query.isBlank()) {
-        catalog
-    } else {
-        catalog.filter { it.name.contains(query, ignoreCase = true) }
+    val visible = remember(catalog, query) {
+        if (query.isBlank()) {
+            catalog
+        } else {
+            catalog.filter { it.name.contains(query, ignoreCase = true) }
+        }
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
