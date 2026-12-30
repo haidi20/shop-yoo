@@ -34,6 +34,7 @@ kotlin {
         }
 
         androidMain.dependencies {
+            implementation(libs.androidx.lifecycle.runtime.compose)
             implementation(libs.androidx.room.ktx)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.exifinterface)

@@ -8,13 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
@@ -115,11 +115,11 @@ fun AndroidOrderRoute(
     val revisionFlow = remember(repository) {
         repository?.observeRevision() ?: flowOf(OrderRevision(0, 0))
     }
-    val revision by revisionFlow.collectAsState(initial = OrderRevision(0, 0))
+    val revision by revisionFlow.collectAsStateWithLifecycle(initialValue = OrderRevision(0, 0))
     val storeFlow = remember(repository) {
         repository?.observeStoreSettings() ?: flowOf(StoreSettings())
     }
-    val store by storeFlow.collectAsState(initial = StoreSettings())
+    val store by storeFlow.collectAsStateWithLifecycle(initialValue = StoreSettings())
     // Null until the catalog flow emits, so the form keeps its fallback
     // catalog only while there is no answer yet; an empty saved catalog is
     // applied as empty instead of silently bringing the defaults back.
@@ -127,22 +127,22 @@ fun AndroidOrderRoute(
         catalogRepository?.observeAll()?.map<List<CatalogProduct>, List<CatalogProduct>?> { it }
             ?: flowOf(null)
     }
-    val catalog: List<CatalogProduct>? by catalogFlow.collectAsState(initial = null)
+    val catalog: List<CatalogProduct>? by catalogFlow.collectAsStateWithLifecycle(initialValue = null)
     val orderCatalogFlow = remember(catalogRepository) {
         catalogRepository?.observeOrderCatalog()
             ?.map<List<CatalogProduct>, List<CatalogProduct>?> { it }
             ?: flowOf(null)
     }
-    val orderCatalog: List<CatalogProduct>? by orderCatalogFlow.collectAsState(initial = null)
+    val orderCatalog: List<CatalogProduct>? by orderCatalogFlow.collectAsStateWithLifecycle(initialValue = null)
     val paymentMethodsFlow = remember(paymentMethodRepository) {
         paymentMethodRepository?.observeAll() ?: flowOf(emptyList())
     }
-    val paymentMethods: List<PaymentMethod> by paymentMethodsFlow.collectAsState(initial = emptyList())
+    val paymentMethods: List<PaymentMethod> by paymentMethodsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val purchasesFlow = remember(purchaseRepository) {
         purchaseRepository?.observeAll()?.map<List<Purchase>, List<Purchase>?> { it }
             ?: flowOf(null)
     }
-    val purchases: List<Purchase>? by purchasesFlow.collectAsState(initial = null)
+    val purchases: List<Purchase>? by purchasesFlow.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
 
     var purchasesPeriod by rememberSaveable(

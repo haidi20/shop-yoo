@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,11 +101,11 @@ fun HomeOrdersScreen(
     val scope = rememberCoroutineScope()
     val pager = remember(repository) { repository?.let { OrderPager(it, scope) } }
     val pageFlow = remember(pager) { pager?.state ?: flowOf(OrderPageState()) }
-    val page by pageFlow.collectAsState(initial = OrderPageState())
+    val page by pageFlow.collectAsStateWithLifecycle(initialValue = OrderPageState())
     val totalsFlow = remember(repository) {
         repository?.observeTotals() ?: flowOf(OrderTotals())
     }
-    val totals by totalsFlow.collectAsState(initial = OrderTotals())
+    val totals by totalsFlow.collectAsStateWithLifecycle(initialValue = OrderTotals())
     val zone = store.timeZone.zone
     val nowMillis = now()
     val today = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(zone).date
@@ -119,7 +119,7 @@ fun HomeOrdersScreen(
     val chartFlow = remember(repository, chartStart, chartEnd) {
         repository?.observeChart(chartStart, chartEnd) ?: flowOf(emptyList())
     }
-    val chart by chartFlow.collectAsState(initial = emptyList())
+    val chart by chartFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val statsNow = remember(zone, today) {
         today.atStartOfDayIn(zone).toEpochMilliseconds()
     }
