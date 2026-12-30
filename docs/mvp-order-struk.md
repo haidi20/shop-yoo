@@ -677,3 +677,28 @@ Bukti: `./gradlew test` (debug + release) 0 gagal; `:app:testDebugUnitTest`
 / 0.2.70). Jank scroll picker dan perilaku impor/logo pada perangkat fisik
 **belum diverifikasi**: emulator sedang dipakai proses lain, dan tidak ada
 perangkat ADB lain.
+
+## 31. Pindahkan data antar HP lewat Wi-Fi lokal (2026-12-30)
+
+- Fitur baru: Settings > Sinkronisasi > "Pindahkan data ke HP lain" membuka
+  layar dua tab Kirim/Terima. Kedua HP harus di satu Wi-Fi; tidak butuh
+  internet. Rincian desain dan keputusan ada di
+  `docs/lan-transfer-plan.md`, implementasi Fase 1–6 selesai di sesi ini.
+- Penerima membuka server Ktor di port acak selama layar Terima terbuka,
+  menampilkan kode 6 digit (berlaku 2 menit, 3 percobaan) dan alamat
+  `ip:port` sebagai fallback manual bila mDNS diblokir router. Pengirim
+  menemukan penerima lewat NSD atau alamat manual, memasangkan kode, mengekspor
+  JSONL ke cache, lalu mengalirkannya dari disk (`LocalFileContent`, tanpa
+  memuat ke memori, timeout 15 menit).
+- Berkas diverifikasi di Rust `report-engine` (footer `lines` + sha256) sebelum
+  pratinjau; Kotlin tidak menghitung hash ulang. Kasir memilih kebijakan
+  konflik, melihat jumlah baru/diubah/dilewati/ditolak, lalu menekan "Impor".
+  "Ganti semua" meminta konfirmasi kedua karena menghapus baris lokal.
+- `android:usesCleartextTraffic="true"` dipakai karena tujuan transfer adalah
+  alamat privat sembarang di LAN; TLS + pinning ditunda (lihat §9 rencana).
+
+Bukti: `:feature:order:testDebugUnitTest` 490 test, `:app:testDebugUnitTest`
+hijau, `:app:lintDebug` 0 error (45 warning pin versi dependensi), termasuk
+round-trip pengirim<->penerima di loopback. Uji dua HP nyata (router, hotspot,
+AP isolation) **belum diverifikasi**: sesi ini hanya punya satu emulator yang
+dipakai bersama thread lain.

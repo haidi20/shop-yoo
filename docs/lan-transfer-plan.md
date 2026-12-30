@@ -262,6 +262,9 @@ Tag uji yang direncanakan: `lan-send-tab`, `lan-receive-tab`, `lan-code`,
 | 6 | Test host: kode salah/kedaluwarsa/dipakai dua kali, checksum salah, body > 2 GiB, putus di tengah | 1 jam |
 | 7 | Uji dua perangkat nyata (router + hotspot), dokumentasi hasil | 1 jam |
 
+Status: Fase 1–6 selesai dan teruji di host; Fase 7 (dua perangkat) **belum
+dijalankan**. Lihat §14.
+
 ## 13. Testing
 
 - Unit test host (Robolectric/JVM) untuk: verifikasi kode, TTL kode, batas
@@ -282,9 +285,33 @@ Tag uji yang direncanakan: `lan-send-tab`, `lan-receive-tab`, `lan-code`,
 - Fase 2: `LanExportCache.kt` (ekspor JSONL ke cache lewat `ReportTransferRepository`,
   tulis ke `.part` lalu rename, buang file bila gagal/batal/lebih dari 2 GiB)
   + 6 test host.
-- Gate `:feature:order:testDebugUnitTest` 2026-12-30: 434 test, 0 gagal.
-- Fase 3–7: belum ada kode.
-- Uji perangkat: belum ada.
+- Fase 3: `LanPairingState.kt`, `LanWire.kt`, `LanReceiveServer.kt` (Ktor CIO di
+  port acak, `/v1/hello` publik, `/v1/pair` 6 digit/2 menit/3 percobaan,
+  `/v1/import` Bearer sekali pakai + `Content-Length` wajib + batas 2 GiB,
+  `409 busy` saat ada berkas menunggu, preview via `report-engine`).
+  `LanPairingStateTest` + `LanReceiveServerTest`.
+- Fase 4: `LanDiscovery.kt` domain + `AndroidLanDiscovery` (NSD register/discover,
+  multicast lock hanya saat scan, fallback `alamat:port` dari `LinkProperties`)
+  + 7 test domain.
+- Fase 5: `LanTransferScreen.kt` (stateless, tab Kirim/Terima) + `LanTransferRoute`
+  (memiliki pengirim & penerima selama layar terbuka) + `LanSendController`
+  (ekspor ke cache lalu stream `LocalFileContent` dari disk) + `LanSendState`.
+  Kebijakan konflik dengan pratinjau ulang, konfirmasi kedua "Ganti semua",
+  tombol kirim/batal/ulang. `LanTransferScreenTest` + `LanSendStateTest` +
+  round-trip `LanSendControllerTest` di loopback.
+- Fase 6: test host tertutup di sisi penerima: kode salah/kedaluwarsa/token
+  sekali pakai, checksum ditolak Rust → `bad_file`, `Content-Length` > 2 GiB,
+  body berhenti sebelum `Content-Length`. Kebijakan konflik diuji di Rust.
+- Fase 7: **belum diverifikasi**. Uji dua perangkat nyata (router + hotspot +
+  AP isolation) belum dijalankan karena sesi ini hanya punya satu emulator
+  yang dipakai bersama thread lain. Yang belum dijaga: perilaku di jaringan
+  nyata (mDNS bisa diblokir sebagian router; fallback manual sudah ada),
+  latensi/throughput pada berkas besar, dan pengalaman dua HP sungguhan.
+- Gate `:feature:order:testDebugUnitTest` 2026-12-30: 490 test, 0 gagal;
+  `:app:testDebugUnitTest` hijau; `:app:lintDebug` 0 error (45 warning versi
+  dependensi yang sengaja dipin).
+- Uji perangkat: **belum ada**. Status fitur tetap "belum diverifikasi" sampai
+  Fase 7 dijalankan.
 - Semua angka/estimasi di §12 adalah perkiraan perencanaan, bukan hasil ukur.
 
 ## 15. Ditunda (keputusan berikutnya)
