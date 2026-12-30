@@ -231,7 +231,10 @@ internal fun PurchaseItemPickerSheet(
                     onAction = { query = "" },
                 )
                 else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .testTag("purchase-picker-list"),
                 ) {
                     items(visible, key = { it.id }) { product ->
                         val priceKey = pickerPriceKey(product.id, product.purchaseUnit)

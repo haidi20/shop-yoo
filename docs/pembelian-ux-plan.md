@@ -728,9 +728,24 @@ bukan melebar penuh. Daftar tetap satu kolom; dua kolom membuat urutan
   (atau sekaligus lewat satu query batch, lihat §9.3), bukan per ketukan.
 - Lookup dijalankan lazy: hanya baris yang benar-benar dikomposisi `LazyColumn`
   yang memanggil saran harga, lalu hasilnya di-cache per `(produk, satuan)`.
-  Katalog 200 baris karenanya tidak lagi memicu 200 query saat sheet dibuka;
-  terukur 2026-12-30 lewat `PurchaseItemPickerSheetTest` (host): **10 lookup**
-  untuk 200 produk, turun dari 200 lookup sebelum perubahan (20x lebih sedikit).
+  Katalog 200 baris karenanya tidak lagi memicu 200 query saat sheet dibuka.
+- Angka terukur 2026-12-30 (`PurchaseItemPickerSheetTest`, host Robolectric):
+  **10 lookup** untuk 200 produk saat dibuka; jalur eager lama 200 lookup.
+- Angka terukur di perangkat (`PurchasePerformanceDeviceTest`, emulator
+  `KartaTablet_API34`, arm64): buka sheet **10 lookup / 1,6 dtk**; satu lookup
+  Rust nyata (8 baris riwayat per produk) p50 **2,2-3,9 ms**, p95 <= 5,8 ms.
+  Setelah 8 swipe sampai ujung daftar, lookup bertambah **190**, jadi menjelajah
+  seluruh 200 baris tetap ~200 query seperti jalur lama. Lazy hanya menunda,
+  bukan menggabungkan.
+- Batas yang masih ada: satu baris yang dikomposisi tetap memanggil satu FFI
+  yang membuka file SQLite read-only sendiri. Perbaikan berikutnya adalah satu
+  query batch per jendela baris terlihat (Rust `suggest_purchase_prices_from_db`
+  + satu prepared statement), bukan menyalin logika pemilihan pemasok ke Kotlin.
+- Angka frame dari emulator: buka sheet 89 frame, 9% janky, p50 23 ms; scroll 44
+  frame, 45,5% janky, p90 400 ms. Emulator memakai renderer software dan hanya
+  me-render puluhan frame untuk 8 swipe, jadi angka ini **bukan** klaim performa
+  HP warung; ia dipakai sebagai pembanding regresi. Perangkat fisik
+  (`SM-A176B`) belum terpasang saat pengukuran.
 - Katalog warung realistis ratusan baris; ini jauh di bawah batas yang butuh
   paging. Bila nanti melewati 2.000 baris, tambahkan paging, bukan sekarang.
 
