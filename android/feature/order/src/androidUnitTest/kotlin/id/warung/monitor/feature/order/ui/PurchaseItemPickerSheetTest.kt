@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.PriceSuggestion
@@ -228,6 +229,48 @@ class PurchaseItemPickerSheetTest {
         composeRule.waitForIdle()
 
         assertTrue(lookups < largeCatalog.size, "lookups=$lookups for a 200-row catalog")
+    }
+
+    @Test
+    fun scrolling_requests_each_row_at_most_once() {
+        val requested = mutableListOf<String>()
+        val largeCatalog = (1..200).map { index ->
+            product("p$index", "Barang $index", "kg")
+        }
+        composeRule.setContent {
+            PurchaseItemPickerSheet(
+                catalog = largeCatalog,
+                existingProductIds = emptySet(),
+                supplierKey = "toko-sinar",
+                colors = DarkOrderColors,
+                timeZone = TimeZone.UTC,
+                onDismiss = {},
+                onOpenCatalog = {},
+                onSuggestPrice = { productId, _, _ ->
+                    requested += productId
+                    null
+                },
+                onConfirm = {},
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 2_000) { requested.isNotEmpty() }
+        assertTrue(
+            "p100" !in requested,
+            "off-screen rows must not be requested before they are laid out",
+        )
+
+        composeRule.onNodeWithTag("purchase-picker-list").performScrollToIndex(120)
+        composeRule.waitUntil(timeoutMillis = 2_000) { requested.any { it == "p120" || it == "p121" } }
+        composeRule.onNodeWithTag("purchase-picker-list").performScrollToIndex(0)
+        composeRule.waitForIdle()
+
+        assertEquals(
+            requested.size,
+            requested.distinct().size,
+            "a row must be requested once per sheet, not on every scroll: $requested",
+        )
+        assertTrue("p1" !in requested.drop(1), "first row must not be re-requested")
     }
 
     @Test

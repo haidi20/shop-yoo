@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -68,6 +70,7 @@ import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.formatIdr
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.datetime.TimeZone
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -106,6 +109,28 @@ internal fun PurchaseItemPickerSheet(
     }
     val requestedKeys = remember(catalog, supplierKey) { mutableSetOf<String>() }
     val priceRequests = remember(catalog, supplierKey) { Channel<PriceLookup>(Channel.UNLIMITED) }
+    val listState = rememberLazyListState()
+    val productsById = remember(catalog) { catalog.associateBy { it.id } }
+    val latestProductsById by rememberUpdatedState(productsById)
+
+    // One effect decides which rows need a lookup, driven by the laid-out window.
+    // Per-row effects in LazyColumn would allocate a node and coroutine for every
+    // precomposed item, which is the jank source this replaced.
+    LaunchedEffect(listState, priceRequests, requestedKeys) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+        }
+            .distinctUntilChanged()
+            .collect { laidOutIds ->
+                laidOutIds.forEach { productId ->
+                    val product = latestProductsById[productId] ?: return@forEach
+                    val key = pickerPriceKey(product.id, product.purchaseUnit)
+                    if (requestedKeys.add(key)) {
+                        priceRequests.trySend(PriceLookup(product.id, product.purchaseUnit))
+                    }
+                }
+            }
+    }
 
     LaunchedEffect(priceRequests, supplierKey) {
         for (first in priceRequests) {
@@ -273,6 +298,7 @@ internal fun PurchaseItemPickerSheet(
                     onAction = { query = "" },
                 )
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
@@ -280,10 +306,6 @@ internal fun PurchaseItemPickerSheet(
                 ) {
                     items(visible, key = { it.id }) { product ->
                         val priceKey = pickerPriceKey(product.id, product.purchaseUnit)
-                        LaunchedEffect(priceKey, supplierKey) {
-                            if (!requestedKeys.add(priceKey)) return@LaunchedEffect
-                            priceRequests.trySend(PriceLookup(product.id, product.purchaseUnit))
-                        }
                         val alreadyAdded = product.id in existingProductIds
                         val checked = product.id in selected
                         val suggestion = suggestions[priceKey]
