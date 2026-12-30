@@ -17,11 +17,27 @@ val ReportPeriodStateSaver = listSaver<ReportPeriodState, Long>(
             state.end?.toEpochDays() ?: Long.MIN_VALUE,
         )
     },
-    restore = { values ->
-        ReportPeriodState(
-            preset = ReportPreset.entries[values[0].toInt()],
-            start = values[1].takeIf { it != Long.MIN_VALUE }?.let(LocalDate::fromEpochDays),
-            end = values[2].takeIf { it != Long.MIN_VALUE }?.let(LocalDate::fromEpochDays),
-        )
-    },
+    restore = ::restoreReportPeriodState,
 )
+
+/**
+ * Rebuilds the period from a saved list.
+ *
+ * A saved ordinal can be stale after an enum rename or a corrupt bundle, so an
+ * unknown value falls back to the default period instead of crashing the
+ * screen on restore.
+ */
+internal fun restoreReportPeriodState(values: List<Long>): ReportPeriodState {
+    val preset = values.getOrNull(0)
+        ?.takeIf { it in 0..Int.MAX_VALUE.toLong() }
+        ?.toInt()
+        ?.let { ordinal -> ReportPreset.entries.getOrNull(ordinal) }
+        ?: ReportPeriodState().preset
+    val start = values.getOrNull(1)
+        ?.takeIf { it != Long.MIN_VALUE }
+        ?.let(LocalDate::fromEpochDays)
+    val end = values.getOrNull(2)
+        ?.takeIf { it != Long.MIN_VALUE }
+        ?.let(LocalDate::fromEpochDays)
+    return ReportPeriodState(preset = preset, start = start, end = end)
+}
