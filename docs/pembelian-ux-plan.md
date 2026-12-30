@@ -724,28 +724,31 @@ bukan melebar penuh. Daftar tetap satu kolom; dua kolom membuat urutan
   `mutableStateMapOf<String, Boolean>` atau `Set<String>` yang di-`remember` /
   `rememberSaveable`, bukan state per baris di dalam item.
 - Jangan menghitung ulang harga semua baris tiap centang. Harga datang dari
-  hasil satu query saran per produk yang dijalankan sekali saat daftar dimuat
-  (atau sekaligus lewat satu query batch, lihat §9.3), bukan per ketukan.
-- Lookup dijalankan lazy: hanya baris yang benar-benar dikomposisi `LazyColumn`
-  yang memanggil saran harga, lalu hasilnya di-cache per `(produk, satuan)`.
-  Katalog 200 baris karenanya tidak lagi memicu 200 query saat sheet dibuka.
-- Angka terukur 2026-12-30 (`PurchaseItemPickerSheetTest`, host Robolectric):
-  **10 lookup** untuk 200 produk saat dibuka; jalur eager lama 200 lookup.
-- Angka terukur di perangkat (`PurchasePerformanceDeviceTest`, emulator
-  `KartaTablet_API34`, arm64): buka sheet **10 lookup / 1,6 dtk**; satu lookup
-  Rust nyata (8 baris riwayat per produk) p50 **2,2-3,9 ms**, p95 <= 5,8 ms.
-  Setelah 8 swipe sampai ujung daftar, lookup bertambah **190**, jadi menjelajah
-  seluruh 200 baris tetap ~200 query seperti jalur lama. Lazy hanya menunda,
-  bukan menggabungkan.
-- Batas yang masih ada: satu baris yang dikomposisi tetap memanggil satu FFI
-  yang membuka file SQLite read-only sendiri. Perbaikan berikutnya adalah satu
-  query batch per jendela baris terlihat (Rust `suggest_purchase_prices_from_db`
-  + satu prepared statement), bukan menyalin logika pemilihan pemasok ke Kotlin.
-- Angka frame dari emulator: buka sheet 89 frame, 9% janky, p50 23 ms; scroll 44
-  frame, 45,5% janky, p90 400 ms. Emulator memakai renderer software dan hanya
-  me-render puluhan frame untuk 8 swipe, jadi angka ini **bukan** klaim performa
-  HP warung; ia dipakai sebagai pembanding regresi. Perangkat fisik
-  (`SM-A176B`) belum terpasang saat pengukuran.
+  saran per `(produk, satuan)` yang di-cache, bukan per ketukan.
+- Lookup dijalankan lazy **dan** digabung: hanya baris yang dikomposisi
+  `LazyColumn` yang meminta harga, lalu request ditampung dan dikirim sebagai
+  satu panggilan batch (`onSuggestPrices`) per jendela 120 ms atau 8 baris.
+  Rust membuka file read-only sekali per batch dan memakai satu prepared
+  statement untuk semua pasangan (`suggest_purchase_prices_from_db`).
+- Hasil terukur 2026-12-30 di emulator `KartaTablet_API34` (arm64, arm64-v8a):
+  - 10 pasangan: jalur per-baris **16,12 ms** vs satu batch **1,95 ms**
+    (p50, 20 sampel) = **88% hemat**.
+  - Buka sheet katalog 200 baris: **10 lookup dalam 2 panggilan batch**,
+    ~0,7-1,7 dtk; jalur per-baris butuh 10 panggilan.
+  - Delapan swipe sampai ujung daftar: **190 lookup dalam 27-33 panggilan
+    batch** (sebelum penggabungan jendela: 136 panggilan). Menjelajah seluruh
+    katalog tetap 190 pasangan unik; yang turun adalah jumlah buka koneksi.
+  - Satu lookup Rust (8 baris riwayat/produk): p50 1,9-2,2 ms, p95 2,6-3,0 ms.
+- Batas yang masih ada: 190 pasangan unik tetap berarti 190 eksekusi statement
+  (satu per pasangan) di dalam satu batch. Bila katalog tumbuh jauh melebihi
+  200 baris, langkah berikutnya adalah satu query `IN (...)` berkelompok,
+  bukan menyalin pemilihan pemasok ke Kotlin.
+- Angka frame dari emulator bukan klaim performa HP warung: buka sheet 42-98
+  frame dengan 6-9% janky (p50 17 ms), scroll 34-84 frame dengan 25-68% janky
+  dan p90 117-450 ms. Emulator memakai renderer software dan hanya me-render
+  puluhan frame untuk 8 swipe; angka dipakai sebagai pembanding regresi.
+  Perangkat fisik (`SM-A176B`) belum terpasang saat pengukuran, jadi klaim
+  FPS di HP warung **belum terverifikasi**.
 - Katalog warung realistis ratusan baris; ini jauh di bawah batas yang butuh
   paging. Bila nanti melewati 2.000 baris, tambahkan paging, bukan sekarang.
 
@@ -1445,6 +1448,30 @@ Aturan kontrak:
 Kenapa keputusan pemilihan ada di Rust: aturan "pemasok sama menang, kalau tidak
 ada pakai yang terbaru" adalah logika bisnis. Kalau ditaruh di Compose, aturan
 itu bercabang dua dengan layar lain yang mungkin memakainya nanti.
+
+#### Varian batch (2026-12-30)
+
+Picker memakai varian batch supaya satu jendela baris tidak membuka file
+read-only berkali-kali:
+
+```rust
+#[uniffi::export]
+pub fn suggest_purchase_prices_from_db(
+    db_path: String,
+    requests: Vec<PriceLookupRequest>,  // product_id + unit
+    supplier_key: String,
+) -> Result<Vec<Option<PriceSuggestion>>, ReportError>
+```
+
+- Hasil selaras indeks dengan `requests`; `null` berarti pasangan itu belum
+  punya riwayat harga.
+- Satu koneksi read-only dan satu prepared statement melayani semua pasangan;
+  aturan pemilihan pemasok tetap sama persis dengan varian tunggal (dijaga
+  test `batch_price_lookup_matches_the_single_lookup_for_every_pair`).
+- `Vec` kosong mengembalikan `Vec` kosong tanpa membuka database. Tabel
+  pembelian yang belum ada mengembalikan semua `null`, bukan error.
+- Varian tunggal tetap ada karena form memakainya setelah baris dipilih dan
+  satuan/pemasok berubah; ia sekarang hanya membungkus batch berisi satu item.
 
 ### 9.4 Yang tetap di Kotlin
 

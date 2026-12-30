@@ -18,6 +18,7 @@ import id.warung.monitor.core.database.PurchaseEntity
 import id.warung.monitor.core.database.PurchaseItemEntity
 import id.warung.monitor.data.RustPurchaseEngine
 import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.PriceLookup
 import id.warung.monitor.feature.order.domain.PurchaseFormState
 import id.warung.monitor.feature.order.ui.PurchaseFormScreen
 import java.io.File
@@ -82,7 +83,8 @@ class PurchasePerformanceDeviceTest {
             engine.suggestPriceFromDb(dbPath, "p$index", "kg", SUPPLIER)
             System.nanoTime() - started
         }
-        val report = describe("rust-lookup", nanos)
+        var report = describe("rust-lookup", nanos)
+        report += "\n" + measureBatchSavings(engine, dbPath)
         record(report)
         assertTrue(
             "lookup p95 too slow: $report",
@@ -97,6 +99,7 @@ class PurchasePerformanceDeviceTest {
         val dbPath = context.getDatabasePath(databaseName).path
         val engine = RustPurchaseEngine()
         val lookups = AtomicInteger()
+        val batchCalls = AtomicInteger()
 
         composeRule.setContent {
             PurchaseFormScreen(
@@ -112,6 +115,17 @@ class PurchasePerformanceDeviceTest {
                         engine.suggestPriceFromDb(dbPath, productId, unit, supplierKey)
                     }
                 },
+                onSuggestPrices = { requests, supplierKey ->
+                    batchCalls.incrementAndGet()
+                    lookups.addAndGet(requests.size)
+                    withContext(Dispatchers.Default) {
+                        engine.suggestPricesFromDb(
+                            dbPath,
+                            requests.map { PriceLookup(it.productId, it.unit) },
+                            supplierKey,
+                        )
+                    }
+                },
             )
         }
         composeRule.waitForIdle()
@@ -122,6 +136,7 @@ class PurchasePerformanceDeviceTest {
         composeRule.waitForIdle()
         val openMs = (System.nanoTime() - openStarted) / 1_000_000.0
         val openLookups = lookups.get()
+        val openBatches = batchCalls.get()
         val openStats = collectFrameStats()
 
         shell("dumpsys gfxinfo $PACKAGE reset")
@@ -138,8 +153,9 @@ class PurchasePerformanceDeviceTest {
             appendLine(
                 String.format(
                     Locale.US,
-                    "open lookups=%d wall=%.1fms (eager path would be %d lookups)",
+                    "open lookups=%d batch_calls=%d wall=%.1fms (per-row path would be %d lookups)",
                     openLookups,
+                    openBatches,
                     openMs,
                     CATALOG_SIZE,
                 ),
@@ -148,9 +164,10 @@ class PurchasePerformanceDeviceTest {
             appendLine(
                 String.format(
                     Locale.US,
-                    "scroll swipes=%d lookups=%d wall=%.1fms",
+                    "scroll swipes=%d lookups=%d batch_calls=%d wall=%.1fms",
                     SCROLLS,
                     scrollLookups,
+                    batchCalls.get() - openBatches,
                     scrollMs,
                 ),
             )
@@ -208,6 +225,41 @@ class PurchasePerformanceDeviceTest {
             java.io.ByteArrayOutputStream().also { bytes -> stream.copyTo(bytes) }
                 .toString(Charsets.UTF_8.name())
         }
+    }
+
+    /**
+     * Compares N single lookups with one batch lookup of the same N pairs.
+     *
+     * Both paths exist in the app (batch for the picker, single for the form's
+     * post-selection suggestion), so the difference is the connection and
+     * `has_table` cost that a batch amortises.
+     */
+    private fun measureBatchSavings(engine: RustPurchaseEngine, dbPath: String): String {
+        val pairs = (0 until BATCH_PAIRS).map { PriceLookup("p$it", "kg") }
+        repeat(5) {
+            pairs.forEach { engine.suggestPriceFromDb(dbPath, it.productId, it.unit, SUPPLIER) }
+            engine.suggestPricesFromDb(dbPath, pairs, SUPPLIER)
+        }
+        val singleNanos = LongArray(BATCH_SAMPLES) {
+            val started = System.nanoTime()
+            pairs.forEach { engine.suggestPriceFromDb(dbPath, it.productId, it.unit, SUPPLIER) }
+            System.nanoTime() - started
+        }
+        val batchNanos = LongArray(BATCH_SAMPLES) {
+            val started = System.nanoTime()
+            engine.suggestPricesFromDb(dbPath, pairs, SUPPLIER)
+            System.nanoTime() - started
+        }
+        val single = percentile(singleNanos.sortedArray(), 50) / 1_000_000.0
+        val batch = percentile(batchNanos.sortedArray(), 50) / 1_000_000.0
+        return String.format(
+            Locale.US,
+            "batch-vs-single pairs=%d single_p50=%.2fms batch_p50=%.2fms saved=%.0f%%",
+            BATCH_PAIRS,
+            single,
+            batch,
+            if (single > 0.0) (1.0 - batch / single) * 100.0 else 0.0,
+        )
     }
 
     private fun seedPurchases(db: MonitorDatabase, products: Int) {
@@ -327,5 +379,7 @@ class PurchasePerformanceDeviceTest {
         const val SCROLLS = 8
         const val SUPPLIER = "toko-sinar"
         const val FRAME_BUDGET_NANOS = 16_666_667L
+        const val BATCH_PAIRS = 10
+        const val BATCH_SAMPLES = 20
     }
 }
