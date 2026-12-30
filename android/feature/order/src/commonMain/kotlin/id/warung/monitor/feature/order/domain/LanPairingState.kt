@@ -43,7 +43,7 @@ class LanPairingState(
         data object Closed : PairResult
     }
 
-    private val lock = Any()
+    private val lock = PlatformLock()
     private var code = ""
     private var issuedAtMillis = 0L
     private var attempts = 0
@@ -58,7 +58,7 @@ class LanPairingState(
      * lagi" on the screen must produce a code the next sender can actually
      * pair with, not a listener that refuses every attempt.
      */
-    fun issueCode(): Snapshot = synchronized(lock) {
+    fun issueCode(): Snapshot = lock.withLock {
         code = newCode()
         issuedAtMillis = now()
         attempts = 0
@@ -68,10 +68,10 @@ class LanPairingState(
         snapshotLocked()
     }
 
-    fun snapshot(): Snapshot = synchronized(lock) { snapshotLocked() }
+    fun snapshot(): Snapshot = lock.withLock { snapshotLocked() }
 
     /** True once the listener must stop accepting connections. */
-    val isClosed: Boolean get() = synchronized(lock) { closed }
+    val isClosed: Boolean get() = lock.withLock { closed }
 
     /**
      * Checks a typed code.
@@ -79,11 +79,13 @@ class LanPairingState(
      * The last allowed wrong code closes the session: [FAILED_ATTEMPTS_LIMIT]
      * is enforced here so the server and the tests cannot disagree.
      */
-    fun pair(candidate: String, atMillis: Long = now()): PairResult = synchronized(lock) {
+    fun pair(candidate: String, atMillis: Long = now()): PairResult =
+        lock.withLock { pairLocked(candidate, atMillis) }
+
+    private fun pairLocked(candidate: String, atMillis: Long): PairResult {
         if (closed) return PairResult.Closed
         val issued = issuedAtMillis
-        val expired = isPastTtl(issued, atMillis)
-        if (expired) return PairResult.Expired
+        if (isPastTtl(issued, atMillis)) return PairResult.Expired
         if (!LanTransferProtocol.isValidPairingCode(candidate) || candidate != code) {
             attempts += 1
             if (attempts >= LanTransferProtocol.MAX_PAIR_ATTEMPTS) {
@@ -95,7 +97,10 @@ class LanPairingState(
         val issuedToken = newToken()
         token = issuedToken
         uploaded = false
-        PairResult.Paired(issuedToken, expiresAtMillis = issued + LanTransferProtocol.CODE_TTL_MILLIS)
+        return PairResult.Paired(
+            issuedToken,
+            expiresAtMillis = issued + LanTransferProtocol.CODE_TTL_MILLIS,
+        )
     }
 
     /**
@@ -104,15 +109,14 @@ class LanPairingState(
      * Accepts `Bearer <token>` only; the comparison is a plain equality over
      * a 256-bit value, and a used token is gone, not just flagged.
      */
-    fun authorize(authorization: String?): Boolean = synchronized(lock) {
-        val expected = token ?: return false
+    fun authorize(authorization: String?): Boolean = lock.withLock {
+        val expected = token
         val presented = authorization
             ?.trim()
             ?.takeIf { it.startsWith(BEARER_PREFIX, ignoreCase = true) }
             ?.substring(BEARER_PREFIX.length)
             ?.trim()
-            ?: return false
-        presented == expected
+        expected != null && presented == expected
     }
 
     /**
@@ -122,24 +126,24 @@ class LanPairingState(
      * can be retried with the same session, but a successful upload can only
      * be replaced by pairing again.
      */
-    fun claimUpload(): Boolean = synchronized(lock) {
-        if (token == null || uploaded) return false
-        uploaded = true
-        true
+    fun claimUpload(): Boolean = lock.withLock {
+        val available = token != null && !uploaded
+        if (available) uploaded = true
+        available
     }
 
-    fun clearUpload() = synchronized(lock) {
+    fun clearUpload() = lock.withLock {
         uploaded = false
     }
 
     /** Drops the token; both endpoints answer 401 afterwards. */
-    fun revoke() = synchronized(lock) {
+    fun revoke() = lock.withLock {
         token = null
         uploaded = false
     }
 
     /** Closes the session after too many wrong codes or when the screen leaves. */
-    fun close() = synchronized(lock) {
+    fun close() = lock.withLock {
         closed = true
         token = null
         uploaded = false
