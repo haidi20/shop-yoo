@@ -163,6 +163,39 @@ class LanTransferScreenTest {
     }
 
     @Test
+    fun a_failed_receive_offers_a_new_code_button() {
+        var newCode = 0
+        composeRule.setContent {
+            LanTransferScreen(
+                tab = LanTab.Terima,
+                send = LanSendState.Idle(),
+                receive = LanReceiveState.Failed("Kiriman terputus, ulangi dari HP pengirim"),
+                receiveAddress = "192.168.1.24:51234",
+                receivePolicy = TransferConflictPolicy.UpdateIfNewer,
+                importing = false,
+                onlyCurrentPeriod = false,
+                darkTheme = true,
+                onTabChange = {},
+                onBack = {},
+                onSearch = {},
+                onSelectPeer = {},
+                onManualAddress = {},
+                onCodeChange = {},
+                onConnect = {},
+                onOnlyCurrentPeriodChange = {},
+                onCancelSend = {},
+                onReceiveNewCode = { newCode += 1 },
+                onPolicyChange = {},
+                onImport = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("lan-new-code").performClick()
+
+        assertEquals(1, newCode)
+    }
+
+    @Test
     fun a_done_import_reports_every_count_in_indonesian() {
         setScreen(
             tab = LanTab.Terima,

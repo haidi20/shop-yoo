@@ -367,7 +367,11 @@ private fun ReceiveTab(
         }
         is LanReceiveState.Failed -> {
             ErrorText(state.message, colors)
-            Hint("Minta HP pengirim mengirim ulang; sesi masih terbuka.", colors)
+            Hint(
+                "Minta HP pengirim mengirim ulang; bila masih gagal, buat kode baru.",
+                colors,
+            )
+            SecondaryButton("Kode baru", colors, "lan-new-code", onNewCode)
         }
         LanReceiveState.Closed -> {
             ErrorText("Sesi terlalu banyak percobaan atau sudah ditutup.", colors)
