@@ -115,7 +115,16 @@ fun LanTransferRoute(
     // server, revokes the token, and deletes any file still waiting.
     LaunchedEffect(tab, receiveServer) {
         if (tab != LanTab.Terima || receiveServer == null) return@LaunchedEffect
-        val port = receiveServer.start()
+        val port = try {
+            receiveServer.start()
+        } catch (error: Exception) {
+            // Binding can fail (port exhaustion, engine refused). Show it
+            // instead of letting the exception leave the effect silently.
+            receiveState = LanReceiveState.Failed(
+                "Tidak bisa membuka penerima di jaringan ini. Coba lagi.",
+            )
+            return@LaunchedEffect
+        }
         val address = discovery.localIpv4()
         receiveAddress = if (address == null) "Port $port" else "$address:$port"
         val advertised = discovery.register(
