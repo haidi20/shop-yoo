@@ -134,6 +134,12 @@ Catatan tool: `android` CLI sudah terpasang di
 | --- | --- |
 | `gitpush` | **Setiap task selesai**: satu task = satu commit (lihat §4 butir 11) |
 | `find-skills` | Butuh skill baru yang belum terpasang |
+| `benchmark-optimization-loop` | Tugas perbaikan yang butuh loop terukur: baseline, satu hipotesis per varian, batas anggaran, promosi hanya hasil yang lolos gate |
+| `loop-design-check` | Merancang atau mereview loop/skrip berulang: cek tujuan yang bisa diverifikasi mesin, batas "yang tidak boleh dilakukan", retry cap, dan titik eskalasi ke manusia |
+
+Kedua skill loop terpasang sebagai skill proyek di `.agents/skills/` dan dipin lewat
+`skills-lock.json` (sumber `affaan-m/ECC`, commit `d2e4edd`). Jangan mengubah isinya
+secara lokal tanpa menaikkan pin; `npx skills update` akan menimpa edit lokal.
 
 Aturan pemakaian:
 

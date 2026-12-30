@@ -1,0 +1,21 @@
+{
+  "skills": {
+    "benchmark-optimization-loop": {
+      "commit": "d2e4edd648dd8b58386ffdcb821246eb4de66169",
+      "computedHash": "e5b73c06cb6f6a9dcfa112fa60f04a1d0a69690e0cd3b6e2e4f5916b47cd5234",
+      "installMode": "copy",
+      "skillPath": "skills/benchmark-optimization-loop/SKILL.md",
+      "source": "affaan-m/ECC",
+      "sourceType": "github"
+    },
+    "loop-design-check": {
+      "commit": "d2e4edd648dd8b58386ffdcb821246eb4de66169",
+      "computedHash": "2eb0e3b9aa176368aa13374dd9332400850c3a0d8b7aed3b17cc5aeb540d6cfa",
+      "installMode": "copy",
+      "skillPath": "skills/loop-design-check/SKILL.md",
+      "source": "affaan-m/ECC",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
