@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.warung.monitor.feature.order.data.ImportOutcome
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.domain.LanPairingState
@@ -72,11 +72,16 @@ fun LanTransferRoute(
             )
         }
     }
-    val sendState by (sendController?.state ?: remember {
+    // Same lifecycle rule as the other order screens: the upload state stops
+    // updating while the screen is not visible instead of recomposing behind
+    // a different destination.
+    val fallbackSendState = remember {
         kotlinx.coroutines.flow.MutableStateFlow(
             id.warung.monitor.feature.order.domain.LanSendState.Idle(),
         )
-    }).collectAsState()
+    }
+    val sendState by (sendController?.state ?: fallbackSendState)
+        .collectAsStateWithLifecycle()
 
     // The receiver needs the same repository; without it the Terima tab can
     // only explain that the report engine is unavailable.
