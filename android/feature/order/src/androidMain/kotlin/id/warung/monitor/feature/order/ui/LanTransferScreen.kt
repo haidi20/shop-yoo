@@ -373,6 +373,14 @@ private fun ReceiveTab(
                     colors,
                 )
             }
+            state.importError?.let { message ->
+                ErrorText(message, colors)
+                Hint(
+                    "Berkas masih tersimpan di HP ini. Tekan Impor lagi untuk melanjutkan; " +
+                        "data yang sudah masuk tidak digandakan.",
+                    colors,
+                )
+            }
         }
         is LanReceiveState.Done -> {
             SuccessTitle("Impor selesai", colors)

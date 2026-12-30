@@ -42,11 +42,18 @@ sealed interface LanReceiveState {
     /** A body is being copied into the cache. */
     data object Uploading : LanReceiveState
 
-    /** Rust accepted the file; the cashier chooses the policy and imports. */
+    /**
+     * Rust accepted the file; the cashier chooses the policy and imports.
+     *
+     * [importError] is set when a write failed mid-import. The file stays
+     * pending on purpose: committed batches are idempotent upserts and the
+     * session continues from the acknowledged prefix, so "Impor lagi" is safe.
+     */
     data class Ready(
         val preview: TransferPreview,
         val policy: TransferConflictPolicy,
         val source: String,
+        val importError: String? = null,
     ) : LanReceiveState
 
     /** The import finished; the token is revoked and the code is used up. */
@@ -217,6 +224,20 @@ class LanReceiveServer(
     }
 
     /**
+     * The import could not be written; the preview stays on screen with the
+     * error so the cashier can retry instead of re-sending the file.
+     */
+    fun markImportFailed(message: String) = synchronized(lock) {
+        val upload = pending ?: return@synchronized
+        mutableState.value = LanReceiveState.Ready(
+            preview = upload.preview,
+            policy = upload.policy,
+            source = upload.source,
+            importError = message,
+        )
+    }
+
+    /**
      * Recomputes the preview under a new conflict policy.
      *
      * Only the preview changes: the file, the session, and the token stay
@@ -254,8 +275,24 @@ class LanReceiveServer(
         }
     }
 
-    /** Issues a fresh code and resets the attempt counter. */
-    fun newCode() {
+    /**
+     * Issues a fresh code and resets the attempt counter.
+     *
+     * A new code starts a new session: a file still waiting for the previous
+     * code is dropped, otherwise the next sender would be refused `409 busy`
+     * with no way to clear it short of leaving the screen.
+     */
+    fun newCode(dropPending: Boolean = false) {
+        synchronized(lock) {
+            // Only an explicit "Kode baru"/"Terima lagi" ends the session.
+            // start() re-issuing a code on re-entry must not silently throw
+            // away a file that is still waiting to be imported.
+            if (dropPending) {
+                pending?.let(::releaseLocked)
+                pending = null
+                repreviewSeq += 1
+            }
+        }
         val snapshot = pairing.issueCode()
         mutableState.value = LanReceiveState.Waiting(snapshot.code, snapshot.expiresAtMillis)
     }

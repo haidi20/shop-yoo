@@ -141,6 +141,26 @@ class LanTransferScreenTest {
     }
 
     @Test
+    fun a_failed_write_keeps_the_import_button_available_with_the_message() {
+        var imported = 0
+        setScreen(
+            tab = LanTab.Terima,
+            receive = LanReceiveState.Ready(
+                preview = preview(insert = 3, update = 1, error = 0),
+                policy = TransferConflictPolicy.UpdateIfNewer,
+                source = "kirim",
+                importError = "Gagal menyimpan data",
+            ),
+            onImport = { imported += 1 },
+        )
+
+        composeRule.onNodeWithText("Gagal menyimpan data").assertExists()
+        composeRule.onNodeWithTag("lan-import-button").assertIsEnabled().performClick()
+
+        assertEquals(1, imported)
+    }
+
+    @Test
     fun the_import_button_waits_while_the_new_policy_is_being_previewed() {
         var imported = 0
         setScreen(

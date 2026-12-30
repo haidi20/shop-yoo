@@ -474,6 +474,71 @@ class LanReceiveServerTest {
     }
 
     @Test
+    fun an_explicit_new_code_drops_the_waiting_file_so_the_next_sender_is_not_busy(
+    ) = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+            val pending = assertNotNull(server.pendingUpload())
+
+            server.newCode(dropPending = true)
+
+            assertNull(server.pendingUpload())
+            assertTrue(!pending.file.exists())
+            assertTrue(server.state.value is LanReceiveState.Waiting)
+
+            // A fresh pairing may upload again: no leftover 409 busy.
+            val nextToken = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, nextToken, VALID_PAYLOAD).status)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun re_entering_the_tab_keeps_the_waiting_file() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+            val pending = assertNotNull(server.pendingUpload())
+
+            // start() re-issues a code on re-entry; that must not throw away
+            // a file the cashier has not imported yet.
+            server.start()
+
+            assertEquals(pending, server.pendingUpload())
+            assertTrue(pending.file.exists())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun a_failed_write_keeps_the_preview_and_the_file_for_a_retry() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+            val pending = assertNotNull(server.pendingUpload())
+
+            server.markImportFailed("Gagal menyimpan data")
+
+            val ready = server.state.value as LanReceiveState.Ready
+            assertEquals("Gagal menyimpan data", ready.importError)
+            assertEquals(pending.preview.counts, ready.preview.counts)
+            assertEquals(pending, server.pendingUpload())
+            assertTrue(pending.file.exists())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun pause_closes_the_socket_and_a_later_start_binds_a_new_port() = runTest {
         val server = server()
         val firstPort = server.start()

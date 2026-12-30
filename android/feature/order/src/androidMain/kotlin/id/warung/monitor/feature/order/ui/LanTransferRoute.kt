@@ -220,8 +220,14 @@ fun LanTransferRoute(
                         server.markFailed("Impor dibatalkan")
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Leaving the screen: the file is released by shutdown().
+                throw cancelled
             } catch (error: Exception) {
-                server.markFailed(error.toUserMessage("Gagal menyimpan data"))
+                // Keep the preview and the pending file so "Impor lagi" can
+                // resume from the acknowledged prefix instead of making the
+                // cashier walk back to the other phone and re-send.
+                server.markImportFailed(error.toUserMessage("Gagal menyimpan data"))
             } finally {
                 importing = false
             }
@@ -297,7 +303,10 @@ fun LanTransferRoute(
                         val address = discovery.localIpv4()
                         receiveAddress = if (address == null) "Port $port" else "$address:$port"
                     } else {
-                        server.newCode()
+                        // Explicit new session: drop any file still waiting
+                        // for the old code, or the next sender is refused
+                        // "busy" with no way to clear it from this screen.
+                        server.newCode(dropPending = true)
                     }
                 }
             }
