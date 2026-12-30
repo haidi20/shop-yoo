@@ -243,6 +243,41 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_CLONE_IMPORTSESSION
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_CLONE_IMPORTSESSION
+uint64_t uniffi_report_ffi_fn_clone_importsession(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FREE_IMPORTSESSION
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FREE_IMPORTSESSION
+void uniffi_report_ffi_fn_free_importsession(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_CONSTRUCTOR_IMPORTSESSION_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_CONSTRUCTOR_IMPORTSESSION_OPEN
+uint64_t uniffi_report_ffi_fn_constructor_importsession_open(RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_ACKNOWLEDGE
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_ACKNOWLEDGE
+void uniffi_report_ffi_fn_method_importsession_acknowledge(uint64_t ptr, uint32_t rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_NEXT_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_NEXT_BATCH
+RustBuffer uniffi_report_ffi_fn_method_importsession_next_batch(uint64_t ptr, uint32_t max_rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_PREVIEW
+RustBuffer uniffi_report_ffi_fn_method_importsession_preview(uint64_t ptr, RustBuffer db_path, RustBuffer policy, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_METHOD_IMPORTSESSION_SUMMARY
+RustBuffer uniffi_report_ffi_fn_method_importsession_summary(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_DB_SUMMARY
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_DB_SUMMARY
 RustBuffer uniffi_report_ffi_fn_func_report_db_summary(RustBuffer db_path, int64_t start_millis, int64_t end_millis, RustBuffer zone_id, RustCallStatus *_Nonnull out_status
@@ -251,6 +286,11 @@ RustBuffer uniffi_report_ffi_fn_func_report_db_summary(RustBuffer db_path, int64
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_FFI_PROBE
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_REPORT_FFI_PROBE
 RustBuffer uniffi_report_ffi_fn_func_report_ffi_probe(RustBuffer zone_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_OPEN_IMPORT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_OPEN_IMPORT_BYTES
+uint64_t uniffi_report_ffi_fn_func_open_import_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_REPORT_FFI_RUSTBUFFER_ALLOC
@@ -522,6 +562,42 @@ uint16_t uniffi_report_ffi_checksum_func_report_db_summary(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_FFI_PROBE
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_FFI_PROBE
 uint16_t uniffi_report_ffi_checksum_func_report_ffi_probe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_OPEN_IMPORT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_OPEN_IMPORT_BYTES
+uint16_t uniffi_report_ffi_checksum_func_open_import_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_ACKNOWLEDGE
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_ACKNOWLEDGE
+uint16_t uniffi_report_ffi_checksum_method_importsession_acknowledge(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_NEXT_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_NEXT_BATCH
+uint16_t uniffi_report_ffi_checksum_method_importsession_next_batch(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_PREVIEW
+uint16_t uniffi_report_ffi_checksum_method_importsession_preview(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_METHOD_IMPORTSESSION_SUMMARY
+uint16_t uniffi_report_ffi_checksum_method_importsession_summary(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_CONSTRUCTOR_IMPORTSESSION_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_CONSTRUCTOR_IMPORTSESSION_OPEN
+uint16_t uniffi_report_ffi_checksum_constructor_importsession_open(void
     
 );
 #endif

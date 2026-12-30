@@ -481,6 +481,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
+    typealias FfiType = Int32
+    typealias SwiftType = Int32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int32, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -506,6 +522,46 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
     }
 
     public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterBool : FfiConverter {
+    typealias FfiType = Int8
+    typealias SwiftType = Bool
+
+    public static func lift(_ value: Int8) throws -> Bool {
+        return value != 0
+    }
+
+    public static func lower(_ value: Bool) -> Int8 {
+        return value ? 1 : 0
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Bool, into buf: inout [UInt8]) {
         writeInt(&buf, lower(value))
     }
 }
@@ -555,6 +611,219 @@ fileprivate struct FfiConverterString: FfiConverter {
         writeBytes(&buf, value.utf8)
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
+
+
+
+/**
+ * One import run, opened from a file already copied to the app cache.
+ */
+public protocol ImportSessionProtocol: AnyObject, Sendable {
+    
+    /**
+     * Confirms that the caller committed the last batch of `rows`.
+     */
+    func acknowledge(rows: UInt32) throws 
+    
+    /**
+     * Next batch to write, or `None` when the file is done.
+     */
+    func nextBatch(maxRows: UInt32) throws  -> TransferBatch?
+    
+    /**
+     * Validates every line against the database without writing anything.
+     */
+    func preview(dbPath: String, policy: ConflictPolicy) throws  -> TransferPreview
+    
+    /**
+     * Tally so far.
+     */
+    func summary()  -> TransferSummary
+    
+}
+/**
+ * One import run, opened from a file already copied to the app cache.
+ */
+open class ImportSession: ImportSessionProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_report_ffi_fn_clone_importsession(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_report_ffi_fn_free_importsession(handle, $0) }
+    }
+
+    
+    /**
+     * Opens and verifies a backup file; the database is not touched yet.
+     */
+public static func `open`(path: String)throws  -> ImportSession  {
+    return try  FfiConverterTypeImportSession_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_constructor_importsession_open(
+        FfiConverterString.lower(path),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Confirms that the caller committed the last batch of `rows`.
+     */
+open func acknowledge(rows: UInt32)throws   {try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_method_importsession_acknowledge(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(rows),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Next batch to write, or `None` when the file is done.
+     */
+open func nextBatch(maxRows: UInt32)throws  -> TransferBatch?  {
+    return try  FfiConverterOptionTypeTransferBatch.lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_method_importsession_next_batch(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(maxRows),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Validates every line against the database without writing anything.
+     */
+open func preview(dbPath: String, policy: ConflictPolicy)throws  -> TransferPreview  {
+    return try  FfiConverterTypeTransferPreview_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_method_importsession_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(dbPath),
+        FfiConverterTypeConflictPolicy_lower(policy),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Tally so far.
+     */
+open func summary() -> TransferSummary  {
+    return try!  FfiConverterTypeTransferSummary_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_method_importsession_summary(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImportSession: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ImportSession
+
+    public static func lift(_ handle: UInt64) throws -> ImportSession {
+        return ImportSession(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ImportSession) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImportSession {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ImportSession, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImportSession_lift(_ handle: UInt64) throws -> ImportSession {
+    return try FfiConverterTypeImportSession.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImportSession_lower(_ value: ImportSession) -> UInt64 {
+    return FfiConverterTypeImportSession.lower(value)
+}
+
+
 
 
 /**
@@ -634,6 +903,2587 @@ public func FfiConverterTypeReportDbSummary_lift(_ buf: RustBuffer) throws -> Re
 public func FfiConverterTypeReportDbSummary_lower(_ value: ReportDbSummary) -> RustBuffer {
     return FfiConverterTypeReportDbSummary.lower(value)
 }
+
+
+/**
+ * One batch the caller must write, then acknowledge.
+ */
+public struct TransferBatch: Equatable, Hashable {
+    /**
+     * Rows to write, in the order Rust decided.
+     */
+    public var entries: [TransferEntry]
+    /**
+     * Rows skipped; nothing to write for them.
+     */
+    public var skipped: UInt32
+    /**
+     * 1-based last line covered.
+     */
+    public var lastLine: UInt32
+    /**
+     * Whether this is the last batch.
+     */
+    public var finished: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Rows to write, in the order Rust decided.
+         */entries: [TransferEntry], 
+        /**
+         * Rows skipped; nothing to write for them.
+         */skipped: UInt32, 
+        /**
+         * 1-based last line covered.
+         */lastLine: UInt32, 
+        /**
+         * Whether this is the last batch.
+         */finished: Bool) {
+        self.entries = entries
+        self.skipped = skipped
+        self.lastLine = lastLine
+        self.finished = finished
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferBatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferBatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferBatch {
+        return
+            try TransferBatch(
+                entries: FfiConverterSequenceTypeTransferEntry.read(from: &buf), 
+                skipped: FfiConverterUInt32.read(from: &buf), 
+                lastLine: FfiConverterUInt32.read(from: &buf), 
+                finished: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferBatch, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeTransferEntry.write(value.entries, into: &buf)
+        FfiConverterUInt32.write(value.skipped, into: &buf)
+        FfiConverterUInt32.write(value.lastLine, into: &buf)
+        FfiConverterBool.write(value.finished, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferBatch_lift(_ buf: RustBuffer) throws -> TransferBatch {
+    return try FfiConverterTypeTransferBatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferBatch_lower(_ value: TransferBatch) -> RustBuffer {
+    return FfiConverterTypeTransferBatch.lower(value)
+}
+
+
+/**
+ * One row of `camera_profiles`.
+ */
+public struct TransferCameraProfile: Equatable, Hashable {
+    /**
+     * Primary key.
+     */
+    public var id: String
+    /**
+     * Label.
+     */
+    public var label: String
+    /**
+     * `demo`, `video`, or `rtsp`.
+     */
+    public var sourceType: String
+    /**
+     * Host, never a full URL.
+     */
+    public var host: String?
+    /**
+     * Port.
+     */
+    public var port: Int64?
+    /**
+     * Stream path.
+     */
+    public var streamPath: String?
+    /**
+     * Username, never the password.
+     */
+    public var username: String?
+    /**
+     * UTC epoch millis.
+     */
+    public var createdAt: Int64
+    /**
+     * UTC epoch millis.
+     */
+    public var updatedAt: Int64
+    /**
+     * UTC epoch millis.
+     */
+    public var lastOpenedAt: Int64?
+    /**
+     * Whether monitoring is on.
+     */
+    public var monitoringEnabled: Bool
+    /**
+     * ONVIF device id.
+     */
+    public var deviceId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Primary key.
+         */id: String, 
+        /**
+         * Label.
+         */label: String, 
+        /**
+         * `demo`, `video`, or `rtsp`.
+         */sourceType: String, 
+        /**
+         * Host, never a full URL.
+         */host: String?, 
+        /**
+         * Port.
+         */port: Int64?, 
+        /**
+         * Stream path.
+         */streamPath: String?, 
+        /**
+         * Username, never the password.
+         */username: String?, 
+        /**
+         * UTC epoch millis.
+         */createdAt: Int64, 
+        /**
+         * UTC epoch millis.
+         */updatedAt: Int64, 
+        /**
+         * UTC epoch millis.
+         */lastOpenedAt: Int64?, 
+        /**
+         * Whether monitoring is on.
+         */monitoringEnabled: Bool, 
+        /**
+         * ONVIF device id.
+         */deviceId: String?) {
+        self.id = id
+        self.label = label
+        self.sourceType = sourceType
+        self.host = host
+        self.port = port
+        self.streamPath = streamPath
+        self.username = username
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lastOpenedAt = lastOpenedAt
+        self.monitoringEnabled = monitoringEnabled
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferCameraProfile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferCameraProfile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferCameraProfile {
+        return
+            try TransferCameraProfile(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                sourceType: FfiConverterString.read(from: &buf), 
+                host: FfiConverterOptionString.read(from: &buf), 
+                port: FfiConverterOptionInt64.read(from: &buf), 
+                streamPath: FfiConverterOptionString.read(from: &buf), 
+                username: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                lastOpenedAt: FfiConverterOptionInt64.read(from: &buf), 
+                monitoringEnabled: FfiConverterBool.read(from: &buf), 
+                deviceId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferCameraProfile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.sourceType, into: &buf)
+        FfiConverterOptionString.write(value.host, into: &buf)
+        FfiConverterOptionInt64.write(value.port, into: &buf)
+        FfiConverterOptionString.write(value.streamPath, into: &buf)
+        FfiConverterOptionString.write(value.username, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.lastOpenedAt, into: &buf)
+        FfiConverterBool.write(value.monitoringEnabled, into: &buf)
+        FfiConverterOptionString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCameraProfile_lift(_ buf: RustBuffer) throws -> TransferCameraProfile {
+    return try FfiConverterTypeTransferCameraProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCameraProfile_lower(_ value: TransferCameraProfile) -> RustBuffer {
+    return FfiConverterTypeTransferCameraProfile.lower(value)
+}
+
+
+/**
+ * The one-row `catalog_meta` marker.
+ */
+public struct TransferCatalogMeta: Equatable, Hashable {
+    /**
+     * Singleton id.
+     */
+    public var id: Int64
+    /**
+     * Whether the default catalog was seeded.
+     */
+    public var seeded: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Singleton id.
+         */id: Int64, 
+        /**
+         * Whether the default catalog was seeded.
+         */seeded: Bool) {
+        self.id = id
+        self.seeded = seeded
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferCatalogMeta: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferCatalogMeta: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferCatalogMeta {
+        return
+            try TransferCatalogMeta(
+                id: FfiConverterInt64.read(from: &buf), 
+                seeded: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferCatalogMeta, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterBool.write(value.seeded, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCatalogMeta_lift(_ buf: RustBuffer) throws -> TransferCatalogMeta {
+    return try FfiConverterTypeTransferCatalogMeta.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCatalogMeta_lower(_ value: TransferCatalogMeta) -> RustBuffer {
+    return FfiConverterTypeTransferCatalogMeta.lower(value)
+}
+
+
+/**
+ * One row of `catalog_products`.
+ */
+public struct TransferCatalogProduct: Equatable, Hashable {
+    /**
+     * Primary key.
+     */
+    public var id: String
+    /**
+     * Display name.
+     */
+    public var name: String
+    /**
+     * Optional subtitle.
+     */
+    public var subtitle: String?
+    /**
+     * Price in rupiah.
+     */
+    public var price: Int64
+    /**
+     * Badge label.
+     */
+    public var badgeLabel: String
+    /**
+     * First badge color.
+     */
+    public var badgeColor1: Int64
+    /**
+     * Second badge color.
+     */
+    public var badgeColor2: Int64
+    /**
+     * Sort position.
+     */
+    public var position: Int64
+    /**
+     * Whether it appears in the Products report tab.
+     */
+    public var showInReport: Bool
+    /**
+     * Whether it appears on the order form.
+     */
+    public var visibleInOrder: Bool
+    /**
+     * Default unit when added to a purchase.
+     */
+    public var purchaseUnit: String
+    /**
+     * UTC epoch millis of the last edit.
+     */
+    public var updatedAt: Int64
+    /**
+     * Device that wrote the last edit.
+     */
+    public var deviceId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Primary key.
+         */id: String, 
+        /**
+         * Display name.
+         */name: String, 
+        /**
+         * Optional subtitle.
+         */subtitle: String?, 
+        /**
+         * Price in rupiah.
+         */price: Int64, 
+        /**
+         * Badge label.
+         */badgeLabel: String, 
+        /**
+         * First badge color.
+         */badgeColor1: Int64, 
+        /**
+         * Second badge color.
+         */badgeColor2: Int64, 
+        /**
+         * Sort position.
+         */position: Int64, 
+        /**
+         * Whether it appears in the Products report tab.
+         */showInReport: Bool, 
+        /**
+         * Whether it appears on the order form.
+         */visibleInOrder: Bool, 
+        /**
+         * Default unit when added to a purchase.
+         */purchaseUnit: String, 
+        /**
+         * UTC epoch millis of the last edit.
+         */updatedAt: Int64, 
+        /**
+         * Device that wrote the last edit.
+         */deviceId: String) {
+        self.id = id
+        self.name = name
+        self.subtitle = subtitle
+        self.price = price
+        self.badgeLabel = badgeLabel
+        self.badgeColor1 = badgeColor1
+        self.badgeColor2 = badgeColor2
+        self.position = position
+        self.showInReport = showInReport
+        self.visibleInOrder = visibleInOrder
+        self.purchaseUnit = purchaseUnit
+        self.updatedAt = updatedAt
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferCatalogProduct: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferCatalogProduct: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferCatalogProduct {
+        return
+            try TransferCatalogProduct(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                subtitle: FfiConverterOptionString.read(from: &buf), 
+                price: FfiConverterInt64.read(from: &buf), 
+                badgeLabel: FfiConverterString.read(from: &buf), 
+                badgeColor1: FfiConverterInt64.read(from: &buf), 
+                badgeColor2: FfiConverterInt64.read(from: &buf), 
+                position: FfiConverterInt64.read(from: &buf), 
+                showInReport: FfiConverterBool.read(from: &buf), 
+                visibleInOrder: FfiConverterBool.read(from: &buf), 
+                purchaseUnit: FfiConverterString.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferCatalogProduct, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.subtitle, into: &buf)
+        FfiConverterInt64.write(value.price, into: &buf)
+        FfiConverterString.write(value.badgeLabel, into: &buf)
+        FfiConverterInt64.write(value.badgeColor1, into: &buf)
+        FfiConverterInt64.write(value.badgeColor2, into: &buf)
+        FfiConverterInt64.write(value.position, into: &buf)
+        FfiConverterBool.write(value.showInReport, into: &buf)
+        FfiConverterBool.write(value.visibleInOrder, into: &buf)
+        FfiConverterString.write(value.purchaseUnit, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCatalogProduct_lift(_ buf: RustBuffer) throws -> TransferCatalogProduct {
+    return try FfiConverterTypeTransferCatalogProduct.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCatalogProduct_lower(_ value: TransferCatalogProduct) -> RustBuffer {
+    return FfiConverterTypeTransferCatalogProduct.lower(value)
+}
+
+
+/**
+ * One LWW conflict detected during preview.
+ */
+public struct TransferConflict: Equatable, Hashable {
+    /**
+     * Sync table name.
+     */
+    public var table: String
+    /**
+     * Row key.
+     */
+    public var rowKey: String
+    /**
+     * Local timestamp.
+     */
+    public var localUpdatedAt: Int64
+    /**
+     * Incoming timestamp.
+     */
+    public var remoteUpdatedAt: Int64
+    /**
+     * Device that wrote the incoming row/tombstone.
+     */
+    public var remoteDeviceId: String
+    /**
+     * Which side won.
+     */
+    public var winner: ConflictWinner
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Sync table name.
+         */table: String, 
+        /**
+         * Row key.
+         */rowKey: String, 
+        /**
+         * Local timestamp.
+         */localUpdatedAt: Int64, 
+        /**
+         * Incoming timestamp.
+         */remoteUpdatedAt: Int64, 
+        /**
+         * Device that wrote the incoming row/tombstone.
+         */remoteDeviceId: String, 
+        /**
+         * Which side won.
+         */winner: ConflictWinner) {
+        self.table = table
+        self.rowKey = rowKey
+        self.localUpdatedAt = localUpdatedAt
+        self.remoteUpdatedAt = remoteUpdatedAt
+        self.remoteDeviceId = remoteDeviceId
+        self.winner = winner
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferConflict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferConflict: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferConflict {
+        return
+            try TransferConflict(
+                table: FfiConverterString.read(from: &buf), 
+                rowKey: FfiConverterString.read(from: &buf), 
+                localUpdatedAt: FfiConverterInt64.read(from: &buf), 
+                remoteUpdatedAt: FfiConverterInt64.read(from: &buf), 
+                remoteDeviceId: FfiConverterString.read(from: &buf), 
+                winner: FfiConverterTypeConflictWinner.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferConflict, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.table, into: &buf)
+        FfiConverterString.write(value.rowKey, into: &buf)
+        FfiConverterInt64.write(value.localUpdatedAt, into: &buf)
+        FfiConverterInt64.write(value.remoteUpdatedAt, into: &buf)
+        FfiConverterString.write(value.remoteDeviceId, into: &buf)
+        FfiConverterTypeConflictWinner.write(value.winner, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferConflict_lift(_ buf: RustBuffer) throws -> TransferConflict {
+    return try FfiConverterTypeTransferConflict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferConflict_lower(_ value: TransferConflict) -> RustBuffer {
+    return FfiConverterTypeTransferConflict.lower(value)
+}
+
+
+/**
+ * Counts of one preview.
+ */
+public struct TransferCounts: Equatable, Hashable {
+    /**
+     * Rows that will be inserted.
+     */
+    public var insert: UInt32
+    /**
+     * Rows that will be replaced.
+     */
+    public var update: UInt32
+    /**
+     * Rows that exist and stay.
+     */
+    public var skip: UInt32
+    /**
+     * Lines rejected.
+     */
+    public var error: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Rows that will be inserted.
+         */insert: UInt32, 
+        /**
+         * Rows that will be replaced.
+         */update: UInt32, 
+        /**
+         * Rows that exist and stay.
+         */skip: UInt32, 
+        /**
+         * Lines rejected.
+         */error: UInt32) {
+        self.insert = insert
+        self.update = update
+        self.skip = skip
+        self.error = error
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferCounts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferCounts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferCounts {
+        return
+            try TransferCounts(
+                insert: FfiConverterUInt32.read(from: &buf), 
+                update: FfiConverterUInt32.read(from: &buf), 
+                skip: FfiConverterUInt32.read(from: &buf), 
+                error: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferCounts, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.insert, into: &buf)
+        FfiConverterUInt32.write(value.update, into: &buf)
+        FfiConverterUInt32.write(value.skip, into: &buf)
+        FfiConverterUInt32.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCounts_lift(_ buf: RustBuffer) throws -> TransferCounts {
+    return try FfiConverterTypeTransferCounts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferCounts_lower(_ value: TransferCounts) -> RustBuffer {
+    return FfiConverterTypeTransferCounts.lower(value)
+}
+
+
+/**
+ * The one-row `device_settings`.
+ */
+public struct TransferDeviceSettings: Equatable, Hashable {
+    /**
+     * Singleton id.
+     */
+    public var id: Int64
+    /**
+     * Requested inference rate.
+     */
+    public var inferenceFps: Double
+    /**
+     * ONNX threads.
+     */
+    public var intraThreads: Int64
+    /**
+     * Measured p95 latency.
+     */
+    public var p95InferenceMs: Int64?
+    /**
+     * UTC epoch millis.
+     */
+    public var updatedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Singleton id.
+         */id: Int64, 
+        /**
+         * Requested inference rate.
+         */inferenceFps: Double, 
+        /**
+         * ONNX threads.
+         */intraThreads: Int64, 
+        /**
+         * Measured p95 latency.
+         */p95InferenceMs: Int64?, 
+        /**
+         * UTC epoch millis.
+         */updatedAt: Int64) {
+        self.id = id
+        self.inferenceFps = inferenceFps
+        self.intraThreads = intraThreads
+        self.p95InferenceMs = p95InferenceMs
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferDeviceSettings: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferDeviceSettings: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferDeviceSettings {
+        return
+            try TransferDeviceSettings(
+                id: FfiConverterInt64.read(from: &buf), 
+                inferenceFps: FfiConverterDouble.read(from: &buf), 
+                intraThreads: FfiConverterInt64.read(from: &buf), 
+                p95InferenceMs: FfiConverterOptionInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferDeviceSettings, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterDouble.write(value.inferenceFps, into: &buf)
+        FfiConverterInt64.write(value.intraThreads, into: &buf)
+        FfiConverterOptionInt64.write(value.p95InferenceMs, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferDeviceSettings_lift(_ buf: RustBuffer) throws -> TransferDeviceSettings {
+    return try FfiConverterTypeTransferDeviceSettings.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferDeviceSettings_lower(_ value: TransferDeviceSettings) -> RustBuffer {
+    return FfiConverterTypeTransferDeviceSettings.lower(value)
+}
+
+
+/**
+ * Error of a single line.
+ */
+public struct TransferLineError: Equatable, Hashable {
+    /**
+     * 1-based line in the file.
+     */
+    public var line: UInt32
+    /**
+     * Short reason, safe to show.
+     */
+    public var reason: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 1-based line in the file.
+         */line: UInt32, 
+        /**
+         * Short reason, safe to show.
+         */reason: String) {
+        self.line = line
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferLineError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferLineError: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferLineError {
+        return
+            try TransferLineError(
+                line: FfiConverterUInt32.read(from: &buf), 
+                reason: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferLineError, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.line, into: &buf)
+        FfiConverterString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferLineError_lift(_ buf: RustBuffer) throws -> TransferLineError {
+    return try FfiConverterTypeTransferLineError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferLineError_lower(_ value: TransferLineError) -> RustBuffer {
+    return FfiConverterTypeTransferLineError.lower(value)
+}
+
+
+/**
+ * One row of `orders` plus its items.
+ */
+public struct TransferOrder: Equatable, Hashable {
+    /**
+     * Room row id.
+     */
+    public var id: Int64
+    /**
+     * Global UUID shared between devices.
+     */
+    public var uid: String
+    /**
+     * Customer name snapshot.
+     */
+    public var customerName: String
+    /**
+     * Customer phone snapshot.
+     */
+    public var customerPhone: String
+    /**
+     * Receipt date text.
+     */
+    public var dateText: String
+    /**
+     * Order mode.
+     */
+    public var mode: String
+    /**
+     * Payment method snapshot.
+     */
+    public var paymentMethod: String
+    /**
+     * Free-text instructions.
+     */
+    public var instructions: String
+    /**
+     * Discount in rupiah as text.
+     */
+    public var discountIdr: String
+    /**
+     * Shipping as text.
+     */
+    public var shippingIdr: String
+    /**
+     * Tax as text.
+     */
+    public var taxPercent: String
+    /**
+     * Extra charge as text.
+     */
+    public var customChargeAmount: String
+    /**
+     * Label of the extra charge.
+     */
+    public var customChargeDesc: String
+    /**
+     * Stored total.
+     */
+    public var grandTotal: Int64
+    /**
+     * UTC epoch millis.
+     */
+    public var createdAt: Int64
+    /**
+     * UTC epoch millis of the last edit.
+     */
+    public var updatedAt: Int64
+    /**
+     * Device that wrote the last edit.
+     */
+    public var deviceId: String
+    /**
+     * Product lines.
+     */
+    public var items: [TransferOrderItem]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Room row id.
+         */id: Int64, 
+        /**
+         * Global UUID shared between devices.
+         */uid: String, 
+        /**
+         * Customer name snapshot.
+         */customerName: String, 
+        /**
+         * Customer phone snapshot.
+         */customerPhone: String, 
+        /**
+         * Receipt date text.
+         */dateText: String, 
+        /**
+         * Order mode.
+         */mode: String, 
+        /**
+         * Payment method snapshot.
+         */paymentMethod: String, 
+        /**
+         * Free-text instructions.
+         */instructions: String, 
+        /**
+         * Discount in rupiah as text.
+         */discountIdr: String, 
+        /**
+         * Shipping as text.
+         */shippingIdr: String, 
+        /**
+         * Tax as text.
+         */taxPercent: String, 
+        /**
+         * Extra charge as text.
+         */customChargeAmount: String, 
+        /**
+         * Label of the extra charge.
+         */customChargeDesc: String, 
+        /**
+         * Stored total.
+         */grandTotal: Int64, 
+        /**
+         * UTC epoch millis.
+         */createdAt: Int64, 
+        /**
+         * UTC epoch millis of the last edit.
+         */updatedAt: Int64, 
+        /**
+         * Device that wrote the last edit.
+         */deviceId: String, 
+        /**
+         * Product lines.
+         */items: [TransferOrderItem]) {
+        self.id = id
+        self.uid = uid
+        self.customerName = customerName
+        self.customerPhone = customerPhone
+        self.dateText = dateText
+        self.mode = mode
+        self.paymentMethod = paymentMethod
+        self.instructions = instructions
+        self.discountIdr = discountIdr
+        self.shippingIdr = shippingIdr
+        self.taxPercent = taxPercent
+        self.customChargeAmount = customChargeAmount
+        self.customChargeDesc = customChargeDesc
+        self.grandTotal = grandTotal
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deviceId = deviceId
+        self.items = items
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferOrder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferOrder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferOrder {
+        return
+            try TransferOrder(
+                id: FfiConverterInt64.read(from: &buf), 
+                uid: FfiConverterString.read(from: &buf), 
+                customerName: FfiConverterString.read(from: &buf), 
+                customerPhone: FfiConverterString.read(from: &buf), 
+                dateText: FfiConverterString.read(from: &buf), 
+                mode: FfiConverterString.read(from: &buf), 
+                paymentMethod: FfiConverterString.read(from: &buf), 
+                instructions: FfiConverterString.read(from: &buf), 
+                discountIdr: FfiConverterString.read(from: &buf), 
+                shippingIdr: FfiConverterString.read(from: &buf), 
+                taxPercent: FfiConverterString.read(from: &buf), 
+                customChargeAmount: FfiConverterString.read(from: &buf), 
+                customChargeDesc: FfiConverterString.read(from: &buf), 
+                grandTotal: FfiConverterInt64.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf), 
+                items: FfiConverterSequenceTypeTransferOrderItem.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferOrder, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.uid, into: &buf)
+        FfiConverterString.write(value.customerName, into: &buf)
+        FfiConverterString.write(value.customerPhone, into: &buf)
+        FfiConverterString.write(value.dateText, into: &buf)
+        FfiConverterString.write(value.mode, into: &buf)
+        FfiConverterString.write(value.paymentMethod, into: &buf)
+        FfiConverterString.write(value.instructions, into: &buf)
+        FfiConverterString.write(value.discountIdr, into: &buf)
+        FfiConverterString.write(value.shippingIdr, into: &buf)
+        FfiConverterString.write(value.taxPercent, into: &buf)
+        FfiConverterString.write(value.customChargeAmount, into: &buf)
+        FfiConverterString.write(value.customChargeDesc, into: &buf)
+        FfiConverterInt64.write(value.grandTotal, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+        FfiConverterSequenceTypeTransferOrderItem.write(value.items, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferOrder_lift(_ buf: RustBuffer) throws -> TransferOrder {
+    return try FfiConverterTypeTransferOrder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferOrder_lower(_ value: TransferOrder) -> RustBuffer {
+    return FfiConverterTypeTransferOrder.lower(value)
+}
+
+
+/**
+ * One row of `order_items`.
+ */
+public struct TransferOrderItem: Equatable, Hashable {
+    /**
+     * Room row id.
+     */
+    public var id: Int64
+    /**
+     * Parent order id.
+     */
+    public var orderId: Int64
+    /**
+     * Catalog id snapshot.
+     */
+    public var productId: String
+    /**
+     * Name snapshot.
+     */
+    public var name: String
+    /**
+     * Optional subtitle.
+     */
+    public var subtitle: String?
+    /**
+     * Unit price.
+     */
+    public var price: Int64
+    /**
+     * Quantity.
+     */
+    public var qty: Int64
+    /**
+     * Badge label.
+     */
+    public var badgeLabel: String
+    /**
+     * Position inside the order.
+     */
+    public var position: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Room row id.
+         */id: Int64, 
+        /**
+         * Parent order id.
+         */orderId: Int64, 
+        /**
+         * Catalog id snapshot.
+         */productId: String, 
+        /**
+         * Name snapshot.
+         */name: String, 
+        /**
+         * Optional subtitle.
+         */subtitle: String?, 
+        /**
+         * Unit price.
+         */price: Int64, 
+        /**
+         * Quantity.
+         */qty: Int64, 
+        /**
+         * Badge label.
+         */badgeLabel: String, 
+        /**
+         * Position inside the order.
+         */position: Int64) {
+        self.id = id
+        self.orderId = orderId
+        self.productId = productId
+        self.name = name
+        self.subtitle = subtitle
+        self.price = price
+        self.qty = qty
+        self.badgeLabel = badgeLabel
+        self.position = position
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferOrderItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferOrderItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferOrderItem {
+        return
+            try TransferOrderItem(
+                id: FfiConverterInt64.read(from: &buf), 
+                orderId: FfiConverterInt64.read(from: &buf), 
+                productId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                subtitle: FfiConverterOptionString.read(from: &buf), 
+                price: FfiConverterInt64.read(from: &buf), 
+                qty: FfiConverterInt64.read(from: &buf), 
+                badgeLabel: FfiConverterString.read(from: &buf), 
+                position: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferOrderItem, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.orderId, into: &buf)
+        FfiConverterString.write(value.productId, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.subtitle, into: &buf)
+        FfiConverterInt64.write(value.price, into: &buf)
+        FfiConverterInt64.write(value.qty, into: &buf)
+        FfiConverterString.write(value.badgeLabel, into: &buf)
+        FfiConverterInt64.write(value.position, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferOrderItem_lift(_ buf: RustBuffer) throws -> TransferOrderItem {
+    return try FfiConverterTypeTransferOrderItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferOrderItem_lower(_ value: TransferOrderItem) -> RustBuffer {
+    return FfiConverterTypeTransferOrderItem.lower(value)
+}
+
+
+/**
+ * One row of `payment_methods`.
+ */
+public struct TransferPaymentMethod: Equatable, Hashable {
+    /**
+     * Primary key.
+     */
+    public var id: String
+    /**
+     * Display name.
+     */
+    public var name: String
+    /**
+     * Sort position.
+     */
+    public var position: Int64
+    /**
+     * UTC epoch millis of the last edit.
+     */
+    public var updatedAt: Int64
+    /**
+     * Device that wrote the last edit.
+     */
+    public var deviceId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Primary key.
+         */id: String, 
+        /**
+         * Display name.
+         */name: String, 
+        /**
+         * Sort position.
+         */position: Int64, 
+        /**
+         * UTC epoch millis of the last edit.
+         */updatedAt: Int64, 
+        /**
+         * Device that wrote the last edit.
+         */deviceId: String) {
+        self.id = id
+        self.name = name
+        self.position = position
+        self.updatedAt = updatedAt
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferPaymentMethod: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferPaymentMethod: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferPaymentMethod {
+        return
+            try TransferPaymentMethod(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                position: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferPaymentMethod, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterInt64.write(value.position, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPaymentMethod_lift(_ buf: RustBuffer) throws -> TransferPaymentMethod {
+    return try FfiConverterTypeTransferPaymentMethod.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPaymentMethod_lower(_ value: TransferPaymentMethod) -> RustBuffer {
+    return FfiConverterTypeTransferPaymentMethod.lower(value)
+}
+
+
+/**
+ * The one-row `payment_method_meta` marker.
+ */
+public struct TransferPaymentMethodMeta: Equatable, Hashable {
+    /**
+     * Singleton id.
+     */
+    public var id: Int64
+    /**
+     * Whether the default methods were seeded.
+     */
+    public var seeded: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Singleton id.
+         */id: Int64, 
+        /**
+         * Whether the default methods were seeded.
+         */seeded: Bool) {
+        self.id = id
+        self.seeded = seeded
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferPaymentMethodMeta: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferPaymentMethodMeta: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferPaymentMethodMeta {
+        return
+            try TransferPaymentMethodMeta(
+                id: FfiConverterInt64.read(from: &buf), 
+                seeded: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferPaymentMethodMeta, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterBool.write(value.seeded, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPaymentMethodMeta_lift(_ buf: RustBuffer) throws -> TransferPaymentMethodMeta {
+    return try FfiConverterTypeTransferPaymentMethodMeta.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPaymentMethodMeta_lower(_ value: TransferPaymentMethodMeta) -> RustBuffer {
+    return FfiConverterTypeTransferPaymentMethodMeta.lower(value)
+}
+
+
+/**
+ * Result of validating a file, before any write.
+ */
+public struct TransferPreview: Equatable, Hashable {
+    /**
+     * Per-row outcome counts.
+     */
+    public var counts: TransferCounts
+    /**
+     * Orders in the file.
+     */
+    public var orders: UInt32
+    /**
+     * Order lines in the file.
+     */
+    public var items: UInt32
+    /**
+     * Supplier purchases in the file.
+     */
+    public var purchases: UInt32
+    /**
+     * Purchase lines in the file.
+     */
+    public var purchaseItems: UInt32
+    /**
+     * Catalog products in the file.
+     */
+    public var catalog: UInt32
+    /**
+     * Payment methods in the file.
+     */
+    public var paymentMethods: UInt32
+    /**
+     * Whether the file carries the store row.
+     */
+    public var hasStore: Bool
+    /**
+     * First rejected lines.
+     */
+    public var errors: [TransferLineError]
+    /**
+     * Whether more errors exist than were returned.
+     */
+    public var errorsTruncated: Bool
+    /**
+     * Format version of the file.
+     */
+    public var version: UInt32
+    /**
+     * Room schema the file was exported from.
+     */
+    public var dbSchema: Int32
+    /**
+     * App that wrote the file.
+     */
+    public var appVersion: String
+    /**
+     * Export time of the file.
+     */
+    public var exportedAt: String
+    /**
+     * Earliest order date in the file as UTC epoch millis.
+     */
+    public var firstOrderAt: Int64?
+    /**
+     * Latest order date in the file as UTC epoch millis.
+     */
+    public var lastOrderAt: Int64?
+    /**
+     * LWW conflicts detected against the local database.
+     */
+    public var conflicts: [TransferConflict]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Per-row outcome counts.
+         */counts: TransferCounts, 
+        /**
+         * Orders in the file.
+         */orders: UInt32, 
+        /**
+         * Order lines in the file.
+         */items: UInt32, 
+        /**
+         * Supplier purchases in the file.
+         */purchases: UInt32, 
+        /**
+         * Purchase lines in the file.
+         */purchaseItems: UInt32, 
+        /**
+         * Catalog products in the file.
+         */catalog: UInt32, 
+        /**
+         * Payment methods in the file.
+         */paymentMethods: UInt32, 
+        /**
+         * Whether the file carries the store row.
+         */hasStore: Bool, 
+        /**
+         * First rejected lines.
+         */errors: [TransferLineError], 
+        /**
+         * Whether more errors exist than were returned.
+         */errorsTruncated: Bool, 
+        /**
+         * Format version of the file.
+         */version: UInt32, 
+        /**
+         * Room schema the file was exported from.
+         */dbSchema: Int32, 
+        /**
+         * App that wrote the file.
+         */appVersion: String, 
+        /**
+         * Export time of the file.
+         */exportedAt: String, 
+        /**
+         * Earliest order date in the file as UTC epoch millis.
+         */firstOrderAt: Int64?, 
+        /**
+         * Latest order date in the file as UTC epoch millis.
+         */lastOrderAt: Int64?, 
+        /**
+         * LWW conflicts detected against the local database.
+         */conflicts: [TransferConflict]) {
+        self.counts = counts
+        self.orders = orders
+        self.items = items
+        self.purchases = purchases
+        self.purchaseItems = purchaseItems
+        self.catalog = catalog
+        self.paymentMethods = paymentMethods
+        self.hasStore = hasStore
+        self.errors = errors
+        self.errorsTruncated = errorsTruncated
+        self.version = version
+        self.dbSchema = dbSchema
+        self.appVersion = appVersion
+        self.exportedAt = exportedAt
+        self.firstOrderAt = firstOrderAt
+        self.lastOrderAt = lastOrderAt
+        self.conflicts = conflicts
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferPreview: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferPreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferPreview {
+        return
+            try TransferPreview(
+                counts: FfiConverterTypeTransferCounts.read(from: &buf), 
+                orders: FfiConverterUInt32.read(from: &buf), 
+                items: FfiConverterUInt32.read(from: &buf), 
+                purchases: FfiConverterUInt32.read(from: &buf), 
+                purchaseItems: FfiConverterUInt32.read(from: &buf), 
+                catalog: FfiConverterUInt32.read(from: &buf), 
+                paymentMethods: FfiConverterUInt32.read(from: &buf), 
+                hasStore: FfiConverterBool.read(from: &buf), 
+                errors: FfiConverterSequenceTypeTransferLineError.read(from: &buf), 
+                errorsTruncated: FfiConverterBool.read(from: &buf), 
+                version: FfiConverterUInt32.read(from: &buf), 
+                dbSchema: FfiConverterInt32.read(from: &buf), 
+                appVersion: FfiConverterString.read(from: &buf), 
+                exportedAt: FfiConverterString.read(from: &buf), 
+                firstOrderAt: FfiConverterOptionInt64.read(from: &buf), 
+                lastOrderAt: FfiConverterOptionInt64.read(from: &buf), 
+                conflicts: FfiConverterSequenceTypeTransferConflict.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferPreview, into buf: inout [UInt8]) {
+        FfiConverterTypeTransferCounts.write(value.counts, into: &buf)
+        FfiConverterUInt32.write(value.orders, into: &buf)
+        FfiConverterUInt32.write(value.items, into: &buf)
+        FfiConverterUInt32.write(value.purchases, into: &buf)
+        FfiConverterUInt32.write(value.purchaseItems, into: &buf)
+        FfiConverterUInt32.write(value.catalog, into: &buf)
+        FfiConverterUInt32.write(value.paymentMethods, into: &buf)
+        FfiConverterBool.write(value.hasStore, into: &buf)
+        FfiConverterSequenceTypeTransferLineError.write(value.errors, into: &buf)
+        FfiConverterBool.write(value.errorsTruncated, into: &buf)
+        FfiConverterUInt32.write(value.version, into: &buf)
+        FfiConverterInt32.write(value.dbSchema, into: &buf)
+        FfiConverterString.write(value.appVersion, into: &buf)
+        FfiConverterString.write(value.exportedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.firstOrderAt, into: &buf)
+        FfiConverterOptionInt64.write(value.lastOrderAt, into: &buf)
+        FfiConverterSequenceTypeTransferConflict.write(value.conflicts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPreview_lift(_ buf: RustBuffer) throws -> TransferPreview {
+    return try FfiConverterTypeTransferPreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPreview_lower(_ value: TransferPreview) -> RustBuffer {
+    return FfiConverterTypeTransferPreview.lower(value)
+}
+
+
+/**
+ * One row of `purchases` without its child lines.
+ */
+public struct TransferPurchase: Equatable, Hashable {
+    /**
+     * Room row id.
+     */
+    public var id: Int64
+    /**
+     * Global UUID shared between devices.
+     */
+    public var uid: String
+    /**
+     * Supplier name snapshot.
+     */
+    public var supplierName: String
+    /**
+     * UTC epoch millis of the purchase.
+     */
+    public var purchasedAt: Int64
+    /**
+     * Sum of line subtotals.
+     */
+    public var itemsTotal: Int64
+    /**
+     * Shipping cost in rupiah.
+     */
+    public var shippingIdr: Int64
+    /**
+     * Discount in rupiah.
+     */
+    public var discountIdr: Int64
+    /**
+     * Stored total after shipping and discount.
+     */
+    public var totalIdr: Int64
+    /**
+     * Amount already paid.
+     */
+    public var paidIdr: Int64
+    /**
+     * Optional note.
+     */
+    public var note: String
+    /**
+     * UTC epoch millis of creation.
+     */
+    public var createdAt: Int64
+    /**
+     * UTC epoch millis of the last edit.
+     */
+    public var updatedAt: Int64
+    /**
+     * Device that wrote the last edit.
+     */
+    public var deviceId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Room row id.
+         */id: Int64, 
+        /**
+         * Global UUID shared between devices.
+         */uid: String, 
+        /**
+         * Supplier name snapshot.
+         */supplierName: String, 
+        /**
+         * UTC epoch millis of the purchase.
+         */purchasedAt: Int64, 
+        /**
+         * Sum of line subtotals.
+         */itemsTotal: Int64, 
+        /**
+         * Shipping cost in rupiah.
+         */shippingIdr: Int64, 
+        /**
+         * Discount in rupiah.
+         */discountIdr: Int64, 
+        /**
+         * Stored total after shipping and discount.
+         */totalIdr: Int64, 
+        /**
+         * Amount already paid.
+         */paidIdr: Int64, 
+        /**
+         * Optional note.
+         */note: String, 
+        /**
+         * UTC epoch millis of creation.
+         */createdAt: Int64, 
+        /**
+         * UTC epoch millis of the last edit.
+         */updatedAt: Int64, 
+        /**
+         * Device that wrote the last edit.
+         */deviceId: String) {
+        self.id = id
+        self.uid = uid
+        self.supplierName = supplierName
+        self.purchasedAt = purchasedAt
+        self.itemsTotal = itemsTotal
+        self.shippingIdr = shippingIdr
+        self.discountIdr = discountIdr
+        self.totalIdr = totalIdr
+        self.paidIdr = paidIdr
+        self.note = note
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferPurchase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferPurchase: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferPurchase {
+        return
+            try TransferPurchase(
+                id: FfiConverterInt64.read(from: &buf), 
+                uid: FfiConverterString.read(from: &buf), 
+                supplierName: FfiConverterString.read(from: &buf), 
+                purchasedAt: FfiConverterInt64.read(from: &buf), 
+                itemsTotal: FfiConverterInt64.read(from: &buf), 
+                shippingIdr: FfiConverterInt64.read(from: &buf), 
+                discountIdr: FfiConverterInt64.read(from: &buf), 
+                totalIdr: FfiConverterInt64.read(from: &buf), 
+                paidIdr: FfiConverterInt64.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferPurchase, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.uid, into: &buf)
+        FfiConverterString.write(value.supplierName, into: &buf)
+        FfiConverterInt64.write(value.purchasedAt, into: &buf)
+        FfiConverterInt64.write(value.itemsTotal, into: &buf)
+        FfiConverterInt64.write(value.shippingIdr, into: &buf)
+        FfiConverterInt64.write(value.discountIdr, into: &buf)
+        FfiConverterInt64.write(value.totalIdr, into: &buf)
+        FfiConverterInt64.write(value.paidIdr, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPurchase_lift(_ buf: RustBuffer) throws -> TransferPurchase {
+    return try FfiConverterTypeTransferPurchase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPurchase_lower(_ value: TransferPurchase) -> RustBuffer {
+    return FfiConverterTypeTransferPurchase.lower(value)
+}
+
+
+/**
+ * One row of `purchase_items`.
+ */
+public struct TransferPurchaseItem: Equatable, Hashable {
+    /**
+     * Room row id.
+     */
+    public var id: Int64
+    /**
+     * Parent purchase id in the file.
+     */
+    public var purchaseId: Int64
+    /**
+     * Parent purchase uid, used to resolve local ids across devices.
+     */
+    public var purchaseUid: String
+    /**
+     * Catalog id snapshot.
+     */
+    public var productId: String
+    /**
+     * Name snapshot.
+     */
+    public var name: String
+    /**
+     * Canonical unit.
+     */
+    public var unit: String
+    /**
+     * Quantity in thousandths.
+     */
+    public var qtyMilli: Int64
+    /**
+     * Unit price in rupiah.
+     */
+    public var unitPrice: Int64
+    /**
+     * Rounded line subtotal.
+     */
+    public var subtotal: Int64
+    /**
+     * Position inside the purchase.
+     */
+    public var position: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Room row id.
+         */id: Int64, 
+        /**
+         * Parent purchase id in the file.
+         */purchaseId: Int64, 
+        /**
+         * Parent purchase uid, used to resolve local ids across devices.
+         */purchaseUid: String, 
+        /**
+         * Catalog id snapshot.
+         */productId: String, 
+        /**
+         * Name snapshot.
+         */name: String, 
+        /**
+         * Canonical unit.
+         */unit: String, 
+        /**
+         * Quantity in thousandths.
+         */qtyMilli: Int64, 
+        /**
+         * Unit price in rupiah.
+         */unitPrice: Int64, 
+        /**
+         * Rounded line subtotal.
+         */subtotal: Int64, 
+        /**
+         * Position inside the purchase.
+         */position: Int64) {
+        self.id = id
+        self.purchaseId = purchaseId
+        self.purchaseUid = purchaseUid
+        self.productId = productId
+        self.name = name
+        self.unit = unit
+        self.qtyMilli = qtyMilli
+        self.unitPrice = unitPrice
+        self.subtotal = subtotal
+        self.position = position
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferPurchaseItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferPurchaseItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferPurchaseItem {
+        return
+            try TransferPurchaseItem(
+                id: FfiConverterInt64.read(from: &buf), 
+                purchaseId: FfiConverterInt64.read(from: &buf), 
+                purchaseUid: FfiConverterString.read(from: &buf), 
+                productId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                unit: FfiConverterString.read(from: &buf), 
+                qtyMilli: FfiConverterInt64.read(from: &buf), 
+                unitPrice: FfiConverterInt64.read(from: &buf), 
+                subtotal: FfiConverterInt64.read(from: &buf), 
+                position: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferPurchaseItem, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.purchaseId, into: &buf)
+        FfiConverterString.write(value.purchaseUid, into: &buf)
+        FfiConverterString.write(value.productId, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.unit, into: &buf)
+        FfiConverterInt64.write(value.qtyMilli, into: &buf)
+        FfiConverterInt64.write(value.unitPrice, into: &buf)
+        FfiConverterInt64.write(value.subtotal, into: &buf)
+        FfiConverterInt64.write(value.position, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPurchaseItem_lift(_ buf: RustBuffer) throws -> TransferPurchaseItem {
+    return try FfiConverterTypeTransferPurchaseItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferPurchaseItem_lower(_ value: TransferPurchaseItem) -> RustBuffer {
+    return FfiConverterTypeTransferPurchaseItem.lower(value)
+}
+
+
+/**
+ * The one-row `store_settings`.
+ */
+public struct TransferStoreSettings: Equatable, Hashable {
+    /**
+     * Singleton id.
+     */
+    public var id: Int64
+    /**
+     * Store name.
+     */
+    public var name: String
+    /**
+     * Phone.
+     */
+    public var phone: String
+    /**
+     * TikTok handle.
+     */
+    public var tiktok: String
+    /**
+     * Whether the phone is printed.
+     */
+    public var showPhone: Bool
+    /**
+     * Whether the TikTok handle is printed.
+     */
+    public var showTiktok: Bool
+    /**
+     * IANA zone.
+     */
+    public var timeZone: String
+    /**
+     * PNG logo bytes, only when exported.
+     */
+    public var logo: Data?
+    /**
+     * Whether the logo is printed.
+     */
+    public var showLogo: Bool
+    /**
+     * UTC epoch millis of the last edit.
+     */
+    public var updatedAt: Int64
+    /**
+     * Device that wrote the last edit.
+     */
+    public var deviceId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Singleton id.
+         */id: Int64, 
+        /**
+         * Store name.
+         */name: String, 
+        /**
+         * Phone.
+         */phone: String, 
+        /**
+         * TikTok handle.
+         */tiktok: String, 
+        /**
+         * Whether the phone is printed.
+         */showPhone: Bool, 
+        /**
+         * Whether the TikTok handle is printed.
+         */showTiktok: Bool, 
+        /**
+         * IANA zone.
+         */timeZone: String, 
+        /**
+         * PNG logo bytes, only when exported.
+         */logo: Data?, 
+        /**
+         * Whether the logo is printed.
+         */showLogo: Bool, 
+        /**
+         * UTC epoch millis of the last edit.
+         */updatedAt: Int64, 
+        /**
+         * Device that wrote the last edit.
+         */deviceId: String) {
+        self.id = id
+        self.name = name
+        self.phone = phone
+        self.tiktok = tiktok
+        self.showPhone = showPhone
+        self.showTiktok = showTiktok
+        self.timeZone = timeZone
+        self.logo = logo
+        self.showLogo = showLogo
+        self.updatedAt = updatedAt
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferStoreSettings: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferStoreSettings: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferStoreSettings {
+        return
+            try TransferStoreSettings(
+                id: FfiConverterInt64.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                phone: FfiConverterString.read(from: &buf), 
+                tiktok: FfiConverterString.read(from: &buf), 
+                showPhone: FfiConverterBool.read(from: &buf), 
+                showTiktok: FfiConverterBool.read(from: &buf), 
+                timeZone: FfiConverterString.read(from: &buf), 
+                logo: FfiConverterOptionData.read(from: &buf), 
+                showLogo: FfiConverterBool.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferStoreSettings, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.phone, into: &buf)
+        FfiConverterString.write(value.tiktok, into: &buf)
+        FfiConverterBool.write(value.showPhone, into: &buf)
+        FfiConverterBool.write(value.showTiktok, into: &buf)
+        FfiConverterString.write(value.timeZone, into: &buf)
+        FfiConverterOptionData.write(value.logo, into: &buf)
+        FfiConverterBool.write(value.showLogo, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferStoreSettings_lift(_ buf: RustBuffer) throws -> TransferStoreSettings {
+    return try FfiConverterTypeTransferStoreSettings.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferStoreSettings_lower(_ value: TransferStoreSettings) -> RustBuffer {
+    return FfiConverterTypeTransferStoreSettings.lower(value)
+}
+
+
+/**
+ * Final tally of one run.
+ */
+public struct TransferSummary: Equatable, Hashable {
+    /**
+     * Rows inserted (acknowledged).
+     */
+    public var insert: UInt32
+    /**
+     * Rows replaced (acknowledged).
+     */
+    public var update: UInt32
+    /**
+     * Rows skipped.
+     */
+    public var skip: UInt32
+    /**
+     * Lines rejected.
+     */
+    public var error: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Rows inserted (acknowledged).
+         */insert: UInt32, 
+        /**
+         * Rows replaced (acknowledged).
+         */update: UInt32, 
+        /**
+         * Rows skipped.
+         */skip: UInt32, 
+        /**
+         * Lines rejected.
+         */error: UInt32) {
+        self.insert = insert
+        self.update = update
+        self.skip = skip
+        self.error = error
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferSummary {
+        return
+            try TransferSummary(
+                insert: FfiConverterUInt32.read(from: &buf), 
+                update: FfiConverterUInt32.read(from: &buf), 
+                skip: FfiConverterUInt32.read(from: &buf), 
+                error: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferSummary, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.insert, into: &buf)
+        FfiConverterUInt32.write(value.update, into: &buf)
+        FfiConverterUInt32.write(value.skip, into: &buf)
+        FfiConverterUInt32.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferSummary_lift(_ buf: RustBuffer) throws -> TransferSummary {
+    return try FfiConverterTypeTransferSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferSummary_lower(_ value: TransferSummary) -> RustBuffer {
+    return FfiConverterTypeTransferSummary.lower(value)
+}
+
+
+/**
+ * One row of `table_config_revisions`.
+ */
+public struct TransferTableRevision: Equatable, Hashable {
+    /**
+     * Auto-generated id.
+     */
+    public var id: Int64
+    /**
+     * Owning camera.
+     */
+    public var cameraId: String
+    /**
+     * Monotonic revision.
+     */
+    public var revision: Int64
+    /**
+     * Table map JSON.
+     */
+    public var configJson: String
+    /**
+     * Frame width.
+     */
+    public var frameWidth: Int64
+    /**
+     * Frame height.
+     */
+    public var frameHeight: Int64
+    /**
+     * Aspect ratio as text.
+     */
+    public var aspectRatio: String
+    /**
+     * UTC epoch millis.
+     */
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Auto-generated id.
+         */id: Int64, 
+        /**
+         * Owning camera.
+         */cameraId: String, 
+        /**
+         * Monotonic revision.
+         */revision: Int64, 
+        /**
+         * Table map JSON.
+         */configJson: String, 
+        /**
+         * Frame width.
+         */frameWidth: Int64, 
+        /**
+         * Frame height.
+         */frameHeight: Int64, 
+        /**
+         * Aspect ratio as text.
+         */aspectRatio: String, 
+        /**
+         * UTC epoch millis.
+         */createdAt: Int64) {
+        self.id = id
+        self.cameraId = cameraId
+        self.revision = revision
+        self.configJson = configJson
+        self.frameWidth = frameWidth
+        self.frameHeight = frameHeight
+        self.aspectRatio = aspectRatio
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferTableRevision: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferTableRevision: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferTableRevision {
+        return
+            try TransferTableRevision(
+                id: FfiConverterInt64.read(from: &buf), 
+                cameraId: FfiConverterString.read(from: &buf), 
+                revision: FfiConverterInt64.read(from: &buf), 
+                configJson: FfiConverterString.read(from: &buf), 
+                frameWidth: FfiConverterInt64.read(from: &buf), 
+                frameHeight: FfiConverterInt64.read(from: &buf), 
+                aspectRatio: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferTableRevision, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.cameraId, into: &buf)
+        FfiConverterInt64.write(value.revision, into: &buf)
+        FfiConverterString.write(value.configJson, into: &buf)
+        FfiConverterInt64.write(value.frameWidth, into: &buf)
+        FfiConverterInt64.write(value.frameHeight, into: &buf)
+        FfiConverterString.write(value.aspectRatio, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferTableRevision_lift(_ buf: RustBuffer) throws -> TransferTableRevision {
+    return try FfiConverterTypeTransferTableRevision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferTableRevision_lower(_ value: TransferTableRevision) -> RustBuffer {
+    return FfiConverterTypeTransferTableRevision.lower(value)
+}
+
+
+/**
+ * One deletion record shared between devices.
+ */
+public struct TransferTombstone: Equatable, Hashable {
+    /**
+     * Sync table name: `orders`, `catalog`, `payment_methods`, or `store`.
+     */
+    public var table: String
+    /**
+     * Row key: order uid, catalog/payment id, or `1` for the store row.
+     */
+    public var key: String
+    /**
+     * UTC epoch millis of the deletion.
+     */
+    public var deletedAt: Int64
+    /**
+     * Device that deleted the row.
+     */
+    public var deviceId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Sync table name: `orders`, `catalog`, `payment_methods`, or `store`.
+         */table: String, 
+        /**
+         * Row key: order uid, catalog/payment id, or `1` for the store row.
+         */key: String, 
+        /**
+         * UTC epoch millis of the deletion.
+         */deletedAt: Int64, 
+        /**
+         * Device that deleted the row.
+         */deviceId: String) {
+        self.table = table
+        self.key = key
+        self.deletedAt = deletedAt
+        self.deviceId = deviceId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TransferTombstone: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferTombstone: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferTombstone {
+        return
+            try TransferTombstone(
+                table: FfiConverterString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf), 
+                deletedAt: FfiConverterInt64.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TransferTombstone, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.table, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterInt64.write(value.deletedAt, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferTombstone_lift(_ buf: RustBuffer) throws -> TransferTombstone {
+    return try FfiConverterTypeTransferTombstone.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferTombstone_lower(_ value: TransferTombstone) -> RustBuffer {
+    return FfiConverterTypeTransferTombstone.lower(value)
+}
+
+
+/**
+ * Policy for a row whose key already exists.
+ */
+
+public enum ConflictPolicy: Equatable, Hashable {
+    
+    /**
+     * Keep the database row.
+     */
+    case skipExisting
+    /**
+     * Replace it only when the file row is newer.
+     */
+    case updateIfNewer
+    /**
+     * Replace everything; the caller must confirm first.
+     */
+    case replaceAll
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ConflictPolicy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConflictPolicy: FfiConverterRustBuffer {
+    typealias SwiftType = ConflictPolicy
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConflictPolicy {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .skipExisting
+        
+        case 2: return .updateIfNewer
+        
+        case 3: return .replaceAll
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ConflictPolicy, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .skipExisting:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .updateIfNewer:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .replaceAll:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictPolicy_lift(_ buf: RustBuffer) throws -> ConflictPolicy {
+    return try FfiConverterTypeConflictPolicy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictPolicy_lower(_ value: ConflictPolicy) -> RustBuffer {
+    return FfiConverterTypeConflictPolicy.lower(value)
+}
+
+
+
+/**
+ * Which side won an LWW decision.
+ */
+
+public enum ConflictWinner: Equatable, Hashable {
+    
+    /**
+     * The local row is newer.
+     */
+    case local
+    /**
+     * The incoming row/tombstone is newer.
+     */
+    case remote
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ConflictWinner: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConflictWinner: FfiConverterRustBuffer {
+    typealias SwiftType = ConflictWinner
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConflictWinner {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .local
+        
+        case 2: return .remote
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ConflictWinner, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .local:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .remote:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictWinner_lift(_ buf: RustBuffer) throws -> ConflictWinner {
+    return try FfiConverterTypeConflictWinner.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictWinner_lower(_ value: ConflictWinner) -> RustBuffer {
+    return FfiConverterTypeConflictWinner.lower(value)
+}
+
 
 
 /**
@@ -834,6 +3684,923 @@ public func FfiConverterTypeReportFfiError_lift(_ buf: RustBuffer) throws -> Rep
 public func FfiConverterTypeReportFfiError_lower(_ value: ReportFfiError) -> RustBuffer {
     return FfiConverterTypeReportFfiError.lower(value)
 }
+
+
+/**
+ * What happens to one row.
+ */
+
+public enum TransferAction: Equatable, Hashable {
+    
+    /**
+     * The key does not exist.
+     */
+    case insert
+    /**
+     * The key exists and the file row replaces it.
+     */
+    case replace
+    /**
+     * The key exists and stays as it is.
+     */
+    case skip
+    /**
+     * The tombstone is newer than the local row.
+     */
+    case delete
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TransferAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferAction: FfiConverterRustBuffer {
+    typealias SwiftType = TransferAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .insert
+        
+        case 2: return .replace
+        
+        case 3: return .skip
+        
+        case 4: return .delete
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TransferAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .insert:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .replace:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .skip:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .delete:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferAction_lift(_ buf: RustBuffer) throws -> TransferAction {
+    return try FfiConverterTypeTransferAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferAction_lower(_ value: TransferAction) -> RustBuffer {
+    return FfiConverterTypeTransferAction.lower(value)
+}
+
+
+
+/**
+ * One row of a batch with its decided action.
+ */
+
+public enum TransferEntry: Equatable, Hashable {
+    
+    /**
+     * A row to insert.
+     */
+    case insert(
+        /**
+         * The row.
+         */row: TransferRow
+    )
+    /**
+     * A row to replace.
+     */
+    case replace(
+        /**
+         * The row.
+         */row: TransferRow
+    )
+    /**
+     * A newer tombstone deletes the row and records the deletion.
+     */
+    case delete(
+        /**
+         * The tombstone.
+         */row: TransferRow
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TransferEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferEntry: FfiConverterRustBuffer {
+    typealias SwiftType = TransferEntry
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferEntry {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .insert(row: try FfiConverterTypeTransferRow.read(from: &buf)
+        )
+        
+        case 2: return .replace(row: try FfiConverterTypeTransferRow.read(from: &buf)
+        )
+        
+        case 3: return .delete(row: try FfiConverterTypeTransferRow.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TransferEntry, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .insert(row):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeTransferRow.write(row, into: &buf)
+            
+        
+        case let .replace(row):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeTransferRow.write(row, into: &buf)
+            
+        
+        case let .delete(row):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeTransferRow.write(row, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferEntry_lift(_ buf: RustBuffer) throws -> TransferEntry {
+    return try FfiConverterTypeTransferEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferEntry_lower(_ value: TransferEntry) -> RustBuffer {
+    return FfiConverterTypeTransferEntry.lower(value)
+}
+
+
+
+/**
+ * Failure of an import or export, already grouped for the UI.
+ */
+public 
+enum TransferError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * The file could not be read.
+     */
+    case FileUnreadable
+    /**
+     * The first line is not a `shop-yoo-data` meta line.
+     */
+    case FormatUnsupported
+    /**
+     * The file was written by a newer format version.
+     */
+    case VersionNewer(
+        /**
+         * Version found in the file.
+         */found: UInt32, 
+        /**
+         * Newest version this build reads.
+         */max: UInt32
+    )
+    /**
+     * The footer checksum does not match the payload.
+     */
+    case ChecksumMismatch
+    /**
+     * The file is missing its footer or is cut short.
+     */
+    case Incomplete
+    /**
+     * Lines were rejected and nothing was written.
+     */
+    case InvalidRows(
+        /**
+         * First rejected lines.
+         */errors: [TransferLineError], 
+        /**
+         * Total rejected lines.
+         */total: UInt32
+    )
+    /**
+     * The database could not be read.
+     */
+    case DatabaseUnavailable
+    /**
+     * Another connection held the lock past the busy timeout.
+     */
+    case DatabaseBusy
+    /**
+     * The database schema is outside the supported range.
+     */
+    case UnsupportedSchema(
+        /**
+         * `PRAGMA user_version` of the file.
+         */found: Int32
+    )
+    /**
+     * A database row could not be read as its expected type.
+     */
+    case MalformedRow(
+        /**
+         * Short reason.
+         */reason: String
+    )
+    /**
+     * The caller used the session out of order.
+     */
+    case InvalidState(
+        /**
+         * Short reason.
+         */reason: String
+    )
+    /**
+     * A write target could not be opened.
+     */
+    case OutputUnavailable
+    /**
+     * The requested window is longer than one transfer may carry.
+     */
+    case RangeTooLong(
+        /**
+         * Length of the rejected window, in days.
+         */days: Int64, 
+        /**
+         * Longest window this build accepts.
+         */maxDays: Int64
+    )
+    /**
+     * The reader hit its page budget before the window ended.
+     */
+    case PageLimitReached(
+        /**
+         * Page budget the reader was given.
+         */pages: UInt32
+    )
+    /**
+     * The read was stopped by its cancel token.
+     */
+    case Cancelled
+    /**
+     * A native panic was caught at the FFI boundary.
+     */
+    case Internal
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension TransferError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferError: FfiConverterRustBuffer {
+    typealias SwiftType = TransferError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .FileUnreadable
+        case 2: return .FormatUnsupported
+        case 3: return .VersionNewer(
+            found: try FfiConverterUInt32.read(from: &buf), 
+            max: try FfiConverterUInt32.read(from: &buf)
+            )
+        case 4: return .ChecksumMismatch
+        case 5: return .Incomplete
+        case 6: return .InvalidRows(
+            errors: try FfiConverterSequenceTypeTransferLineError.read(from: &buf), 
+            total: try FfiConverterUInt32.read(from: &buf)
+            )
+        case 7: return .DatabaseUnavailable
+        case 8: return .DatabaseBusy
+        case 9: return .UnsupportedSchema(
+            found: try FfiConverterInt32.read(from: &buf)
+            )
+        case 10: return .MalformedRow(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 11: return .InvalidState(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+        case 12: return .OutputUnavailable
+        case 13: return .RangeTooLong(
+            days: try FfiConverterInt64.read(from: &buf), 
+            maxDays: try FfiConverterInt64.read(from: &buf)
+            )
+        case 14: return .PageLimitReached(
+            pages: try FfiConverterUInt32.read(from: &buf)
+            )
+        case 15: return .Cancelled
+        case 16: return .Internal
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TransferError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .FileUnreadable:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .FormatUnsupported:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .VersionNewer(found,max):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(found, into: &buf)
+            FfiConverterUInt32.write(max, into: &buf)
+            
+        
+        case .ChecksumMismatch:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .Incomplete:
+            writeInt(&buf, Int32(5))
+        
+        
+        case let .InvalidRows(errors,total):
+            writeInt(&buf, Int32(6))
+            FfiConverterSequenceTypeTransferLineError.write(errors, into: &buf)
+            FfiConverterUInt32.write(total, into: &buf)
+            
+        
+        case .DatabaseUnavailable:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .DatabaseBusy:
+            writeInt(&buf, Int32(8))
+        
+        
+        case let .UnsupportedSchema(found):
+            writeInt(&buf, Int32(9))
+            FfiConverterInt32.write(found, into: &buf)
+            
+        
+        case let .MalformedRow(reason):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .InvalidState(reason):
+            writeInt(&buf, Int32(11))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case .OutputUnavailable:
+            writeInt(&buf, Int32(12))
+        
+        
+        case let .RangeTooLong(days,maxDays):
+            writeInt(&buf, Int32(13))
+            FfiConverterInt64.write(days, into: &buf)
+            FfiConverterInt64.write(maxDays, into: &buf)
+            
+        
+        case let .PageLimitReached(pages):
+            writeInt(&buf, Int32(14))
+            FfiConverterUInt32.write(pages, into: &buf)
+            
+        
+        case .Cancelled:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .Internal:
+            writeInt(&buf, Int32(16))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferError_lift(_ buf: RustBuffer) throws -> TransferError {
+    return try FfiConverterTypeTransferError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferError_lower(_ value: TransferError) -> RustBuffer {
+    return FfiConverterTypeTransferError.lower(value)
+}
+
+
+/**
+ * One row to write, with the action Rust already decided.
+ */
+
+public enum TransferRow: Equatable, Hashable {
+    
+    /**
+     * An order and its items, written in one transaction.
+     */
+    case order(
+        /**
+         * The order with its items.
+         */row: TransferOrder
+    )
+    /**
+     * One supplier purchase.
+     */
+    case purchase(
+        /**
+         * The purchase.
+         */row: TransferPurchase
+    )
+    /**
+     * One purchase line.
+     */
+    case purchaseItem(
+        /**
+         * The purchase line.
+         */row: TransferPurchaseItem
+    )
+    /**
+     * One catalog product.
+     */
+    case catalogProduct(
+        /**
+         * The product.
+         */row: TransferCatalogProduct
+    )
+    /**
+     * The catalog marker.
+     */
+    case catalogMeta(
+        /**
+         * The marker.
+         */row: TransferCatalogMeta
+    )
+    /**
+     * One payment method.
+     */
+    case paymentMethod(
+        /**
+         * The method.
+         */row: TransferPaymentMethod
+    )
+    /**
+     * The payment marker.
+     */
+    case paymentMethodMeta(
+        /**
+         * The marker.
+         */row: TransferPaymentMethodMeta
+    )
+    /**
+     * The store row.
+     */
+    case storeSettings(
+        /**
+         * The store.
+         */row: TransferStoreSettings
+    )
+    /**
+     * The device row.
+     */
+    case deviceSettings(
+        /**
+         * The device tuning.
+         */row: TransferDeviceSettings
+    )
+    /**
+     * One camera profile.
+     */
+    case cameraProfile(
+        /**
+         * The camera.
+         */row: TransferCameraProfile
+    )
+    /**
+     * One table revision.
+     */
+    case tableRevision(
+        /**
+         * The revision.
+         */row: TransferTableRevision
+    )
+    /**
+     * A deletion that must remove the older row and record a tombstone.
+     */
+    case tombstone(
+        /**
+         * The tombstone.
+         */row: TransferTombstone
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TransferRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransferRow: FfiConverterRustBuffer {
+    typealias SwiftType = TransferRow
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TransferRow {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .order(row: try FfiConverterTypeTransferOrder.read(from: &buf)
+        )
+        
+        case 2: return .purchase(row: try FfiConverterTypeTransferPurchase.read(from: &buf)
+        )
+        
+        case 3: return .purchaseItem(row: try FfiConverterTypeTransferPurchaseItem.read(from: &buf)
+        )
+        
+        case 4: return .catalogProduct(row: try FfiConverterTypeTransferCatalogProduct.read(from: &buf)
+        )
+        
+        case 5: return .catalogMeta(row: try FfiConverterTypeTransferCatalogMeta.read(from: &buf)
+        )
+        
+        case 6: return .paymentMethod(row: try FfiConverterTypeTransferPaymentMethod.read(from: &buf)
+        )
+        
+        case 7: return .paymentMethodMeta(row: try FfiConverterTypeTransferPaymentMethodMeta.read(from: &buf)
+        )
+        
+        case 8: return .storeSettings(row: try FfiConverterTypeTransferStoreSettings.read(from: &buf)
+        )
+        
+        case 9: return .deviceSettings(row: try FfiConverterTypeTransferDeviceSettings.read(from: &buf)
+        )
+        
+        case 10: return .cameraProfile(row: try FfiConverterTypeTransferCameraProfile.read(from: &buf)
+        )
+        
+        case 11: return .tableRevision(row: try FfiConverterTypeTransferTableRevision.read(from: &buf)
+        )
+        
+        case 12: return .tombstone(row: try FfiConverterTypeTransferTombstone.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TransferRow, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .order(row):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeTransferOrder.write(row, into: &buf)
+            
+        
+        case let .purchase(row):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeTransferPurchase.write(row, into: &buf)
+            
+        
+        case let .purchaseItem(row):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeTransferPurchaseItem.write(row, into: &buf)
+            
+        
+        case let .catalogProduct(row):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeTransferCatalogProduct.write(row, into: &buf)
+            
+        
+        case let .catalogMeta(row):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypeTransferCatalogMeta.write(row, into: &buf)
+            
+        
+        case let .paymentMethod(row):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypeTransferPaymentMethod.write(row, into: &buf)
+            
+        
+        case let .paymentMethodMeta(row):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypeTransferPaymentMethodMeta.write(row, into: &buf)
+            
+        
+        case let .storeSettings(row):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypeTransferStoreSettings.write(row, into: &buf)
+            
+        
+        case let .deviceSettings(row):
+            writeInt(&buf, Int32(9))
+            FfiConverterTypeTransferDeviceSettings.write(row, into: &buf)
+            
+        
+        case let .cameraProfile(row):
+            writeInt(&buf, Int32(10))
+            FfiConverterTypeTransferCameraProfile.write(row, into: &buf)
+            
+        
+        case let .tableRevision(row):
+            writeInt(&buf, Int32(11))
+            FfiConverterTypeTransferTableRevision.write(row, into: &buf)
+            
+        
+        case let .tombstone(row):
+            writeInt(&buf, Int32(12))
+            FfiConverterTypeTransferTombstone.write(row, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferRow_lift(_ buf: RustBuffer) throws -> TransferRow {
+    return try FfiConverterTypeTransferRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransferRow_lower(_ value: TransferRow) -> RustBuffer {
+    return FfiConverterTypeTransferRow.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeTransferBatch: FfiConverterRustBuffer {
+    typealias SwiftType = TransferBatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTransferBatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTransferBatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTransferConflict: FfiConverterRustBuffer {
+    typealias SwiftType = [TransferConflict]
+
+    public static func write(_ value: [TransferConflict], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTransferConflict.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TransferConflict] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TransferConflict]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTransferConflict.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTransferLineError: FfiConverterRustBuffer {
+    typealias SwiftType = [TransferLineError]
+
+    public static func write(_ value: [TransferLineError], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTransferLineError.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TransferLineError] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TransferLineError]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTransferLineError.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTransferOrderItem: FfiConverterRustBuffer {
+    typealias SwiftType = [TransferOrderItem]
+
+    public static func write(_ value: [TransferOrderItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTransferOrderItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TransferOrderItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TransferOrderItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTransferOrderItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTransferEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [TransferEntry]
+
+    public static func write(_ value: [TransferEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTransferEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TransferEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TransferEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTransferEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
 /**
  * Reads the Room database file read-only and summarizes the order window.
  *
@@ -862,6 +4629,17 @@ public func reportFfiProbe(zoneId: String)throws  -> String  {
     )
 })
 }
+/**
+ * Opens and verifies an in-memory backup or change file.
+ */
+public func openImportBytes(bytes: Data)throws  -> ImportSession  {
+    return try  FfiConverterTypeImportSession_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_func_open_import_bytes(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -882,6 +4660,24 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_report_ffi_checksum_func_report_ffi_probe() != 26767) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_func_open_import_bytes() != 5859) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_method_importsession_acknowledge() != 38834) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_method_importsession_next_batch() != 7128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_method_importsession_preview() != 21403) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_method_importsession_summary() != 45927) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_constructor_importsession_open() != 992) {
         return InitializationResult.apiChecksumMismatch
     }
 

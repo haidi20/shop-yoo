@@ -1,3 +1,4 @@
+import CryptoKit
 import SQLite3
 import XCTest
 @testable import ShopYoo
@@ -93,6 +94,87 @@ final class ReportFfiHardTests: XCTestCase {
             XCTAssertEqual(error as? ReportFfiError, .InvalidZone(zone: "Mars/Olympus"))
         }
     }
+
+    // MARK: - Import transfer (iOS receiver)
+
+    func testImportSessionPreviewsWithoutWritingAndEmitsOneBatch() throws {
+        let fixture = try ReportDbFixture(startMillis: 1_797_600_000_000)
+        defer { fixture.remove() }
+
+        let session = try openImportBytes(bytes: Data(DummyTransferFile.backup))
+        let preview = try session.preview(
+            dbPath: fixture.path,
+            policy: .updateIfNewer
+        )
+        XCTAssertEqual(preview.orders, 1)
+        XCTAssertEqual(preview.items, 1)
+        XCTAssertEqual(preview.counts.insert, 1)
+        XCTAssertEqual(try fixture.orderCount(), 0, "preview must not write")
+
+        let batch = try XCTUnwrap(session.nextBatch(maxRows: 10))
+        XCTAssertTrue(batch.finished)
+        XCTAssertEqual(batch.entries.count, 1)
+        guard case .insert(row: .order(let row)) = batch.entries[0] else {
+            XCTFail("expected an inserted order, got \(batch.entries[0])")
+            return
+        }
+        XCTAssertEqual(row.customerName, "Ibu Sari")
+        XCTAssertEqual(row.items.count, 1)
+
+        try session.acknowledge(rows: UInt32(batch.entries.count))
+        XCTAssertEqual(session.summary().insert, 1)
+        XCTAssertNil(try session.nextBatch(maxRows: 10))
+        XCTAssertEqual(try fixture.orderCount(), 0, "Rust never writes; Room does")
+    }
+
+    func testImportSessionRejectsATamperedFileBeforeTheDatabase() throws {
+        var tampered = DummyTransferFile.backup
+        let name = Array("Ibu Sari".utf8)
+        let index = try XCTUnwrap(DummyTransferFile.firstIndex(of: name, in: tampered))
+        tampered[index + name.count - 1] = UInt8(ascii: "X")
+
+        XCTAssertThrowsError(try openImportBytes(bytes: Data(tampered))) { error in
+            XCTAssertEqual(error as? TransferError, TransferError.ChecksumMismatch)
+        }
+    }
+}
+
+/// Hex SHA-256 of the payload, matching the footer `report-engine` verifies.
+private enum Sha256 {
+    static func hex(_ bytes: [UInt8]) -> String {
+        SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Smallest valid v3 JSONL backup, built by hand so the test owns every byte.
+private enum DummyTransferFile {
+    static let backup: [UInt8] = {
+        let meta = """
+        {"type":"meta","format":"shop-yoo-data","version":3,"db_schema":17,\
+        "app_version":"0.2.71","exported_at":"2026-12-31T00:00:00Z","scope":[]}
+        """
+        let order = """
+        {"type":"order","row":{"id":1,"uid":"order-1","customer_name":"Ibu Sari",\
+        "customer_phone":"62812","date_text":"31 Des 2026","mode":"CatalogOrder",\
+        "payment_method":"Tunai","instructions":"","discount_idr":"","shipping_idr":"",\
+        "tax_percent":"","custom_charge_amount":"","custom_charge_desc":"",\
+        "grand_total":15000,"created_at":1798761600000,"updated_at":1798761600000,\
+        "device_id":"phone-a"},"items":[{"id":1,"product_id":"p1","name":"Pempek bulat",\
+        "subtitle":null,"price":15000,"qty":1,"badge_label":"PB","position":0}]}
+        """
+        let payload = meta + "\n" + order + "\n"
+        let sha = Sha256.hex(Array(payload.utf8))
+        let footer = "{\"type\":\"footer\",\"lines\":2,\"sha256\":\"\(sha)\"}\n"
+        return Array((payload + footer).utf8)
+    }()
+
+    static func firstIndex(of needle: [UInt8], in haystack: [UInt8]) -> Int? {
+        guard !needle.isEmpty, haystack.count >= needle.count else { return nil }
+        for start in 0...(haystack.count - needle.count) {
+            if Array(haystack[start..<(start + needle.count)]) == needle { return start }
+        }
+        return nil
+    }
 }
 
 private final class ReportDbFixture {
@@ -156,6 +238,18 @@ private final class ReportDbFixture {
             )
         }
         return String(cString: text).lowercased()
+    }
+
+    func orderCount() throws -> Int64 {
+        guard let connection else { return 0 }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(connection, "SELECT COUNT(*) FROM orders", -1, &statement, nil) == SQLITE_OK,
+              let statement else {
+            return 0
+        }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { return 0 }
+        return sqlite3_column_int64(statement, 0)
     }
 
     func remove() {

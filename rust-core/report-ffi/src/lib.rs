@@ -8,6 +8,17 @@ use std::path::Path;
 
 use report_engine as engine;
 
+mod transfer;
+
+pub use transfer::{
+    open_import_bytes, ConflictPolicy, ConflictWinner, ImportSession, TransferAction,
+    TransferBatch, TransferCameraProfile, TransferCatalogMeta, TransferCatalogProduct,
+    TransferConflict, TransferCounts, TransferDeviceSettings, TransferEntry, TransferError,
+    TransferLineError, TransferOrder, TransferOrderItem, TransferPaymentMethod,
+    TransferPaymentMethodMeta, TransferPreview, TransferPurchase, TransferPurchaseItem,
+    TransferRow, TransferStoreSettings, TransferSummary, TransferTableRevision, TransferTombstone,
+};
+
 uniffi::setup_scaffolding!();
 
 /// Failure returned when the report-engine bridge cannot complete a call.
@@ -144,7 +155,10 @@ mod tests {
 
     use rusqlite::Connection;
 
-    use super::{report_db_summary, report_ffi_probe, ReportDbSummary, ReportFfiError};
+    use super::{
+        open_import_bytes, report_db_summary, report_ffi_probe, ConflictPolicy, ReportDbSummary,
+        ReportFfiError, TransferEntry, TransferError, TransferRow,
+    };
 
     const ROOM_TABLES_DDL: &str = concat!(
         "CREATE TABLE IF NOT EXISTS `orders` (",
@@ -244,6 +258,100 @@ mod tests {
     }
 
     const DAY_MS: i64 = 86_400_000;
+
+    /// Smallest valid v3 backup: meta line, one order with one item, footer.
+    fn backup_jsonl() -> Vec<u8> {
+        let meta = concat!(
+            "{\"type\":\"meta\",\"format\":\"shop-yoo-data\",\"version\":3,",
+            "\"db_schema\":17,\"app_version\":\"0.2.71\",",
+            "\"exported_at\":\"2026-12-31T00:00:00Z\",\"scope\":[]}"
+        );
+        let order = concat!(
+            "{\"type\":\"order\",\"row\":{\"id\":1,\"uid\":\"order-1\",",
+            "\"customer_name\":\"Ibu Sari\",",
+            "\"customer_phone\":\"62812\",\"date_text\":\"31 Des 2026\",",
+            "\"mode\":\"CatalogOrder\",\"payment_method\":\"Tunai\",",
+            "\"instructions\":\"\",\"discount_idr\":\"\",\"shipping_idr\":\"\",",
+            "\"tax_percent\":\"\",\"custom_charge_amount\":\"\",",
+            "\"custom_charge_desc\":\"\",\"grand_total\":15000,",
+            "\"created_at\":1798761600000,\"updated_at\":1798761600000,",
+            "\"device_id\":\"phone-a\"},",
+            "\"items\":[{\"id\":1,\"product_id\":\"p1\",\"name\":\"Pempek bulat\",",
+            "\"subtitle\":null,\"price\":15000,\"qty\":1,\"badge_label\":\"PB\",",
+            "\"position\":0}]}"
+        );
+        let payload = format!("{meta}\n{order}\n");
+        let sha = report_engine::transfer::sha256_hex(payload.as_bytes());
+        format!("{payload}{{\"type\":\"footer\",\"lines\":2,\"sha256\":\"{sha}\"}}\n").into_bytes()
+    }
+
+    #[test]
+    fn import_previews_the_file_against_room_without_writing() {
+        let fixture = Fixture::with_user_version("import-preview", 17, |_| {});
+        let session = open_import_bytes(backup_jsonl()).expect("open backup");
+        let preview = session
+            .preview(fixture.path(), ConflictPolicy::UpdateIfNewer)
+            .expect("preview");
+
+        assert_eq!(preview.orders, 1);
+        assert_eq!(preview.items, 1);
+        assert_eq!(preview.counts.insert, 1);
+        assert!(preview.errors.is_empty());
+
+        let connection = Connection::open(&fixture.path).expect("reopen");
+        let written: i64 = connection
+            .query_row("SELECT COUNT(*) FROM orders", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(written, 0, "preview must not write");
+    }
+
+    #[test]
+    fn import_hands_out_one_batch_and_acknowledges_it() {
+        let fixture = Fixture::with_user_version("import-batch", 17, |_| {});
+        let session = open_import_bytes(backup_jsonl()).expect("open backup");
+        session
+            .preview(fixture.path(), ConflictPolicy::UpdateIfNewer)
+            .expect("preview");
+
+        let batch = session.next_batch(10).expect("batch").expect("some batch");
+        assert!(batch.finished);
+        assert_eq!(batch.entries.len(), 1);
+        let TransferEntry::Insert {
+            row: TransferRow::Order { row },
+        } = &batch.entries[0]
+        else {
+            panic!("expected an inserted order, got {:?}", batch.entries[0]);
+        };
+        assert_eq!(row.customer_name, "Ibu Sari");
+        assert_eq!(row.items.len(), 1);
+
+        session
+            .acknowledge(batch.entries.len() as u32)
+            .expect("ack");
+        let summary = session.summary();
+        assert_eq!(summary.insert, 1);
+        assert!(session.next_batch(10).expect("next").is_none());
+    }
+
+    #[test]
+    fn import_rejects_a_tampered_file_before_the_database() {
+        let fixture = Fixture::with_user_version("import-tamper", 17, |_| {});
+        let mut bytes = backup_jsonl();
+        let index = bytes
+            .windows(7)
+            .position(|window| window == b"Ibu Sar")
+            .expect("name in payload");
+        bytes[index + 6] = b'X';
+
+        let error = open_import_bytes(bytes).err().expect("checksum must fail");
+        assert!(matches!(error, TransferError::ChecksumMismatch));
+
+        let connection = Connection::open(&fixture.path).expect("reopen");
+        let written: i64 = connection
+            .query_row("SELECT COUNT(*) FROM orders", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(written, 0);
+    }
 
     #[test]
     fn probe_accepts_known_zone() {
