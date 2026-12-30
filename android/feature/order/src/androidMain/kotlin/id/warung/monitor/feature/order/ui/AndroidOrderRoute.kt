@@ -22,6 +22,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import id.warung.monitor.core.database.OrderRevision
 import id.warung.monitor.feature.order.data.CatalogRepository
+import id.warung.monitor.feature.order.data.copyImportTo
 import id.warung.monitor.feature.order.data.ImportWriteFailure
 import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
 import id.warung.monitor.feature.order.data.PurchaseRepository
@@ -464,8 +465,11 @@ fun AndroidOrderRoute(
             releaseImport()
             val cacheFile = File(context.cacheDir, "import-${System.nanoTime()}.data")
             val result = runCatching {
+                // A picked document is untrusted: stop at the same 2 GiB cap
+                // Rust enforces, so a huge or endless provider stream cannot
+                // fill the disk before the parser sees it.
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    cacheFile.outputStream().use { output -> input.copyTo(output) }
+                    copyImportTo(cacheFile, input)
                 } ?: error("File tidak bisa dibaca")
                 if (dbPath == null) error("Data warung tidak bisa dibaca")
                 val session = transferRepository.openImport(cacheFile.absolutePath)

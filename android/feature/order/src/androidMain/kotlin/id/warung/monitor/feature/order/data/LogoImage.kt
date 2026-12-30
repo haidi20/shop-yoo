@@ -26,9 +26,7 @@ object LogoImage {
 
     /** Decodes [uri] and returns a downscaled PNG, or null when unreadable. */
     fun loadPng(context: Context, uri: Uri): ByteArray? = try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            BitmapFactory.decodeStream(input)
-        }?.let { decoded ->
+        decodeSampled(context, uri)?.let { decoded ->
             // Camera apps often save in display orientation; the receipt
             // ignores EXIF, so the pixels are rotated once here instead.
             val source = applyExifRotation(context, uri, decoded)
@@ -44,6 +42,27 @@ object LogoImage {
         null
     } catch (_: OutOfMemoryError) {
         null
+    }
+
+    /**
+     * Reads the bounds first, then decodes with a power-of-two sample size.
+     *
+     * Decoding a 12 MP photo at full size allocates ~48 MB before any
+     * downscaling; sampling during decode keeps the peak allocation near the
+     * stored size instead of relying on the OOM fallback.
+     */
+    private fun decodeSampled(context: Context, uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, bounds)
+        } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
+        }
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, options)
+        }
     }
 
     /** Decodes a stored PNG for preview or receipt drawing; null when invalid. */
