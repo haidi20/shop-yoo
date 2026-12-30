@@ -54,6 +54,7 @@ import id.warung.monitor.feature.settings.ui.BackupRoute
 import id.warung.monitor.feature.settings.ui.RetentionRoute
 import id.warung.monitor.feature.settings.ui.SyncSettingsRoute
 import id.warung.monitor.core.ui.theme.MonitorTheme
+import id.warung.monitor.data.DeviceIdStore
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.feature.order.data.CatalogRepository
@@ -132,6 +133,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var transferRepository: ReportTransferRepository
 
+    @Inject
+    lateinit var deviceIds: DeviceIdStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -173,6 +177,7 @@ class MainActivity : ComponentActivity() {
                             reportRepository = reportRepository,
                             reportDbPath = reportDbPath,
                             transferRepository = transferRepository,
+                            deviceId = { deviceIds.deviceId() },
                             appVersion = version,
                             darkTheme = dark,
                             onToggleTheme = toggle,

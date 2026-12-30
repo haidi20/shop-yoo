@@ -23,10 +23,12 @@ import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportResult
+import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -71,6 +73,8 @@ class LanSendControllerTest {
     /** Writes [payload] into the file the export cache opened. */
     private class StubEngine(private val payload: ByteArray) : TransferEngine {
         var openedFile: File? = null
+        var usedChanges: TransferChangeExportRequest? = null
+        var usedPeriod: TransferExportRequest? = null
 
         override fun previewExport(request: TransferExportRequest): TransferExportPreview =
             throw AssertionError("not used")
@@ -80,20 +84,27 @@ class LanSendControllerTest {
             outFd: Long,
             cancel: TransferCancelHandle,
         ): TransferExportResult {
+            usedPeriod = request
             openedFile?.writeBytes(payload)
-            return TransferExportResult(
-                bytes = payload.size.toLong(),
-                lines = 1,
-                orders = 1,
-                sha256 = "abc",
-            )
+            return result()
         }
 
         override fun exportChanges(
             request: TransferChangeExportRequest,
             outFd: Long,
             cancel: TransferCancelHandle,
-        ): TransferExportResult = throw AssertionError("not used")
+        ): TransferExportResult {
+            usedChanges = request
+            openedFile?.writeBytes(payload)
+            return result()
+        }
+
+        private fun result() = TransferExportResult(
+            bytes = payload.size.toLong(),
+            lines = 1,
+            orders = 1,
+            sha256 = "abc",
+        )
 
         override fun openImport(path: String): ImportSession = throw AssertionError("not used")
 
@@ -127,13 +138,15 @@ class LanSendControllerTest {
             TransferExportRequest(
                 dbPath = "/data/monitor.db",
                 period = ReportPeriod(
-                    preset = ReportPreset.All,
+                    preset = ReportPreset.Today,
                     zoneId = "Asia/Makassar",
                     nowMillis = 1_797_681_600_000,
                 ),
+                appVersion = "0.2.71",
+                nowMillis = 1_797_681_600_000,
             )
         },
-        appVersion = "0.2.71",
+        deviceId = { "android-test" },
         exportCache = { dir ->
             LanExportCache(dir) { file ->
                 engine.openedFile = file
@@ -167,8 +180,38 @@ class LanSendControllerTest {
             assertEquals(2, done.insert)
             assertEquals(1, done.update)
             assertEquals(payload.size.toLong(), done.bytes)
+            // "Semua data" is the snapshot, not `ReportPreset.All`: the period
+            // export would be rejected by the 366-day report cap.
+            assertEquals(null, engine.usedPeriod)
+            assertEquals(0, engine.usedChanges?.sinceMillis)
+            assertEquals("android-test", engine.usedChanges?.deviceId)
+            assertEquals("0.2.71", engine.usedChanges?.appVersion)
             // The streamed cache file must be gone once the upload ends.
             assertTrue(outDir.listFiles().orEmpty().isEmpty())
+        } finally {
+            sender.close()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun the_current_period_choice_uses_the_report_export_of_the_screen() = runTest {
+        val engine = StubEngine(payload)
+        val server = receiver(repository(PreviewEngine()))
+        val port = server.start()
+        val sender = sender(engine)
+        try {
+            sender.useManualAddress("127.0.0.1:$port")
+            sender.updateCode("123456")
+            val peer = (sender.state.value as LanSendState.Paired).peer
+
+            sender.send(peer, "123456", onlyCurrentPeriod = true)
+
+            assertIs<LanSendState.Done>(sender.state.value)
+            assertEquals(null, engine.usedChanges)
+            assertEquals(ReportPreset.Today, engine.usedPeriod?.period?.preset)
+            assertEquals(TransferFormat.Jsonl, engine.usedPeriod?.format)
+            assertEquals("android-test", engine.usedPeriod?.deviceId)
         } finally {
             sender.close()
             server.stop()

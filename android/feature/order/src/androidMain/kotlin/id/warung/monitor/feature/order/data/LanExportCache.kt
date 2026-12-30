@@ -2,10 +2,10 @@ package id.warung.monitor.feature.order.data
 
 import android.os.ParcelFileDescriptor
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
-import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportResult
 import id.warung.monitor.feature.order.domain.TransferFailure
 import id.warung.monitor.feature.order.domain.TransferFormat
+import id.warung.monitor.feature.order.domain.TransferSendSource
 import java.io.File
 
 /** A JSONL backup waiting in the cache for the LAN sender to upload. */
@@ -20,8 +20,9 @@ data class LanExportFile(
 /**
  * Writes the LAN backup to a private cache file.
  *
- * The export itself is the same Rust `export_data` used by the SAF "Simpan"
- * flow; only the destination differs. JSONL is forced because the receiver
+ * Which Rust call runs depends on [TransferSendSource]: the whole-database
+ * snapshot is `export_changes(0)` and the period option is `export_data`, the
+ * same export the SAF "Simpan" flow uses. JSONL is forced because the receiver
  * imports the file, and CSV cannot be imported back. The export is written to
  * a `.part` file and renamed only when Rust reports success, so an upload can
  * never pick up a truncated file. Any failure (cancel, missing engine, too
@@ -34,7 +35,7 @@ class LanExportCache(
 
     suspend fun prepare(
         repository: ReportTransferRepository,
-        request: TransferExportRequest,
+        source: TransferSendSource,
         cancel: TransferCancelHandle,
     ): LanExportFile {
         if (!cacheDir.exists() && !cacheDir.mkdirs()) {
@@ -43,11 +44,18 @@ class LanExportCache(
         val part = File.createTempFile(PREFIX, READY_SUFFIX + PART_SUFFIX, cacheDir)
         try {
             val result = openTarget(part).use { descriptor ->
-                repository.export(
-                    request.copy(format = TransferFormat.Jsonl),
-                    descriptor.fd.toLong(),
-                    cancel,
-                ) ?: throw TransferFailure("Mesin laporan tidak tersedia")
+                val fd = descriptor.fd.toLong()
+                when (source) {
+                    is TransferSendSource.FullBackup ->
+                        repository.exportChanges(source.request, fd, cancel)
+
+                    is TransferSendSource.Period ->
+                        repository.export(
+                            source.request.copy(format = TransferFormat.Jsonl),
+                            fd,
+                            cancel,
+                        )
+                } ?: throw TransferFailure("Mesin laporan tidak tersedia")
             }
             if (result.bytes > MAX_IMPORT_BYTES) {
                 throw TransferFailure("Berkas terlalu besar untuk dikirim (maksimal 2 GB)")

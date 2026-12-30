@@ -56,6 +56,48 @@ data class TransferChangeExportRequest(
     val includeCameraConfig: Boolean = false,
 )
 
+/**
+ * What a LAN send writes before uploading.
+ *
+ * The two modes are different engine calls, not two periods: the whole
+ * database is a change snapshot, while "hanya periode ini" is a report
+ * export. Keeping them apart is what lets "Semua data" carry history older
+ * than the report cap.
+ */
+sealed interface TransferSendSource {
+    /** Report export of the period the cashier is looking at. */
+    data class Period(val request: TransferExportRequest) : TransferSendSource
+
+    /** Whole-database snapshot, written by `exportChanges(sinceMillis = 0)`. */
+    data class FullBackup(val request: TransferChangeExportRequest) : TransferSendSource
+}
+
+/**
+ * Maps a LAN send choice onto the engine call that fulfils it.
+ *
+ * "Semua data" must not be `ReportPreset.All`: every report window is capped
+ * at 366 days, and `All` starts at epoch day 0, so that request always fails
+ * with `RangeTooLong`. The snapshot path has no period and no cap.
+ */
+fun TransferExportRequest.forLanSend(
+    onlyCurrentPeriod: Boolean,
+    deviceId: String,
+): TransferSendSource = if (onlyCurrentPeriod) {
+    TransferSendSource.Period(copy(format = TransferFormat.Jsonl, deviceId = deviceId))
+} else {
+    TransferSendSource.FullBackup(
+        TransferChangeExportRequest(
+            dbPath = dbPath,
+            deviceId = deviceId,
+            sinceMillis = 0,
+            appVersion = appVersion,
+            nowMillis = nowMillis,
+            includeLogo = includeLogo,
+            includeCameraConfig = includeCameraConfig,
+        ),
+    )
+}
+
 /** Short description of an export before it is written. */
 data class TransferExportPreview(
     val orders: Int,

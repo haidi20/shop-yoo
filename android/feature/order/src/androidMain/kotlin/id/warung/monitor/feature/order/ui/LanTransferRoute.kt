@@ -44,6 +44,8 @@ fun LanTransferRoute(
     repository: ReportTransferRepository?,
     dbPath: String?,
     exportRequest: () -> TransferExportRequest?,
+    /** Stable per-install id stamped on exported rows; suspend, never blank. */
+    deviceId: suspend () -> String,
     storeName: String,
     appVersion: String,
     darkTheme: Boolean,
@@ -72,7 +74,7 @@ fun LanTransferRoute(
                 repository = it,
                 cacheDir = context.cacheDir,
                 exportRequest = exportRequest,
-                appVersion = appVersion,
+                deviceId = deviceId,
             )
         }
     }

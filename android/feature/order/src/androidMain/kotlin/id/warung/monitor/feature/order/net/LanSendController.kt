@@ -7,12 +7,11 @@ import id.warung.monitor.feature.order.domain.LanDiscovery
 import id.warung.monitor.feature.order.domain.LanSendState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
-import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
 import id.warung.monitor.feature.order.domain.TransferCancelled
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferFailure
-import id.warung.monitor.feature.order.domain.TransferFormat
+import id.warung.monitor.feature.order.domain.forLanSend
 import id.warung.monitor.feature.order.domain.toUserMessage
 import id.warung.monitor.feature.order.domain.withCodeInput
 import io.ktor.client.HttpClient
@@ -44,7 +43,14 @@ class LanSendController(
     private val repository: ReportTransferRepository,
     private val cacheDir: File,
     private val exportRequest: () -> TransferExportRequest?,
-    private val appVersion: String,
+    /**
+     * Stable per-install id, stamped on every exported row.
+     *
+     * Without it the conflict rule has nothing to break ties on: two rows with
+     * the same millisecond would resolve arbitrarily, so the same edit could
+     * win on one phone and lose on the other.
+     */
+    private val deviceId: suspend () -> String,
     private val client: HttpClient = defaultClient(),
     /** Test seam: opens the cache file the export writes to. */
     private val exportCache: (File) -> LanExportCache = { LanExportCache(it) },
@@ -137,14 +143,7 @@ class LanSendController(
             mutableState.value = LanSendState.Failed(peer, "Mesin laporan tidak tersedia")
             return
         }
-        val request = base.copy(
-            format = TransferFormat.Jsonl,
-            period = if (onlyCurrentPeriod) {
-                base.period
-            } else {
-                base.period.copy(preset = ReportPreset.All)
-            },
-        )
+        val source = base.forLanSend(onlyCurrentPeriod, deviceId())
         val paired = LanSendState.Paired(peer = peer, typedCode = code)
         mutableState.value = paired.copy(connecting = true)
         val token = try {
@@ -164,7 +163,7 @@ class LanSendController(
         cancelHandle = handle
         mutableState.value = LanSendState.Exporting(peer)
         val export = try {
-            exportCache(cacheDir).prepare(repository, request, handle)
+            exportCache(cacheDir).prepare(repository, source, handle)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             // "Batal" cancels the job; that is not an export failure and must
             // leave the coroutine cancelled instead of painting an error.

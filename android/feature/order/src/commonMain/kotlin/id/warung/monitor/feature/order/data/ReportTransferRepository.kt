@@ -4,6 +4,7 @@ import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
 import id.warung.monitor.feature.order.domain.TransferEngine
+import id.warung.monitor.feature.order.domain.TransferChangeExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportPreview
 import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferExportResult
@@ -58,6 +59,20 @@ class ReportTransferRepository(
         cancel: TransferCancelHandle,
     ): TransferExportResult? = withContext(dispatcher) {
         engine?.export(request, outFd, cancel)
+    }
+
+    /**
+     * Writes a change file or whole-database snapshot to [outFd].
+     *
+     * `sinceMillis = 0` is the full backup: unlike [export], it is not bound
+     * to a report period, so it is not capped by the 366-day report range.
+     */
+    suspend fun exportChanges(
+        request: TransferChangeExportRequest,
+        outFd: Long,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult? = withContext(dispatcher) {
+        engine?.exportChanges(request, outFd, cancel)
     }
 
     /**

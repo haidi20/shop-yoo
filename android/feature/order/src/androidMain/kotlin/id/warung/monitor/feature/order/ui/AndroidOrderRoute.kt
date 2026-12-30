@@ -102,6 +102,11 @@ fun AndroidOrderRoute(
     reportRepository: ReportRepository? = null,
     reportDbPath: String? = null,
     transferRepository: ReportTransferRepository? = null,
+    /**
+     * Per-install device id for exports. A lambda because the id lives in
+     * DataStore; it is read off the main thread only when a send starts.
+     */
+    deviceId: suspend () -> String = { "" },
     appVersion: String = "",
     darkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -707,6 +712,7 @@ fun AndroidOrderRoute(
                     repository = transferRepository,
                     dbPath = reportDbPath,
                     exportRequest = { exportRequest() },
+                    deviceId = deviceId,
                     storeName = effectiveStore.name,
                     appVersion = appVersion,
                     darkTheme = darkTheme,
