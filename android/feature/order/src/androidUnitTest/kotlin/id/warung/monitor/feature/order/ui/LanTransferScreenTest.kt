@@ -37,6 +37,8 @@ class LanTransferScreenTest {
         send: LanSendState = LanSendState.Idle(),
         receive: LanReceiveState = LanReceiveState.Closed,
         importing: Boolean = false,
+        policyBusy: Boolean = false,
+        receivePolicy: TransferConflictPolicy = TransferConflictPolicy.UpdateIfNewer,
         onSearch: () -> Unit = {},
         onSelectPeer: (LanDiscovery.Peer) -> Unit = {},
         onManualAddress: (String) -> Unit = {},
@@ -52,8 +54,9 @@ class LanTransferScreenTest {
                 send = send,
                 receive = receive,
                 receiveAddress = "192.168.1.24:51234",
-                receivePolicy = TransferConflictPolicy.UpdateIfNewer,
+                receivePolicy = receivePolicy,
                 importing = importing,
+                policyBusy = policyBusy,
                 onlyCurrentPeriod = false,
                 darkTheme = true,
                 onTabChange = onTabChange,
@@ -135,6 +138,44 @@ class LanTransferScreenTest {
         composeRule.onNodeWithTag("lan-import-button").assertIsEnabled().performClick()
 
         assertEquals(1, imported)
+    }
+
+    @Test
+    fun the_import_button_waits_while_the_new_policy_is_being_previewed() {
+        var imported = 0
+        setScreen(
+            tab = LanTab.Terima,
+            receive = LanReceiveState.Ready(
+                preview = preview(insert = 3, update = 1, error = 0),
+                policy = TransferConflictPolicy.UpdateIfNewer,
+                source = "kirim",
+            ),
+            receivePolicy = TransferConflictPolicy.ReplaceAll,
+            onImport = { imported += 1 },
+        )
+
+        // The preview still belongs to newer-policy rules, so importing now
+        // would write under a policy the cashier has not seen yet.
+        composeRule.onNodeWithTag("lan-import-button").assertIsNotEnabled()
+        composeRule.onNodeWithText("Menyiapkan pratinjau...").assertExists()
+
+        assertEquals(0, imported)
+    }
+
+    @Test
+    fun the_import_button_waits_while_a_repreview_coroutine_runs() {
+        setScreen(
+            tab = LanTab.Terima,
+            receive = LanReceiveState.Ready(
+                preview = preview(insert = 3, update = 1, error = 0),
+                policy = TransferConflictPolicy.ReplaceAll,
+                source = "kirim",
+            ),
+            receivePolicy = TransferConflictPolicy.ReplaceAll,
+            policyBusy = true,
+        )
+
+        composeRule.onNodeWithTag("lan-import-button").assertIsNotEnabled()
     }
 
     @Test

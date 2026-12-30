@@ -77,6 +77,7 @@ fun LanTransferScreen(
     receiveNotice: String? = null,
     receivePolicy: TransferConflictPolicy,
     importing: Boolean,
+    policyBusy: Boolean = false,
     onlyCurrentPeriod: Boolean,
     darkTheme: Boolean,
     onTabChange: (LanTab) -> Unit,
@@ -171,6 +172,7 @@ fun LanTransferScreen(
                     notice = receiveNotice,
                     policy = receivePolicy,
                     importing = importing,
+                    policyBusy = policyBusy,
                     colors = colors,
                     onNewCode = onReceiveNewCode,
                     onPolicyChange = onPolicyChange,
@@ -314,6 +316,7 @@ private fun ReceiveTab(
     notice: String?,
     policy: TransferConflictPolicy,
     importing: Boolean,
+    policyBusy: Boolean,
     colors: OrderColors,
     onNewCode: () -> Unit,
     onPolicyChange: (TransferConflictPolicy) -> Unit,
@@ -348,9 +351,17 @@ private fun ReceiveTab(
             // the Rust preview. Disabling them while an import runs keeps
             // the casher from changing the policy behind the running batch.
             PolicyChooser(policy, colors, enabled = !importing, onChange = onPolicyChange)
+            // The preview belongs to the policy that produced it; until the
+            // re-preview for a newly chosen policy lands, importing would
+            // write with rules the cashier has not seen.
+            val waitingPreview = policyBusy || state.policy != policy
             PrimaryButton(
-                text = if (importing) "Mengimpor..." else "Impor sekarang",
-                enabled = !importing && canImport(state.preview),
+                text = when {
+                    importing -> "Mengimpor..."
+                    waitingPreview -> "Menyiapkan pratinjau..."
+                    else -> "Impor sekarang"
+                },
+                enabled = !importing && !waitingPreview && canImport(state.preview),
                 colors = colors,
                 tag = "lan-import-button",
                 onClick = onImport,

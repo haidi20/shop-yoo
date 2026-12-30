@@ -56,6 +56,10 @@ fun LanTransferRoute(
     var tab by rememberSaveable { mutableStateOf(LanTab.Kirim) }
     var onlyCurrentPeriod by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    // True while a re-preview is running: the numbers on screen still belong
+    // to the previous policy, so "Impor" must wait for the new ones.
+    var policyBusy by remember { mutableStateOf(false) }
+    var repreviewSeq by remember { mutableStateOf(0) }
     var policy by remember { mutableStateOf(TransferConflictPolicy.UpdateIfNewer) }
     var receiveState by remember { mutableStateOf<LanReceiveState>(LanReceiveState.Closed) }
 
@@ -188,9 +192,9 @@ fun LanTransferRoute(
     fun runImport(
         server: LanReceiveServer,
         pending: LanReceiveServer.PendingUpload,
-        chosenPolicy: TransferConflictPolicy,
     ) {
         val repo = repository ?: return
+        val chosenPolicy = pending.policy
         importing = true
         scope.launch {
             try {
@@ -232,6 +236,7 @@ fun LanTransferRoute(
         receiveNotice = receiveNotice,
         receivePolicy = policy,
         importing = importing,
+        policyBusy = policyBusy,
         onlyCurrentPeriod = onlyCurrentPeriod,
         darkTheme = darkTheme,
         onTabChange = { next ->
@@ -280,6 +285,8 @@ fun LanTransferRoute(
             // A new session must not inherit the previous one's policy, which
             // could still be ReplaceAll and delete local rows by accident.
             policy = TransferConflictPolicy.UpdateIfNewer
+            repreviewSeq += 1
+            policyBusy = false
             scope.launch {
                 receiveServer?.let { server ->
                     if (server.port == 0) {
@@ -297,8 +304,19 @@ fun LanTransferRoute(
         },
         onPolicyChange = { chosen ->
             policy = chosen
+            repreviewSeq += 1
+            val mine = repreviewSeq
+            policyBusy = true
             // Re-preview against the new policy without writing anything.
-            scope.launch { receiveServer?.repreview(chosen) }
+            scope.launch {
+                try {
+                    receiveServer?.repreview(chosen)
+                } finally {
+                    // Only the newest re-preview clears the flag; an older one
+                    // finishing must not re-enable a button mid-preview.
+                    if (mine == repreviewSeq) policyBusy = false
+                }
+            }
         },
         onImport = {
             val server = receiveServer ?: return@LanTransferScreen
@@ -308,7 +326,7 @@ fun LanTransferRoute(
             if (pending.policy == TransferConflictPolicy.ReplaceAll) {
                 confirmReplace = true
             } else {
-                runImport(server, pending, policy)
+                runImport(server, pending)
             }
         },
         modifier = modifier,
@@ -322,7 +340,7 @@ fun LanTransferRoute(
                 val server = receiveServer
                 val pending = server?.pendingUpload()
                 if (server != null && pending != null) {
-                    runImport(server, pending, TransferConflictPolicy.ReplaceAll)
+                    runImport(server, pending)
                 }
             },
             onDismiss = { confirmReplace = false },
