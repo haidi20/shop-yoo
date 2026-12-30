@@ -35,9 +35,9 @@ pub use model::{
 };
 pub use period::{date_to_epoch_day, epoch_day_to_date, parse_zone, period_bounds};
 pub use purchase::{
-    suggest_purchase_price_from_db, summarize_purchases_from_db,
-    summarize_purchases_from_db_with_page_budget, PriceSuggestion, PriceSuggestionMatch,
-    PurchaseDailyTotal, PurchaseReport, PURCHASES_PAGE_SQL,
+    suggest_purchase_price_from_db, suggest_purchase_prices_from_db, summarize_purchases_from_db,
+    summarize_purchases_from_db_with_page_budget, PriceLookupRequest, PriceSuggestion,
+    PriceSuggestionMatch, PurchaseDailyTotal, PurchaseReport, PURCHASES_PAGE_SQL,
 };
 pub use transfer::{
     export_changes, export_data, preview_export, ChangeExportOptions, ConflictPolicy,

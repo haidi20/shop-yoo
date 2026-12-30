@@ -23,6 +23,15 @@ pub const PURCHASES_PAGE_SQL: &str = "SELECT id, purchased_at, total_idr, paid_i
      ORDER BY purchased_at DESC, id DESC \
      LIMIT ?5";
 
+/// The eight newest paid lines for one product and unit.
+const PRICE_HISTORY_SQL: &str =
+    "SELECT pi.unit_price, p.supplier_name, p.supplier_key, p.purchased_at \
+     FROM purchase_items pi \
+     JOIN purchases p ON p.id = pi.purchase_id \
+     WHERE pi.product_id = ?1 AND pi.unit = ?2 AND pi.unit_price > 0 \
+     ORDER BY p.purchased_at DESC, pi.id DESC \
+     LIMIT 8";
+
 /// One day of the purchase summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchaseDailyTotal {
@@ -69,6 +78,15 @@ pub struct PriceSuggestion {
     pub purchased_at: i64,
     /// Whether the price came from the selected supplier or another one.
     pub match_kind: PriceSuggestionMatch,
+}
+
+/// One product/unit pair whose last paid price is wanted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriceLookupRequest {
+    /// Catalog product id stored on the purchase line.
+    pub product_id: String,
+    /// Purchase unit, e.g. `kg`.
+    pub unit: String,
 }
 
 /// Summarizes supplier purchases for `period`.
@@ -125,20 +143,56 @@ pub fn suggest_purchase_price_from_db(
     unit: &str,
     supplier_key: &str,
 ) -> Result<Option<PriceSuggestion>, ReportError> {
+    let requests = vec![PriceLookupRequest {
+        product_id: product_id.to_string(),
+        unit: unit.to_string(),
+    }];
+    Ok(
+        suggest_purchase_prices_from_db(db_path, &requests, supplier_key)?
+            .pop()
+            .flatten(),
+    )
+}
+
+/// Returns the newest paid price for each requested product and unit.
+///
+/// One read-only connection and one cached statement serve every request, so a
+/// picker that shows twelve rows pays the open/has-table cost once instead of
+/// twelve times. Results are aligned with `requests`; `None` means no paid
+/// history for that pair.
+pub fn suggest_purchase_prices_from_db(
+    db_path: &Path,
+    requests: &[PriceLookupRequest],
+    supplier_key: &str,
+) -> Result<Vec<Option<PriceSuggestion>>, ReportError> {
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
     let connection = open_read_only(db_path)?;
     if !has_table(&connection, "purchases")? || !has_table(&connection, "purchase_items")? {
-        return Ok(None);
+        return Ok(vec![None; requests.len()]);
     }
     let mut statement = connection
-        .prepare(
-            "SELECT pi.unit_price, p.supplier_name, p.supplier_key, p.purchased_at \
-             FROM purchase_items pi \
-             JOIN purchases p ON p.id = pi.purchase_id \
-             WHERE pi.product_id = ?1 AND pi.unit = ?2 AND pi.unit_price > 0 \
-             ORDER BY p.purchased_at DESC, pi.id DESC \
-             LIMIT 8",
-        )
+        .prepare_cached(PRICE_HISTORY_SQL)
         .map_err(map_sql_error)?;
+    let mut results = Vec::with_capacity(requests.len());
+    for request in requests {
+        results.push(read_price_suggestion(
+            &mut statement,
+            &request.product_id,
+            &request.unit,
+            supplier_key,
+        )?);
+    }
+    Ok(results)
+}
+
+fn read_price_suggestion(
+    statement: &mut rusqlite::CachedStatement<'_>,
+    product_id: &str,
+    unit: &str,
+    supplier_key: &str,
+) -> Result<Option<PriceSuggestion>, ReportError> {
     let rows = statement
         .query_map(rusqlite::params![product_id, unit], |row| {
             Ok(PriceRow {

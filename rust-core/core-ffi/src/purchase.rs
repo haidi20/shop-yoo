@@ -54,6 +54,15 @@ pub struct PriceSuggestion {
     pub match_kind: PriceSuggestionMatch,
 }
 
+/// One product/unit pair whose last paid price is wanted.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PriceLookupRequest {
+    /// Catalog product id stored on the purchase line.
+    pub product_id: String,
+    /// Purchase unit, e.g. `kg`.
+    pub unit: String,
+}
+
 /// Reads supplier purchases from the Room database for one period.
 #[uniffi::export]
 pub fn summarize_purchases_from_db(
@@ -82,6 +91,34 @@ pub fn suggest_purchase_price_from_db(
             &supplier_key,
         )?;
         Ok(suggestion.map(Into::into))
+    })
+}
+
+/// Returns the newest paid price for each requested product and unit.
+///
+/// One connection serves the whole batch, so a picker that paints twelve rows
+/// opens the read-only database once instead of once per row. The result is
+/// aligned with `requests`; `null` means that pair has no paid history.
+#[uniffi::export]
+pub fn suggest_purchase_prices_from_db(
+    db_path: String,
+    requests: Vec<PriceLookupRequest>,
+    supplier_key: String,
+) -> Result<Vec<Option<PriceSuggestion>>, ReportError> {
+    guard(|| {
+        let requests: Vec<engine::PriceLookupRequest> = requests
+            .into_iter()
+            .map(|request| engine::PriceLookupRequest {
+                product_id: request.product_id,
+                unit: request.unit,
+            })
+            .collect();
+        let suggestions =
+            engine::suggest_purchase_prices_from_db(Path::new(&db_path), &requests, &supplier_key)?;
+        Ok(suggestions
+            .into_iter()
+            .map(|suggestion| suggestion.map(Into::into))
+            .collect())
     })
 }
 

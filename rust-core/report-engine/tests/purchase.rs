@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 use report_engine::{
-    suggest_purchase_price_from_db, summarize_purchases_from_db,
-    summarize_purchases_from_db_with_page_budget, PriceSuggestionMatch, ReportError, ReportPeriod,
-    ReportPreset,
+    suggest_purchase_price_from_db, suggest_purchase_prices_from_db, summarize_purchases_from_db,
+    summarize_purchases_from_db_with_page_budget, PriceLookupRequest, PriceSuggestionMatch,
+    ReportError, ReportPeriod, ReportPreset,
 };
 use rusqlite::Connection;
 
@@ -578,4 +578,88 @@ fn suggest_price_still_reads_history_of_a_deleted_catalog_product() {
             .expect("suggestion")
             .expect("history");
     assert_eq!(suggestion.price_idr, 16_000);
+}
+
+fn lookup(product_id: &str, unit: &str) -> PriceLookupRequest {
+    PriceLookupRequest {
+        product_id: product_id.to_string(),
+        unit: unit.to_string(),
+    }
+}
+
+#[test]
+fn batch_price_lookup_matches_the_single_lookup_for_every_pair() {
+    let fixture = Fixture::new("batch-parity");
+    let connection = fixture.create(SCHEMA);
+    for (index, (product, unit, price)) in [
+        ("p1", "kg", 16_000),
+        ("p1", "pcs", 2_000),
+        ("p2", "kg", 9_500),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = index as i64 + 1;
+        insert_purchase(
+            &connection,
+            id,
+            "Toko Sinar",
+            "toko-sinar",
+            NOW - id * DAY_MS,
+            price,
+            price,
+        );
+        insert_item(&connection, id, id, product, unit, price);
+    }
+    insert_item(&connection, 99, 1, "p1", "kg", 15_000);
+    drop(connection);
+
+    let requests = vec![
+        lookup("p1", "kg"),
+        lookup("p1", "pcs"),
+        lookup("p2", "kg"),
+        lookup("missing", "kg"),
+    ];
+    let batch = suggest_purchase_prices_from_db(&fixture.path, &requests, "toko-sinar")
+        .expect("batch lookup");
+    assert_eq!(batch.len(), requests.len());
+    for (request, batched) in requests.iter().zip(batch.iter()) {
+        let single = suggest_purchase_price_from_db(
+            &fixture.path,
+            &request.product_id,
+            &request.unit,
+            "toko-sinar",
+        )
+        .expect("single lookup");
+        assert_eq!(&single, batched, "{request:?}");
+    }
+    assert!(batch[3].is_none(), "unknown pair has no suggestion");
+}
+
+#[test]
+fn batch_price_lookup_returns_an_empty_vector_without_requests() {
+    let fixture = Fixture::new("batch-empty");
+    fixture.create(SCHEMA);
+
+    let batch =
+        suggest_purchase_prices_from_db(&fixture.path, &[], "toko-sinar").expect("empty lookup");
+    assert!(batch.is_empty());
+}
+
+#[test]
+fn batch_price_lookup_returns_all_none_when_purchase_tables_are_absent() {
+    let fixture = Fixture::new("batch-old-schema");
+    let connection = fixture.create(SCHEMA);
+    connection
+        .execute_batch("DROP TABLE purchase_items; DROP TABLE purchases;")
+        .expect("drop purchase tables");
+    drop(connection);
+
+    let batch = suggest_purchase_prices_from_db(
+        &fixture.path,
+        &[lookup("p1", "kg"), lookup("p2", "pcs")],
+        "toko-sinar",
+    )
+    .expect("missing tables are not an error");
+    assert_eq!(batch, vec![None, None]);
 }
