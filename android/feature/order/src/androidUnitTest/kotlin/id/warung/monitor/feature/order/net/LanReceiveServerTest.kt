@@ -316,6 +316,27 @@ class LanReceiveServerTest {
     }
 
     @Test
+    fun a_footer_checksum_mismatch_from_rust_is_a_bad_file_and_keeps_nothing() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            // Rust report-engine rejects the payload in openImport; the
+            // receiver must map it to bad_file and clean the cache.
+            engine.rejectOpen = TransferFailure("transfer checksum does not match")
+
+            val rejected = upload(port, token, VALID_PAYLOAD)
+
+            assertEquals(HttpStatusCode.UnprocessableEntity, rejected.status)
+            assertEquals("bad_file", LanWire.readStringField(rejected.bodyAsText(), "error"))
+            assertNull(server.pendingUpload())
+            assertEquals(0, temp.root.listFiles().orEmpty().size)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun a_declared_body_above_the_2_gib_cap_is_rejected_before_it_is_written() = runTest {
         val server = server()
         val port = server.start()
@@ -354,6 +375,75 @@ class LanReceiveServerTest {
                 socket.getInputStream().bufferedReader(Charsets.UTF_8).readLine().orEmpty()
             }
         }
+
+    @Test
+    fun a_body_that_stops_short_of_its_content_length_is_rejected_and_deleted() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+
+            // Declares 100 bytes but closes the socket after 10: the receiver
+            // must treat the short body as a broken transfer, not a valid file.
+            val status = rawRequestWithBody(
+                port = port,
+                headers = listOf(
+                    "POST ${LanTransferProtocol.PATH_IMPORT} HTTP/1.1",
+                    "Host: 127.0.0.1:$port",
+                    "Authorization: Bearer $token",
+                    "Content-Length: 100",
+                    "Content-Type: ${LanTransferProtocol.MEDIA_TYPE}",
+                ),
+                body = "0123456789",
+            )
+
+            assertTrue(status.startsWith("HTTP/1.1 400"), "status was: $status")
+            assertEquals(0, temp.root.listFiles().orEmpty().size)
+            assertNull(server.pendingUpload())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun repreview_replaces_the_policy_without_touching_the_pending_file() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+            val pending = assertNotNull(server.pendingUpload())
+            assertTrue(pending.file.exists())
+
+            val preview = server.repreview(TransferConflictPolicy.ReplaceAll)
+
+            assertNotNull(preview)
+            assertEquals(TransferConflictPolicy.ReplaceAll, engine.previewPolicy)
+            assertEquals(TransferConflictPolicy.ReplaceAll, server.pendingUpload()?.policy)
+            val ready = server.state.value as LanReceiveState.Ready
+            assertEquals(TransferConflictPolicy.ReplaceAll, ready.policy)
+            assertTrue(pending.file.exists())
+        } finally {
+            server.stop()
+        }
+    }
+
+    /** Sends headers plus a short body, then reads the status line. */
+    private suspend fun rawRequestWithBody(
+        port: Int,
+        headers: List<String>,
+        body: String,
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 5_000
+            val out = socket.getOutputStream()
+            out.write(headers.joinToString("\r\n", postfix = "\r\n\r\n").toByteArray())
+            out.write(body.toByteArray())
+            out.flush()
+            socket.shutdownOutput()
+            socket.getInputStream().bufferedReader(Charsets.UTF_8).readLine().orEmpty()
+        }
+    }
 
     @Test
     fun import_without_a_token_is_rejected() = runTest {
