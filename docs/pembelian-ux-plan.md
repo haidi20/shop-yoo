@@ -725,6 +725,10 @@ bukan melebar penuh. Daftar tetap satu kolom; dua kolom membuat urutan
 - Jangan menghitung ulang harga semua baris tiap centang. Harga datang dari
   hasil satu query saran per produk yang dijalankan sekali saat daftar dimuat
   (atau sekaligus lewat satu query batch, lihat §9.3), bukan per ketukan.
+- Lookup dijalankan lazy: hanya baris yang benar-benar dikomposisi `LazyColumn`
+  yang memanggil saran harga, lalu hasilnya di-cache per `(produk, satuan)`.
+  Katalog 200 baris karenanya tidak lagi memicu 200 query saat sheet dibuka;
+  angka terukur ada di test `PurchaseItemPickerSheetTest`.
 - Katalog warung realistis ratusan baris; ini jauh di bawah batas yang butuh
   paging. Bila nanti melewati 2.000 baris, tambahkan paging, bukan sekarang.
 

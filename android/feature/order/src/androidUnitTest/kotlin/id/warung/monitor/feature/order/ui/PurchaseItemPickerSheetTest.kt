@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
 import org.junit.Rule
 import org.junit.Test
@@ -187,10 +188,40 @@ class PurchaseItemPickerSheetTest {
             )
         }
 
-        composeRule.waitUntil(timeoutMillis = 2_000) { lookups == catalog.size }
+        composeRule.waitUntil(timeoutMillis = 2_000) { lookups > 0 }
+        val settled = lookups
         composeRule.runOnIdle { tick.value += 1 }
         composeRule.waitForIdle()
 
-        assertEquals(catalog.size, lookups)
+        assertEquals(settled, lookups)
+    }
+
+    @Test
+    fun only_rows_that_are_laid_out_trigger_a_price_lookup() {
+        var lookups = 0
+        val largeCatalog = (1..200).map { index ->
+            product("p$index", "Barang $index", "kg")
+        }
+        composeRule.setContent {
+            PurchaseItemPickerSheet(
+                catalog = largeCatalog,
+                existingProductIds = emptySet(),
+                supplierKey = "toko-sinar",
+                colors = DarkOrderColors,
+                timeZone = TimeZone.UTC,
+                onDismiss = {},
+                onOpenCatalog = {},
+                onSuggestPrice = { _, _, _ ->
+                    lookups += 1
+                    null
+                },
+                onConfirm = {},
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 2_000) { lookups > 0 }
+        composeRule.waitForIdle()
+
+        assertTrue(lookups < largeCatalog.size, "lookups=$lookups for a 200-row catalog")
     }
 }

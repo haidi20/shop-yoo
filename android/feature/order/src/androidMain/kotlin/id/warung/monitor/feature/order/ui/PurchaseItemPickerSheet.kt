@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,6 +66,7 @@ import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.formatIdr
 import kotlinx.datetime.TimeZone
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Multi-select catalog picker for a supplier purchase.
@@ -89,23 +91,10 @@ internal fun PurchaseItemPickerSheet(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showEmptySelection by rememberSaveable { mutableStateOf(false) }
-    var suggestions by remember(catalog, supplierKey) {
-        mutableStateOf<Map<String, PriceSuggestion?>>(emptyMap())
+    val suggestions = remember(catalog, supplierKey) {
+        mutableStateMapOf<String, PriceSuggestion?>()
     }
-
-    LaunchedEffect(catalog, supplierKey) {
-        suggestions = buildMap {
-            catalog.forEach { product ->
-                val key = pickerPriceKey(product.id, product.purchaseUnit)
-                put(
-                    key,
-                    runCatching {
-                        latestOnSuggestPrice(product.id, product.purchaseUnit, supplierKey)
-                    }.getOrNull(),
-                )
-            }
-        }
-    }
+    val requestedKeys = remember(catalog, supplierKey) { mutableSetOf<String>() }
 
     val selected = selectedIds.toSet()
     val allAlreadyAdded = catalog.isNotEmpty() && catalog.all { it.id in existingProductIds }
@@ -245,9 +234,22 @@ internal fun PurchaseItemPickerSheet(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
                 ) {
                     items(visible, key = { it.id }) { product ->
+                        val priceKey = pickerPriceKey(product.id, product.purchaseUnit)
+                        LaunchedEffect(priceKey, supplierKey) {
+                            if (!requestedKeys.add(priceKey)) return@LaunchedEffect
+                            val result = try {
+                                latestOnSuggestPrice(product.id, product.purchaseUnit, supplierKey)
+                            } catch (cancel: CancellationException) {
+                                requestedKeys.remove(priceKey)
+                                throw cancel
+                            } catch (_: Exception) {
+                                null
+                            }
+                            suggestions[priceKey] = result
+                        }
                         val alreadyAdded = product.id in existingProductIds
                         val checked = product.id in selected
-                        val suggestion = suggestions[pickerPriceKey(product.id, product.purchaseUnit)]
+                        val suggestion = suggestions[priceKey]
                         val description = buildString {
                             append(product.name)
                             append(", ${product.purchaseUnit}")
