@@ -99,8 +99,19 @@ class LanReceiveServer(
     var port: Int = 0
         private set
 
-    /** Binds a random port, shows a fresh code, and answers requests. */
+    /**
+     * Binds a random port, shows a fresh code, and answers requests.
+     *
+     * Idempotent: reopening the Terima tab while the listener is still alive
+     * returns the bound port instead of starting a second server on a new
+     * port, which would orphan the first one.
+     */
     suspend fun start(): Int {
+        val existing = server
+        if (existing != null) {
+            newCode()
+            return port
+        }
         val created = embeddedServer(CIO, host = host, port = 0) { installRoutes() }
         created.start(wait = false)
         server = created
@@ -117,6 +128,7 @@ class LanReceiveServer(
         }
         server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
         server = null
+        port = 0
         mutableState.value = LanReceiveState.Closed
     }
 
@@ -132,6 +144,7 @@ class LanReceiveServer(
         }
         server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
         server = null
+        port = 0
         mutableState.value = LanReceiveState.Closed
     }
 

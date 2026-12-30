@@ -35,6 +35,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -400,6 +401,22 @@ class LanReceiveServerTest {
             assertTrue(status.startsWith("HTTP/1.1 400"), "status was: $status")
             assertEquals(0, temp.root.listFiles().orEmpty().size)
             assertNull(server.pendingUpload())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun starting_twice_reuses_the_listener_and_issues_a_new_code() = runTest {
+        val server = server()
+        val firstPort = server.start()
+        try {
+            val firstCode = currentCode(server)
+
+            val secondPort = server.start()
+
+            assertEquals(firstPort, secondPort)
+            assertNotEquals(firstCode, currentCode(server))
         } finally {
             server.stop()
         }
