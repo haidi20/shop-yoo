@@ -35,7 +35,18 @@ data class RtspEndpoint(
     val path: String,
     val username: String? = null,
     val secret: CharArray? = null,
-)
+) {
+    /**
+     * Never prints [secret]: the generated `data class` string would include
+     * the password in any log line, crash report, or error message that
+     * formats the endpoint.
+     */
+    override fun toString(): String {
+        val shownUser = if (username.isNullOrEmpty()) "-" else username
+        val shownSecret = if (secret == null || secret.isEmpty()) "-" else "***"
+        return "RtspEndpoint(host=$host, port=$port, path=$path, username=$shownUser, secret=$shownSecret)"
+    }
+}
 
 /** Outcome of the RTSP handshake, split into the two layers it covers. */
 data class RtspProbeReport(
