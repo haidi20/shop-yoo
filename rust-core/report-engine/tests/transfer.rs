@@ -487,6 +487,39 @@ fn csv_quotes_separators_and_skips_hidden_products() {
 }
 
 #[test]
+fn csv_export_neutralises_spreadsheet_formulas() {
+    let source = Fixture::new("csv-formula");
+    let connection = source.seeded();
+    connection
+        .execute_batch(
+            "UPDATE orders SET customer_name = '=HYPERLINK(\"http://evil\")',
+                 payment_method = '+1+1' WHERE id = 123;",
+        )
+        .expect("update");
+    drop(connection);
+    let mut out = Vec::new();
+    export_data(
+        &export_options(&source.path(), false),
+        &mut out,
+        &CancelToken::new(),
+    )
+    .expect("csv");
+    let text = String::from_utf8(out).expect("utf8");
+    assert!(
+        text.contains("'=HYPERLINK(\"\"http://evil\"\")"),
+        "a leading = must be quoted as text: {text}"
+    );
+    assert!(
+        text.contains("'+1+1"),
+        "a leading + must be quoted as text: {text}"
+    );
+    assert!(
+        !text.contains(";=HYPERLINK"),
+        "no cell may start with =: {text}"
+    );
+}
+
+#[test]
 fn preview_counts_what_would_be_exported() {
     let source = Fixture::new("preview-source");
     // Keep the writer connection open so the WAL and -shm file exist.

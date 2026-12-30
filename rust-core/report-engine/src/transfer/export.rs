@@ -1652,10 +1652,21 @@ fn local_minute(millis: i64, zone: Tz) -> String {
         .to_string()
 }
 
+/// One CSV cell, quoted only when it needs to be.
+///
+/// A leading `=`, `+`, `-`, or `@` is prefixed with a single quote so a
+/// spreadsheet treats the value as text. Without that, a customer name such as
+/// `=HYPERLINK(...)` runs as a formula when the owner opens the export.
 fn csv_field(text: &str) -> String {
-    if text.contains([';', '"', '\n', '\r']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
+    let escapes_formula = text.starts_with(['=', '+', '-', '@', '\t', '\r']);
+    let mut value = String::with_capacity(text.len() + 2);
+    if escapes_formula {
+        value.push('\'');
+    }
+    value.push_str(text);
+    if value.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
     } else {
-        text.to_string()
+        value
     }
 }
