@@ -158,9 +158,7 @@ class CameraListViewModel @Inject constructor(
         updateEditor { it.copy(saveRunning = true, error = null) }
         viewModelScope.launch {
             val stored = runCatching {
-                if (typedSecret != null) {
-                    secrets.save(profile.id, secretChars!!)
-                }
+                secretChars?.let { secrets.save(profile.id, it) }
                 repository.upsert(profile)
             }
             secretChars?.fill('\u0000')
