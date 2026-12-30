@@ -146,6 +146,14 @@ pub struct ImportSession {
     last_batch: Vec<TransferAction>,
     /// Rows parsed at preview time, so `next_batch` never re-reads the file.
     values: Vec<LineValue>,
+    /// Item line indexes grouped by their parent purchase uid.
+    ///
+    /// A purchase and all of its lines must reach the writer in one batch.
+    /// Otherwise a crash between batches can leave a replaced purchase with
+    /// no items, because the replacement deletes the old lines first.
+    items_by_purchase: HashMap<String, Vec<usize>>,
+    /// Item indexes already handed out together with their parent purchase.
+    grouped_items: HashSet<usize>,
     summary: TransferSummary,
     /// Whether the file is a JSONL backup or the sales CSV.
     format: SourceFormat,
@@ -483,6 +491,8 @@ impl ImportSession {
             policy: None,
             cursor: 1,
             last_batch: Vec::new(),
+            items_by_purchase: HashMap::new(),
+            grouped_items: HashSet::new(),
             summary: TransferSummary::default(),
             format: SourceFormat::Jsonl,
         })
@@ -533,6 +543,8 @@ impl ImportSession {
             policy: None,
             cursor: 1,
             last_batch: Vec::new(),
+            items_by_purchase: HashMap::new(),
+            grouped_items: HashSet::new(),
             summary: TransferSummary::default(),
             format: SourceFormat::Csv,
         })
@@ -563,6 +575,8 @@ impl ImportSession {
         self.payment_methods = 0;
         self.has_store = false;
         self.conflicts.clear();
+        self.items_by_purchase.clear();
+        self.grouped_items.clear();
         let lookups = Lookups::new(&connection)?;
         let store_zone = lookups.store_zone();
         let mut seen = Seen::default();
@@ -747,11 +761,15 @@ impl ImportSession {
                                     {
                                         Err("posisi barang pembelian muncul dua kali".to_string())
                                     } else {
-                                        item.purchase_uid = parent.uid;
+                                        item.purchase_uid = parent.uid.clone();
                                         item.purchase_id = parent.id;
                                         if parent.skip {
                                             Ok(TransferAction::Skip)
                                         } else {
+                                            self.items_by_purchase
+                                                .entry(parent.uid)
+                                                .or_default()
+                                                .push(index);
                                             Ok(TransferAction::Insert)
                                         }
                                     }
@@ -921,6 +939,12 @@ impl ImportSession {
         if self.cursor >= self.end_index() {
             return Ok(None);
         }
+        while self.cursor < self.end_index() && self.grouped_items.contains(&self.cursor) {
+            self.cursor += 1;
+        }
+        if self.cursor >= self.end_index() {
+            return Ok(None);
+        }
         let limit = max_rows.max(1) as usize;
         let mut entries = Vec::new();
         let mut skipped = 0u32;
@@ -930,6 +954,9 @@ impl ImportSession {
             self.cursor += 1;
             last_line = u32::try_from(index + 1).unwrap_or(u32::MAX);
             last_line = self.lines.get(index).copied().unwrap_or(last_line);
+            if self.grouped_items.contains(&index) {
+                continue;
+            }
             match self.actions[index] {
                 ACTION_SKIP => skipped = skipped.saturating_add(1),
                 ACTION_INSERT | ACTION_REPLACE | ACTION_DELETE => {
@@ -943,7 +970,42 @@ impl ImportSession {
                             reason: format!("baris {} belum divalidasi", index + 1),
                         });
                     };
+                    let purchase_uid = match row.as_ref() {
+                        TransferRow::Purchase(purchase) if action != TransferAction::Delete => {
+                            Some(purchase.uid.clone())
+                        }
+                        _ => None,
+                    };
                     entries.push(TransferEntry { action, row: *row });
+                    if let Some(uid) = purchase_uid {
+                        if let Some(item_indexes) = self.items_by_purchase.remove(&uid) {
+                            for item_index in item_indexes {
+                                let Some(LineValue::Row(item)) =
+                                    self.values.get(item_index).cloned()
+                                else {
+                                    return Err(TransferError::InvalidState {
+                                        reason: format!(
+                                            "baris {} belum divalidasi",
+                                            item_index + 1
+                                        ),
+                                    });
+                                };
+                                let item_action = match self.actions[item_index] {
+                                    ACTION_INSERT => TransferAction::Insert,
+                                    ACTION_REPLACE => TransferAction::Replace,
+                                    ACTION_DELETE => TransferAction::Delete,
+                                    _ => continue,
+                                };
+                                entries.push(TransferEntry {
+                                    action: item_action,
+                                    row: *item,
+                                });
+                                last_line =
+                                    last_line.max(self.lines.get(item_index).copied().unwrap_or(0));
+                                self.grouped_items.insert(item_index);
+                            }
+                        }
+                    }
                 }
                 _ => {}
             }

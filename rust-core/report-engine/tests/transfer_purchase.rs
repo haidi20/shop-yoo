@@ -633,6 +633,73 @@ fn purchase_tombstone_deletes_newer_row_and_skips_stale_one() {
 }
 
 #[test]
+fn purchase_and_all_its_items_share_one_batch() {
+    let fixture = Fixture::new("grouped-batch");
+    let bytes = finish_jsonl(vec![
+        meta(3, &["purchases"]),
+        purchase_line(&purchase(5, "purchase-a", CREATED + 5000, "android-a")),
+        purchase_item_line(&purchase_item(1, 5, "purchase-a", 0)),
+        purchase_item_line(&purchase_item(2, 5, "purchase-a", 1)),
+    ]);
+    let mut session = ImportSession::open(bytes).expect("open");
+    let preview = session
+        .preview(&fixture.path(), ConflictPolicy::UpdateIfNewer)
+        .expect("preview");
+    assert_eq!(preview.counts.error, 0, "errors: {:?}", preview.errors);
+
+    let batch = session.next_batch(1).expect("batch").expect("some");
+    assert_eq!(batch.entries.len(), 3, "purchase must keep its items");
+    assert!(matches!(batch.entries[0].row, TransferRow::Purchase(_)));
+    assert!(matches!(batch.entries[1].row, TransferRow::PurchaseItem(_)));
+    assert!(matches!(batch.entries[2].row, TransferRow::PurchaseItem(_)));
+
+    session.acknowledge(3).expect("ack");
+    assert!(session.next_batch(1).expect("batch").is_none());
+}
+
+#[test]
+fn replaced_purchase_and_its_items_share_one_batch() {
+    let fixture = Fixture::new("grouped-replace");
+    fixture
+        .connect()
+        .execute_batch(
+            "INSERT INTO purchases
+                 (id, uid, supplier_name, supplier_key, purchased_at, items_total,
+                  shipping_idr, discount_idr, total_idr, paid_idr, note, created_at,
+                  updated_at, updated_by)
+             VALUES (10, 'purchase-a', 'Toko Lama', 'toko-lama', 1797681600000, 1000,
+                     0, 0, 1000, 1000, '', 1797681600000, 1797681605000, 'android-b');
+             INSERT INTO purchase_items
+                 (id, purchase_id, product_id, name, unit, qty_milli, unit_price,
+                  subtotal, position)
+             VALUES (1, 10, 'gula', 'Gula lama', 'kg', 1000, 1000, 1000, 0);",
+        )
+        .expect("seed local purchase");
+
+    let bytes = finish_jsonl(vec![
+        meta(3, &["purchases"]),
+        purchase_line(&purchase(5, "purchase-a", CREATED + 6000, "android-a")),
+        purchase_item_line(&purchase_item(2, 5, "purchase-a", 0)),
+        purchase_item_line(&purchase_item(3, 5, "purchase-a", 1)),
+    ]);
+    let mut session = ImportSession::open(bytes).expect("open");
+    let preview = session
+        .preview(&fixture.path(), ConflictPolicy::UpdateIfNewer)
+        .expect("preview");
+    assert_eq!(preview.counts.error, 0, "errors: {:?}", preview.errors);
+
+    let batch = session.next_batch(1).expect("batch").expect("some");
+    assert_eq!(batch.entries.len(), 3, "replacement must keep its items");
+    assert!(matches!(batch.entries[0].action, TransferAction::Replace));
+    assert!(matches!(
+        batch.entries[0].row,
+        TransferRow::Purchase(TransferPurchase { id: 10, .. })
+    ));
+    assert!(matches!(batch.entries[1].row, TransferRow::PurchaseItem(_)));
+    assert!(matches!(batch.entries[2].row, TransferRow::PurchaseItem(_)));
+}
+
+#[test]
 fn incremental_export_filters_purchases_by_author_and_includes_items() {
     let fixture = Fixture::new("incremental");
     let connection = fixture.connect();
