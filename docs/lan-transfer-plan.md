@@ -312,9 +312,18 @@ dijalankan**. Lihat §14.
   listener mati), `start()` menolak setelah `shutdown()`, preview ulang
   diserialkan agar kebijakan lama tidak menimpa yang baru, pilihan kebijakan
   dikunci saat impor, dan kode baru mereset kebijakan ke `UpdateIfNewer`.
-- Gate `:feature:order:testDebugUnitTest` 2026-12-31: 494 test, 0 gagal;
-  `:app:testDebugUnitTest` hijau; `:app:lintDebug` 0 error (45 warning versi
-  dependensi yang sengaja dipin).
+- Perbaikan keamanan data (2026-12-31): kegagalan tulis Room saat impor tidak
+  lagi memanggil `markFailed` (yang membuang pratinjau dan berkas tunggu).
+  `markImportFailed` mempertahankan keduanya dan menampilkan pesan, sehingga
+  "Impor lagi" melanjutkan dari prefix yang sudah di-ack (upsert idempoten)
+  tanpa pengirim harus mentransfer ulang. `newCode(dropPending)` hanya
+  membuang berkas tunggu saat tombol "Kode baru"/"Terima lagi" ditekan;
+  `start()` saat tab dimasuki kembali mempertahankan berkas, jadi tidak ada
+  `409 busy` hantu. `CancellationException` saat impor diteruskan, bukan
+  dilaporkan sebagai gagal simpan.
+- Gate `:feature:order:testDebugUnitTest` 2026-12-31: 500 test, 0 gagal (1
+  di-skip, milik test lama); `:app:testDebugUnitTest` 425 test hijau;
+  `:app:lintDebug` 0 error (45 warning versi dependensi yang sengaja dipin).
 - Uji perangkat: **belum ada**. Status fitur tetap "belum diverifikasi" sampai
   Fase 7 dijalankan.
 - Semua angka/estimasi di §12 adalah perkiraan perencanaan, bukan hasil ukur.
