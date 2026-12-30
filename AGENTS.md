@@ -43,6 +43,7 @@ Dokumen yang **wajib dibaca** sesuai topik:
 | Topik | Dokumen |
 | --- | --- |
 | MVP terbaru: fitur order/struk warung, state layar, format struk, share WhatsApp | `docs/mvp-order-struk.md` |
+| Kirim data ke HP lain lewat Wi-Fi lokal (rencana) | `docs/lan-transfer-plan.md` |
 | Alur UI/UX Kotlin, wireframe, urutan fase | `docs/android-app-plan.md` |
 | Mapping meja per kamera, profil banyak CCTV, satu sesi aktif | `docs/table-mapping-plan.md`, `docs/multi-camera-plan.md` |
 | Batas UI vs core, peta file test | `docs/tdd-plan.md` |

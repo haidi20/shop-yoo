@@ -1,0 +1,288 @@
+# Perencanaan: Kirim Data ke HP Lain lewat Wi-Fi
+
+Status: **rencana, belum ada kode**. Tanggal keputusan: 2026-12-30.
+Dokumen ini lahir dari sesi tanya-jawab (`grilling`) dan mengunci keputusan
+sebelum implementasi dimulai. Menemani
+[`laporan-import-export.md`](laporan-import-export.md) (format file),
+[`desktop-report-reader-plan.md`](desktop-report-reader-plan.md)
+(kontrak HTTP yang sama) dan [`mvp-order-struk.md`](mvp-order-struk.md).
+
+## 1. Tujuan
+
+Kasir memindahkan data warung dari satu HP Android ke HP Android lain yang
+berada di **satu jaringan Wi-Fi yang sama** (router yang sama, atau hotspot HP
+pengirim), tanpa internet, tanpa cloud, dan tanpa kabel.
+
+- Pengirim mengekspor backup JSONL kanonik (format v3) memakai mesin Rust yang
+  sudah ada, lalu mengunggahnya ke HP penerima.
+- Penerima memverifikasi checksum, menampilkan pratinjau, dan mengimpor dengan
+  kebijakan konflik yang dipilih pengguna.
+- Semua keputusan bisnis (format, validasi, konflik, ringkasan) tetap di Rust
+  `report-engine`; Kotlin hanya UI, soket, dan eksekutor tulis Room.
+
+## 2. Keputusan yang sudah dikunci
+
+| # | Keputusan | Nilai |
+| --- | --- | --- |
+| 1 | Arti "range" | Jangkauan jarak Wi-Fi: satu jaringan lokal, bukan Bluetooth |
+| 2 | Data yang dikirim | Backup JSONL penuh sebagai default, opsi "hanya periode ini" |
+| 3 | Pola kirim | One-shot (tekan kirim, selesai), bukan mirror/live |
+| 4 | Penerima | HP Android dengan aplikasi yang sama |
+| 5 | Tanpa router | Wajib ada jalur hotspot HP; **tanpa** Wi-Fi Direct/P2P |
+| 6 | Penemuan perangkat | NSD/mDNS otomatis + fallback manual `alamat:port` |
+| 7 | Otorisasi | Penerima menampilkan kode 6 digit; pengirim mengetik kode itu |
+| 8 | Transport | HTTP polos di LAN + token sesi 256-bit sekali pakai |
+| 9 | Konflik default | `UpdateIfNewer`; `ReplaceAll` di balik konfirmasi eksplisit |
+| 10 | Batas ukuran | 2 GiB, memakai ulang `MAX_IMPORT_BYTES` dan `copyImportTo` |
+| 11 | Lokasi UI | Halaman baru di Pengaturan: "Pindahkan data" (tab Kirim/Terima) |
+| 12 | Server | Penerima menjalankan server; model **push** dari pengirim |
+| 13 | Implementasi server | Ktor server di Kotlin; parse/validasi/konflik tetap Rust |
+| 14 | Bentuk unggahan | Satu `POST /v1/import`, body JSONL utuh, verifikasi footer dulu |
+| 15 | Putus di tengah | File sementara dibuang, ulangi dari awal (tanpa resume) |
+| 16 | Port & masa hidup | Port acak + NSD; listener hanya saat layar Terima terbuka |
+| 17 | Riwayat sesi | Tidak disimpan; hasil hanya ditampilkan di layar |
+| 18 | Kode & identitas | Kode sekali pakai -> token; NSD tanpa `device_id`/token |
+
+Catatan revisi: keputusan 13 merevisi rekomendasi awal "server di Rust".
+Alasannya faktual: sisi penerima tidak pernah mengekspor apa pun dari Rust
+(`export_data` menulis ke file descriptor pengirim), sehingga server Rust di
+penerima hanya menambah permukaan FFI yang harus diuji di tiga ABI tanpa
+membeli apa pun. Aturan "logika bisnis di Rust" tetap utuh karena keputusan
+impor tetap di `report-engine`.
+
+## 3. Bukan cakupan versi ini
+
+- iPhone/iOS sebagai penerima.
+- Sinkron dua arah atau mirror realtime (cursor, reconnect, delta).
+- Sinkron berkala otomatis.
+- Wi-Fi Direct / Wi-Fi Aware (`NEARBY_WIFI_DEVICES`).
+- Menyalakan hotspot dari dalam aplikasi (butuh izin sistem; pengguna
+  menyalakan manual).
+- TLS/HTTPS dengan sertifikat self-signed (lihat §9 risiko).
+- Transfer ke desktop lewat jalur ini; desktop memakai rencananya sendiri
+  dengan kontrak HTTP yang sama.
+
+## 4. Asumsi jaringan
+
+```text
+[HP pengirim]  --Wi-Fi router yang sama ATAU hotspot HP pengirim-->  [HP penerima]
+     |                                                                     |
+     | 1. NSD menemukan "_shopyoo._tcp" (atau ketik alamat:port manual)    |
+     | 2. POST /v1/pair  (kode 6 digit) -> token sesi                      |
+     | 3. POST /v1/import (JSONL, streaming) -> hasil impor                |
+```
+
+- Kedua HP harus di subnet yang sama. Hotspot HP pengirim dianggap sah:
+  penerima tersambung ke hotspot itu lalu memakai alamat gateway
+  (umumnya `192.168.43.1`) atau hasil NSD.
+- Router dengan **AP isolation** (client-to-client diblokir) membuat NSD dan
+  HTTP gagal. Pesan galat harus menyebut kemungkinan ini, bukan "perangkat
+  tidak ditemukan" generik.
+- Alamat IPv4 lokal dibaca dari `ConnectivityManager.getLinkProperties()`
+  (`linkAddresses`), seperti `AndroidLocalNetwork`/`AndroidConnectionTestSource`.
+  Tidak perlu `WifiManager`, jadi tidak perlu izin `NEARBY_WIFI_DEVICES`.
+
+## 5. Arsitektur
+
+```text
+HP PENGIRIM (Kirim)                        HP PENERIMA (Terima)
+-------------------                        -------------------
+UI: pilih tujuan / ketik kode              UI: tampilkan kode 6 digit
+        |                                          |
+NSD discovery (NsdManager)  <--- mDNS --->  NSD register "_shopyoo._tcp"
+        |                                          |
+Rust export_data -> file cache             Ktor server (port acak)
+        |                                          |
+        +--- POST /v1/pair (kode) ---------------->|  verifikasi kode
+        |<-- token 256-bit ------------------------|
+        |                                          |
+        +--- POST /v1/import (JSONL) ------------->|  tulis file sementara
+        |                                          |  verifikasi footer sha256
+        |                                          |  ImportSession::open_file
+        |                                          |  preview(db, policy)
+        |<-- ringkasan pratinjau -------------------|
+        |                                          |  pengguna tekan Impor
+        |                                          |  next_batch -> Room
+        |<-- hasil akhir --------------------------|
+```
+
+- **Pengirim**: `ReportTransferRepository` mengekspor ke file cache
+  (`export_data`/`export_changes` Rust, sudah ada), lalu mengunggah file itu.
+- **Penerima**: menyimpan body ke file sementara di `cacheDir`, memverifikasi
+  footer, membuka `ImportSession`, menampilkan pratinjau, lalu menjalankan
+  batch ke Room dengan `@Upsert` yang sudah ada.
+- Tidak ada endpoint tulis lain. Satu-satunya state yang berubah di penerima
+  adalah file sementara dan hasil impor yang disetujui pengguna.
+
+### 5.1 Pustaka baru yang dibutuhkan
+
+| Kebutuhan | Pustaka | Catatan |
+| --- | --- | --- |
+| Server HTTP penerima | `io.ktor:ktor-server-core` + `ktor-server-cio` | Belum ada di `libs.versions.toml`; versi mengikuti `ktor = 3.5.2` yang sudah dipakai sisi klien |
+| Klien HTTP pengirim | `ktor-client-okhttp` | Sudah ada |
+| NSD | `android.net.nsd.NsdManager` | API platform, tanpa pustaka tambahan |
+| Verifikasi checksum | `report-engine` lewat `ImportSession` | Sudah ada |
+
+`ktor-server-cio` dipilih karena tidak butuh Netty/`sun.nio` internal dan
+cukup untuk satu koneksi aktif; ukuran APK bertambah sekitar 1-2 MB.
+
+## 6. Kontrak HTTP
+
+Nama dan bentuk mengikuti kontrak di `desktop-report-reader-plan.md` §5 agar
+server yang sama bisa melayani desktop kelak.
+
+| Method | Path | Auth | Isi |
+| --- | --- | --- | --- |
+| GET | `/v1/hello` | tidak | `{name, model, appVersion, protocol}` — info publik, tanpa data warung |
+| POST | `/v1/pair` | kode 6 digit | `{code}` -> `{token, expiresAt}`; kode sekali pakai |
+| POST | `/v1/import` | `Bearer <token>` | Body JSONL; header `X-Shopyoo-Policy` dan `X-Shopyoo-Source` |
+| GET | `/v1/import/preview` | `Bearer <token>` | Pratinjau untuk unggahan terakhir yang belum diimpor |
+
+Aturan:
+
+- `Content-Length` wajib; body lebih dari `MAX_IMPORT_BYTES` (2 GiB) ditolak
+  `413` **sebelum** ditulis penuh.
+- Token hanya boleh dipakai untuk **satu** unggahan; setelah impor selesai
+  atau gagal, token dicabut (`401` pada percobaan berikutnya).
+- Respons galat memakai bentuk terstruktur seperti `TransferError`
+  (`laporan-import-export.md` §9) dan tidak memuat path, IP, atau isi file.
+- `X-Shopyoo-Policy`: `skip` | `newer` | `replace`. Default `newer`.
+- Tidak ada CORS, tidak ada akses dari browser.
+
+## 7. Alur pairing dan kode
+
+1. Penerima membuka **Pengaturan -> Pindahkan data -> Terima**. Layar
+   menampilkan kode 6 digit besar, nama toko, dan `alamat:port` sebagai
+   fallback manual.
+2. Server mendengarkan di port acak (`bind` ke alamat Wi-Fi, bukan
+   `0.0.0.0` bila memungkinkan) dan mendaftarkan NSD
+   `_shopyoo._tcp` dengan nama `<nama toko> - <model HP>`.
+3. Pengirim membuka tab **Kirim**; daftar perangkat muncul dari NSD. Bila
+   kosong dalam 8 detik, tampil kolom manual `alamat:port`.
+4. Pengirim memilih perangkat, mengetik kode 6 digit, lalu menekan
+   "Hubungkan". `POST /v1/pair` menukar kode menjadi token.
+5. Token disimpan **hanya di memori** kedua sisi; tidak pernah ke disk, tidak
+   pernah ke log.
+6. Kode berlaku 2 menit sejak ditampilkan. Tiga percobaan salah menutup
+   listener dan layar menampilkan "Terlalu banyak percobaan, buka ulang layar
+   Terima".
+7. Layar Terima memakai `KEEP_SCREEN_ON`; meninggalkan layar mematikan
+   listener, mencabut token, dan menghapus file sementara.
+
+Aturan NSD:
+
+- Instance name memakai id acak per sesi, bukan `device_id` stabil.
+- TXT record hanya `{v:1, proto:"import"}`; tanpa token, tanpa nama pemilik,
+  tanpa nomor telepon.
+- Bila registrasi NSD gagal (multicast diblokir), layar tetap menampilkan
+  `alamat:port`; pengirim memakai input manual.
+
+## 8. Format data, integritas, dan batas
+
+- Body adalah file JSONL format v3 apa adanya, termasuk header meta dan footer
+  `{"type":"footer","lines":N,"sha256":"..."}` yang sudah ditulis
+  `report-engine`.
+- Penerima **wajib** memverifikasi footer sebelum memanggil
+  `ImportSession::preview`. Checksum salah = `422` dan file sementara dihapus.
+- Ukuran dibatasi 2 GiB lewat `MAX_IMPORT_BYTES` + `copyImportTo` yang sudah
+  dipakai jalur impor file, sehingga satu batas berlaku untuk dua jalur.
+- Opsi "hanya periode ini" mengekspor periode yang sedang tampil di Laporan
+  (`export_data` dengan `TransferExportRequest.period`), bukan seluruh DB.
+- Versi skema DB penerima harus >= `dbSchema` di header; bila penerima lebih
+  lama, impor ditolak dengan pesan "Perbarui aplikasi penerima dulu".
+  `MAX_SCHEMA` di `report-engine` saat ini 19 dan tidak berubah oleh fitur ini.
+
+## 9. Keamanan dan risiko
+
+| Risiko | Mitigasi / keputusan |
+| --- | --- |
+| Sniffing di Wi-Fi publik | Diterima untuk v1: HTTP polos, tetapi hanya satu jaringan lokal, kode 6 digit, token sekali pakai, listener hanya saat layar terbuka. Risiko ditulis, bukan disembunyikan. |
+| Pengiriman ke perangkat salah | Kode 6 digit harus diketik di pengirim dan cocok dengan yang tampil di penerima |
+| Kode ditebak | 2 menit, 3 percobaan, listener ditutup; kode dibuat `SecureRandom` |
+| Token bocor di log | Token hanya di memori; log memakai redaksi terpusat (`Redaction.message`) |
+| Identitas warung bocor ke jaringan | TXT record minimal, nama instance acak per sesi |
+| AP isolation / mDNS diblokir | Fallback `alamat:port`; pesan galat menyebut kemungkinan isolasi |
+| Data sensitif (nama/telepon pelanggan) | Hanya dikirim saat pengguna menekan Kirim; tidak pernah otomatis |
+| Listener ditinggal hidup | Hidup terikat composition layar Terima + `onDispose` |
+
+TLS self-signed ditunda: menambah manajemen sertifikat, verifikasi fingerprint,
+dan dua sisi yang harus sepakat. Bila nanti dibutuhkan, bentuknya
+`https://` dengan pinning fingerprint yang ditampilkan di kedua layar.
+
+## 10. Rekayasa UI
+
+Layar baru: `feature/order/ui/LanTransferScreen.kt` (atau modul `feature:settings`
+bila lebih cocok setelah melihat navigasi), dua tab:
+
+- **Kirim**: daftar perangkat NSD, kolom kode 6 digit, opsi "hanya periode ini",
+  tombol "Kirim", progress unggahan, tombol batal, hasil akhir.
+- **Terima**: kode 6 digit besar, `alamat:port`, status menunggu, pratinjau
+  (baru/diubah/dilewati/konflik), pilihan kebijakan, tombol "Impor", hasil.
+
+Bentuk pratinjau memakai tipe yang sudah ada, bukan tipe baru:
+
+- `TransferPreview.counts` (`insert`/`update`/`skip`/`error`) untuk angka baris.
+- `TransferPreview.orders`, `items`, `catalog`, `paymentMethods`, `purchases`,
+  `purchaseItems`, `hasStore` untuk isi paket.
+- `TransferPreview.conflicts` untuk daftar baris yang bersaing.
+- `TransferPreview.errors` untuk baris ditolak (maksimum yang sudah dibatasi
+  `MAX_REPORTED_ERRORS`).
+- `TransferSummary` (`insert`/`update`/`skip`/`error`) untuk hasil akhir.
+
+Teks tampilan Bahasa Indonesia; komentar dan identifier Bahasa Inggris.
+Tag uji yang direncanakan: `lan-send-tab`, `lan-receive-tab`, `lan-code`,
+`lan-manual-address`, `lan-send-button`, `lan-progress`, `lan-preview-counts`,
+`lan-import-button`, `lan-result`.
+
+## 11. Izin dan manifest
+
+- Tidak ada izin baru. Yang dipakai: `INTERNET`,
+  `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (multicast lock saat
+  NSD aktif).
+- `NEARBY_WIFI_DEVICES` **tidak** diperlukan karena tidak memakai `WifiManager`
+  atau P2P; alamat lokal dibaca dari `LinkProperties`.
+- Server tidak diekspos lewat `exported=true` komponen mana pun; ia socket
+  dalam proses aplikasi, bukan `Service` yang bisa di-bind aplikasi lain.
+- Bila kelak listener perlu hidup saat layar mati, itu keputusan baru
+  (foreground service + notifikasi), bukan bagian v1.
+
+## 12. Fase pengerjaan
+
+| Fase | Isi | Perkiraan |
+| --- | --- | --- |
+| 1 | Dokumen ini + kontrak tipe domain (`LanTransferProtocol.kt`) + test kontrak | 30 menit |
+| 2 | Ekspor ke cache dari layar Kirim (memakai `ReportTransferRepository`) | 45 menit |
+| 3 | Server Ktor penerima + `/v1/hello`, `/v1/pair`, `/v1/import` + file sementara + verifikasi checksum | 2 jam |
+| 4 | NSD register/discover + fallback manual + multicast lock | 1,5 jam |
+| 5 | UI Kirim/Terima + pratinjau + kebijakan konflik + eksekusi batch ke Room | 2 jam |
+| 6 | Test host: kode salah/kedaluwarsa/dipakai dua kali, checksum salah, body > 2 GiB, putus di tengah | 1 jam |
+| 7 | Uji dua perangkat nyata (router + hotspot), dokumentasi hasil | 1 jam |
+
+## 13. Testing
+
+- Unit test host (Robolectric/JVM) untuk: verifikasi kode, TTL kode, batas
+  percobaan, pencabutan token, penolakan `Content-Length` > 2 GiB, checksum
+  salah, dan policy mapping.
+- Test server dengan `Ktor` test engine + `MockEngine` di sisi klien: round-trip
+  `/v1/import` memakai file JSONL fixture yang sudah ada di
+  `report-engine/tests`.
+- Test kebijakan konflik cukup di Rust (sudah ada); Kotlin hanya memetakan enum.
+- Uji dua HP nyata **wajib** sebelum fitur disebut selesai: satu router, satu
+  hotspot, satu kasus AP isolation. Tanpa itu status tetap
+  **belum diverifikasi**.
+
+## 14. Status verifikasi
+
+- Kode: belum ada.
+- Test: belum ada.
+- Uji perangkat: belum ada.
+- Semua angka/estimasi di §12 adalah perkiraan perencanaan, bukan hasil ukur.
+
+## 15. Ditunda (keputusan berikutnya)
+
+- Mirror live / sinkron berkala (§3).
+- Resume unggahan dengan HTTP Range (§2 keputusan 15).
+- Riwayat sesi di Room (§2 keputusan 17).
+- Kriptografi transport (TLS self-signed + pinning).
+- Penerima iOS.
+- Penggunaan server yang sama oleh desktop (`desktop-report-reader-plan.md`).
