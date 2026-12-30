@@ -6,6 +6,7 @@ import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.LanPairingState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
+import id.warung.monitor.feature.order.domain.LanReceiveState
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferFailure
 import id.warung.monitor.feature.order.domain.TransferPreview
@@ -33,43 +34,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.withLock
-
-/** What the "Terima" screen shows while the listener runs. */
-sealed interface LanReceiveState {
-    /** Waiting for the sender; [code] is displayed large. */
-    data class Waiting(val code: String, val expiresAtMillis: Long) : LanReceiveState
-
-    /** A body is being copied into the cache. */
-    data object Uploading : LanReceiveState
-
-    /**
-     * Rust accepted the file; the cashier chooses the policy and imports.
-     *
-     * [importError] is set when a write failed mid-import. The file stays
-     * pending on purpose: committed batches are idempotent upserts and the
-     * session continues from the acknowledged prefix, so "Impor lagi" is safe.
-     */
-    data class Ready(
-        val preview: TransferPreview,
-        val policy: TransferConflictPolicy,
-        val source: String,
-        val importError: String? = null,
-    ) : LanReceiveState
-
-    /** The import finished; the token is revoked and the code is used up. */
-    data class Done(
-        val insert: Int,
-        val update: Int,
-        val skip: Int,
-        val error: Int,
-    ) : LanReceiveState
-
-    /** The last attempt failed; the sender may retry without re-pairing. */
-    data class Failed(val message: String) : LanReceiveState
-
-    /** Too many wrong codes or the screen left; the listener is gone. */
-    data object Closed : LanReceiveState
-}
 
 /**
  * HTTP receiver of the LAN transfer, alive only while the "Terima" screen is

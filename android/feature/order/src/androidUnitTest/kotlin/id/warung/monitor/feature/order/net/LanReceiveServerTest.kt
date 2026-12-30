@@ -8,6 +8,7 @@ import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.LanPairingState
+import id.warung.monitor.feature.order.domain.LanReceiveState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
 import id.warung.monitor.feature.order.domain.TransferBatch

@@ -55,7 +55,6 @@ import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** Scope of an export, i.e. which optional sections are checked. */
@@ -907,18 +906,6 @@ fun rememberTransferElapsed(running: Boolean): Long {
 
 /** How often the elapsed clock updates while a transfer runs. */
 const val ELAPSED_TICK_MS: Long = 250
-
-/** `12345` as `12.345`, the Indonesian grouping the rest of the app uses. */
-fun formatCount(value: Int): String = String.format(Locale.forLanguageTag("id-ID"), "%,d", value)
-
-/** `2048` as `2 KB`, `1_500_000` as `1,4 MB`. */
-fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L ->
-        String.format(Locale.forLanguageTag("id-ID"), "%.1f MB", bytes / (1024.0 * 1024.0))
-    bytes >= 1024L ->
-        String.format(Locale.forLanguageTag("id-ID"), "%.0f KB", bytes / 1024.0)
-    else -> "$bytes B"
-}
 
 /** One line tally for the result boxes. */
 fun summaryText(summary: TransferSummary): String =

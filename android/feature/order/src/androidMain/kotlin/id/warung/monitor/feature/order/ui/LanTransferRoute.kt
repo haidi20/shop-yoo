@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.warung.monitor.feature.order.data.ImportOutcome
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.domain.LanPairingState
+import id.warung.monitor.feature.order.domain.LanReceiveState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
@@ -26,7 +27,6 @@ import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.toUserMessage
 import id.warung.monitor.feature.order.net.AndroidLanDiscovery
 import id.warung.monitor.feature.order.net.LanReceiveServer
-import id.warung.monitor.feature.order.net.LanReceiveState
 import id.warung.monitor.feature.order.net.LanSendController
 import java.security.SecureRandom
 import kotlinx.coroutines.launch

@@ -55,7 +55,7 @@ import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.canConnect
 import id.warung.monitor.feature.order.domain.fraction
-import id.warung.monitor.feature.order.net.LanReceiveState
+import id.warung.monitor.feature.order.domain.LanReceiveState
 
 /** Which tab of "Pindahkan data" is open. */
 enum class LanTab { Kirim, Terima }

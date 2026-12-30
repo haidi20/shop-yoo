@@ -11,7 +11,7 @@ import id.warung.monitor.feature.order.domain.LanSendState
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferCounts
 import id.warung.monitor.feature.order.domain.TransferPreview
-import id.warung.monitor.feature.order.net.LanReceiveState
+import id.warung.monitor.feature.order.domain.LanReceiveState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
