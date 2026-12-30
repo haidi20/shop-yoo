@@ -241,6 +241,10 @@ Tag uji yang direncanakan: `lan-send-tab`, `lan-receive-tab`, `lan-code`,
   NSD aktif).
 - `NEARBY_WIFI_DEVICES` **tidak** diperlukan karena tidak memakai `WifiManager`
   atau P2P; alamat lokal dibaca dari `LinkProperties`.
+- `android:usesCleartextTraffic="true"` di `<application>`: transfer LAN
+  memakai HTTP polos ke sembarang alamat privat di Wi-Fi yang sama, sehingga
+  daftar domain tidak bisa dipakai. Ini konsekuensi langsung dari keputusan
+  "TLS ditunda" (§9) dan harus dicabut saat TLS + pinning dikerjakan.
 - Server tidak diekspos lewat `exported=true` komponen mana pun; ia socket
   dalam proses aplikasi, bukan `Service` yang bisa di-bind aplikasi lain.
 - Bila kelak listener perlu hidup saat layar mati, itu keputusan baru

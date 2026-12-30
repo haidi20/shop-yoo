@@ -28,6 +28,9 @@
          phone. Requested only when the picker is used. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Plain HTTP is deliberate: the LAN transfer talks to a receiver inside
+         the same Wi-Fi (TLS + pinning is deferred, see docs/lan-transfer-plan.md
+         section 9), and the optional VPS sync URL is operator-configured. -->
     <application
         android:name=".MonitorApp"
         android:allowBackup="false"
@@ -36,6 +39,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:pageSizeCompat="enabled"
+        android:usesCleartextTraffic="true"
         tools:targetApi="36"
         android:supportsRtl="true"
         android:theme="@style/Theme.Monitor">
