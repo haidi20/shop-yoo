@@ -109,6 +109,7 @@ fun LanTransferRoute(
     var receiveAddress by remember { mutableStateOf<String?>(null) }
     var receiveNotice by remember { mutableStateOf<String?>(null) }
     var confirmReplace by remember { mutableStateOf(false) }
+    var sendJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // The listener is bound to the Terima tab: leaving it stops NSD and the
     // server, revokes the token, and deletes any file still waiting.
@@ -157,6 +158,8 @@ fun LanTransferRoute(
         onDispose {
             view.keepScreenOn = false
             discovery.unregister()
+            sendJob?.cancel()
+            sendJob = null
             sendController?.close()
             // Leaving the screen must not leave a listener or a cache file
             // behind; shutdown is non-suspending so it survives scope cancel.
@@ -188,7 +191,12 @@ fun LanTransferRoute(
                             error = summary.error,
                         )
                     }
-                    is ImportOutcome.Cancelled -> server.markFailed("Impor dibatalkan")
+                    is ImportOutcome.Cancelled -> {
+                        // The acknowledged batch prefix stays saved; the
+                        // cached file is released so nothing is left behind.
+                        server.release(pending)
+                        server.markFailed("Impor dibatalkan")
+                    }
                 }
             } catch (error: Exception) {
                 server.markFailed(error.toUserMessage("Gagal menyimpan data"))
@@ -232,15 +240,18 @@ fun LanTransferRoute(
         onConnect = {
             val state = sendState
             if (state is id.warung.monitor.feature.order.domain.LanSendState.Paired) {
-                scope.launch {
+                sendJob = scope.launch {
                     sendController?.send(state.peer, state.typedCode, onlyCurrentPeriod)
                 }
             }
         },
         onOnlyCurrentPeriodChange = { onlyCurrentPeriod = it },
         onCancelSend = {
-            // A cancel during export stops Rust; afterwards it only resets
-            // the screen, because the upload cannot be resumed.
+            // Cancel the whole coroutine, not just the Rust export handle:
+            // otherwise an upload already in flight keeps writing and later
+            // overwrites the reset screen with a stale Done/Failed state.
+            sendJob?.cancel()
+            sendJob = null
             sendController?.cancel()
             sendController?.backToPeers()
         },
