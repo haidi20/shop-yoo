@@ -272,10 +272,16 @@ fun LanTransferRoute(
             sendController?.backToPeers()
         },
         onReceiveNewCode = {
+            // A new session must not inherit the previous one's policy, which
+            // could still be ReplaceAll and delete local rows by accident.
+            policy = TransferConflictPolicy.UpdateIfNewer
             scope.launch {
                 receiveServer?.let { server ->
                     if (server.port == 0) {
                         val port = server.start()
+                        // start() now returns 0 when the tab was left or the
+                        // screen disposed mid-bind; don't advertise a dead one.
+                        if (port == 0) return@launch
                         val address = discovery.localIpv4()
                         receiveAddress = if (address == null) "Port $port" else "$address:$port"
                     } else {
