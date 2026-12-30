@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import id.warung.monitor.BuildConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
@@ -101,8 +102,8 @@ class GoogleDriveAuthManager(
         val verifier = CodeVerifierUtil.generateRandomCodeVerifier()
         val request = AuthorizationRequest.Builder(
             AuthorizationServiceConfiguration(
-                Uri.parse(AUTH_ENDPOINT),
-                Uri.parse(TOKEN_ENDPOINT),
+                AUTH_ENDPOINT.toUri(),
+                TOKEN_ENDPOINT.toUri(),
             ),
             clientId,
             ResponseTypeValues.CODE,
@@ -311,7 +312,7 @@ class GoogleDriveAuthManager(
         accessTokenExpiresAt = nowMillis() + (lifetime - EXPIRY_MARGIN_MILLIS).coerceAtLeast(0L)
     }
 
-    private fun redirectUri(): Uri = Uri.parse("$redirectScheme:$REDIRECT_PATH")
+    private fun redirectUri(): Uri = "$redirectScheme:$REDIRECT_PATH".toUri()
 
     private fun authorizationErrorMessage(exception: AuthorizationException): String = when (exception.code) {
         AuthorizationException.GeneralErrors.USER_CANCELED_AUTH_FLOW.code -> "Login dibatalkan"

@@ -1,6 +1,7 @@
 ﻿package id.warung.monitor.engine
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.media.ImageReader
 
 /**
@@ -62,7 +63,7 @@ object DecoderJni {
         }
         val w = result.width
         val h = result.height
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val pixels = IntArray(w * h)
         val bytes = result.bytes
         require(bytes.size >= w * h * 4) {

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -80,7 +79,6 @@ class AndroidHeartbeatFacts @Inject constructor(
     }.getOrNull()
 
     private fun thermalStatus(): HeartbeatThermalStatus? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val power = context.getSystemService(PowerManager::class.java) ?: return null
         return when (power.currentThermalStatus) {
             PowerManager.THERMAL_STATUS_NONE -> HeartbeatThermalStatus.NONE
