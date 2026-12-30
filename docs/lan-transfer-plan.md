@@ -1,6 +1,6 @@
 # Perencanaan: Kirim Data ke HP Lain lewat Wi-Fi
 
-Status: **rencana, belum ada kode**. Tanggal keputusan: 2026-12-30.
+Status: **Fase 1–2 selesai; Fase 3–7 belum**. Tanggal keputusan: 2026-12-30.
 Dokumen ini lahir dari sesi tanya-jawab (`grilling`) dan mengunci keputusan
 sebelum implementasi dimulai. Menemani
 [`laporan-import-export.md`](laporan-import-export.md) (format file),
@@ -273,8 +273,13 @@ Tag uji yang direncanakan: `lan-send-tab`, `lan-receive-tab`, `lan-code`,
 
 ## 14. Status verifikasi
 
-- Kode: belum ada.
-- Test: belum ada.
+- Fase 1: `LanTransferProtocol.kt` (path, header, kode 6 digit, TTL 2 menit,
+  batas 3 percobaan, pemetaan policy, parser `alamat:port`) + 10 test kontrak.
+- Fase 2: `LanExportCache.kt` (ekspor JSONL ke cache lewat `ReportTransferRepository`,
+  tulis ke `.part` lalu rename, buang file bila gagal/batal/lebih dari 2 GiB)
+  + 6 test host.
+- Gate `:feature:order:testDebugUnitTest` 2026-12-30: 434 test, 0 gagal.
+- Fase 3–7: belum ada kode.
 - Uji perangkat: belum ada.
 - Semua angka/estimasi di §12 adalah perkiraan perencanaan, bukan hasil ukur.
 
