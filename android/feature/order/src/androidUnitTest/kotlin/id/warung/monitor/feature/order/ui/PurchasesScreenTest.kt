@@ -158,4 +158,23 @@ class PurchasesScreenTest {
 
         assertEquals(1, retries)
     }
+
+    @Test
+    fun all_period_stops_at_today_like_the_rust_summary() {
+        val tomorrow = Instant.parse("2026-12-31T02:00:00Z").toEpochMilliseconds()
+        composeRule.setContent {
+            PurchasesScreen(
+                purchases = listOf(
+                    purchase(id = 5L, purchasedAt = now),
+                    purchase(id = 6L, purchasedAt = tomorrow),
+                ),
+                report = report(),
+                period = ReportPeriodState(preset = ReportPreset.All),
+                nowMillis = now,
+            )
+        }
+
+        composeRule.onNodeWithTag("purchase-row-5").assertExists()
+        composeRule.onNodeWithTag("purchase-row-6").assertDoesNotExist()
+    }
 }

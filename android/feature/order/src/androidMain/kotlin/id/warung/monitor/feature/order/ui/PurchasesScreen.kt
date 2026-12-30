@@ -486,7 +486,13 @@ private fun purchaseWindow(
         ReportPreset.Today -> HistoryFilter.Today.window(zone, now)?.toListWindow()
         ReportPreset.Week -> HistoryFilter.Week.window(zone, now)?.toListWindow()
         ReportPreset.Month -> HistoryFilter.Month.window(zone, now)?.toListWindow()
-        ReportPreset.All -> null
+        ReportPreset.All -> {
+            val today = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone).date
+            PurchaseListWindow(
+                start = 0L,
+                end = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).toEpochMilliseconds(),
+            )
+        }
         ReportPreset.Range -> {
             val start = state.start ?: return null
             val end = state.end ?: return null
