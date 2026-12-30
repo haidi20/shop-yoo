@@ -91,6 +91,14 @@ class LanReceiveServer(
     private val mutableState = MutableStateFlow<LanReceiveState>(LanReceiveState.Closed)
     private val lock = Any()
     private val lifecycle = Any()
+
+    /**
+     * Bumped by every [pause]/[shutdown]. [start] captures it before binding
+     * and publishes only when it is unchanged, so a listener that finished
+     * binding after the screen left is stopped instead of leaked.
+     */
+    private var generation = 0
+    private var disposed = false
     private var server: EmbeddedServer<*, *>? = null
     private var pending: PendingUpload? = null
 
@@ -103,24 +111,29 @@ class LanReceiveServer(
     /**
      * Binds a random port, shows a fresh code, and answers requests.
      *
-     * Idempotent: reopening the Terima tab while the listener is still alive
-     * keeps the bound port and only issues a new code, instead of starting a
-     * second server whose predecessor would be orphaned. The long-lived
-     * listener is what lets a sender that typed the old `alamat:port` retry
-     * after "Kode baru" without re-scanning.
+     * Idempotent: asking again while the listener is alive keeps the bound
+     * port and only issues a new code, instead of starting a second server
+     * whose predecessor would be orphaned. The stable port is what lets a
+     * sender that typed the old `alamat:port` retry after "Kode baru".
+     *
+     * Returns 0 when the listener was paused or the screen disposed while
+     * the bind was in flight; that listener is stopped, never published.
      */
     suspend fun start(): Int {
-        server?.let {
-            newCode()
-            return port
+        val generationAtStart = synchronized(lifecycle) {
+            if (disposed) return 0
+            if (server != null) {
+                newCode()
+                return port
+            }
+            generation
         }
-        // Bind outside the critical section: `resolvedConnectors()` suspends,
-        // and only the window where two callers race needs the lock.
+        // Bind outside the critical section: `resolvedConnectors()` suspends.
         val created = embeddedServer(CIO, host = host, port = 0) { installRoutes() }
         created.start(wait = false)
         val bound = created.engine.resolvedConnectors().first().port
         val adopted = synchronized(lifecycle) {
-            if (server == null) {
+            if (generation == generationAtStart && server == null && !disposed) {
                 server = created
                 port = bound
                 true
@@ -129,43 +142,46 @@ class LanReceiveServer(
             }
         }
         if (!adopted) {
-            // A racing start() won; this listener was never published.
             created.engine.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+            return 0
         }
         newCode()
         return port
     }
 
-    suspend fun stop() {
-        pairing.close()
-        synchronized(lock) {
-            pending?.let(::releaseLocked)
-            pending = null
-        }
-        synchronized(lifecycle) {
-            server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
-            server = null
-            port = 0
-        }
-        mutableState.value = LanReceiveState.Closed
-    }
-
     /**
-     * Non-suspending teardown used from a Compose `onDispose`, where the
-     * composition scope is already cancelled and a suspend call cannot run.
+     * Stops answering and forgets the token/file but keeps the server
+     * reusable, so re-entering the Terima tab binds again.
+     *
+     * Non-suspending on purpose: the screen calls it synchronously from a tab
+     * switch, so it cannot interleave with a later [start] coroutine and leave
+     * a visible code with no listener behind it.
      */
-    fun shutdown() {
-        pairing.close()
-        synchronized(lock) {
-            pending?.let(::releaseLocked)
-            pending = null
-        }
+    fun pause() {
         synchronized(lifecycle) {
+            generation += 1
             server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
             server = null
             port = 0
         }
+        pairing.close()
+        synchronized(lock) {
+            pending?.let(::releaseLocked)
+            pending = null
+        }
         mutableState.value = LanReceiveState.Closed
+    }
+
+    /** Suspending alias of [pause] for callers already inside a coroutine. */
+    suspend fun stop() = pause()
+
+    /**
+     * Terminal teardown from a Compose `onDispose`: the composition scope is
+     * already cancelled, so nothing may suspend. Later [start] calls refuse.
+     */
+    fun shutdown() {
+        disposed = true
+        pause()
     }
 
     /** The upload the cashier may import now; null when nothing is waiting. */

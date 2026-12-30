@@ -423,6 +423,41 @@ class LanReceiveServerTest {
     }
 
     @Test
+    fun pause_closes_the_socket_and_a_later_start_binds_a_new_port() = runTest {
+        val server = server()
+        val firstPort = server.start()
+        try {
+            server.pause()
+
+            assertTrue(server.port == 0)
+            assertEquals(LanReceiveState.Closed, server.state.value)
+            assertEquals(0, temp.root.listFiles().orEmpty().size)
+
+            val secondPort = server.start()
+
+            assertTrue(secondPort != 0)
+            assertEquals(secondPort, server.port)
+            assertTrue(server.state.value is LanReceiveState.Waiting)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun shutdown_refuses_to_bind_again() = runTest {
+        val server = server()
+        assertTrue(server.start() != 0)
+
+        server.shutdown()
+
+        // The terminal teardown is final: a composition that outlives its
+        // screen cannot reopen a socket, and the old port is forgotten.
+        assertEquals(0, server.start())
+        assertEquals(0, server.port)
+        assertEquals(LanReceiveState.Closed, server.state.value)
+    }
+
+    @Test
     fun repreview_replaces_the_policy_without_touching_the_pending_file() = runTest {
         val server = server()
         val port = server.start()

@@ -125,6 +125,10 @@ fun LanTransferRoute(
             )
             return@LaunchedEffect
         }
+        // 0 means the tab was left (or the screen disposed) while the bind
+        // was in flight; that listener is already stopped, so there is
+        // nothing to advertise.
+        if (port == 0) return@LaunchedEffect
         val address = discovery.localIpv4()
         receiveAddress = if (address == null) "Port $port" else "$address:$port"
         val advertised = discovery.register(
@@ -232,7 +236,10 @@ fun LanTransferRoute(
                     receiveState = LanReceiveState.Failed("Mesin laporan tidak tersedia")
                 }
             } else {
-                scope.launch { receiveServer?.stop() }
+                // Synchronous on purpose: an async stop() could interleave
+                // with a later start() after a fast switch back to Terima,
+                // leaving a visible code with a dead listener.
+                receiveServer?.pause()
                 receiveState = LanReceiveState.Closed
                 discovery.unregister()
                 receiveAddress = null
