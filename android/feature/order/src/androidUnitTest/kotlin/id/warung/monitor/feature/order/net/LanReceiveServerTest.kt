@@ -39,6 +39,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -417,6 +418,56 @@ class LanReceiveServerTest {
 
             assertEquals(firstPort, secondPort)
             assertNotEquals(firstCode, currentCode(server))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun sequential_repreviews_keep_the_newest_policy() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+
+            server.repreview(TransferConflictPolicy.SkipExisting)
+            server.repreview(TransferConflictPolicy.ReplaceAll)
+            server.repreview(TransferConflictPolicy.UpdateIfNewer)
+
+            assertEquals(TransferConflictPolicy.UpdateIfNewer, server.pendingUpload()?.policy)
+            assertEquals(
+                TransferConflictPolicy.UpdateIfNewer,
+                (server.state.value as LanReceiveState.Ready).policy,
+            )
+            assertEquals(1, temp.root.listFiles().orEmpty().size)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun overlapping_repreviews_never_leave_state_and_pending_disagreeing() = runTest {
+        val server = server()
+        val port = server.start()
+        try {
+            val token = pairForToken(port, currentCode(server))
+            assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
+
+            // One Rust session cannot run two previews at once; the gate in
+            // repreview() must serialize them and the screen must show the
+            // same policy the pending upload will import with.
+            val jobs = listOf(
+                launch { server.repreview(TransferConflictPolicy.SkipExisting) },
+                launch { server.repreview(TransferConflictPolicy.ReplaceAll) },
+                launch { server.repreview(TransferConflictPolicy.UpdateIfNewer) },
+            )
+            jobs.forEach { it.join() }
+
+            val pendingPolicy = assertNotNull(server.pendingUpload()).policy
+            val ready = server.state.value as LanReceiveState.Ready
+            assertEquals(pendingPolicy, ready.policy)
+            assertEquals(1, temp.root.listFiles().orEmpty().size)
         } finally {
             server.stop()
         }

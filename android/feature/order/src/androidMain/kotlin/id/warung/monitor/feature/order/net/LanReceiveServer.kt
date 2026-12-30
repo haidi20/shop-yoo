@@ -30,6 +30,8 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What the "Terima" screen shows while the listener runs. */
 sealed interface LanReceiveState {
@@ -99,6 +101,16 @@ class LanReceiveServer(
      */
     private var generation = 0
     private var disposed = false
+
+    /**
+     * Serializes Kotlin-side previews. Rust already guards the session with a
+     * mutex; this gate keeps the publish order matching the tap order, so a
+     * slower earlier preview cannot overwrite a newer policy on the screen.
+     */
+    private val previewGate = Mutex()
+
+    /** Only the most recent re-preview may publish its result. */
+    private var repreviewSeq = 0L
     private var server: EmbeddedServer<*, *>? = null
     private var pending: PendingUpload? = null
 
@@ -211,22 +223,34 @@ class LanReceiveServer(
      * shows the error, because a half-validated session must not be imported.
      */
     suspend fun repreview(policy: TransferConflictPolicy): TransferPreview? {
-        val upload = synchronized(lock) { pending } ?: return null
-        val preview = try {
-            repository.preview(upload.session, dbPath, policy)
-        } catch (error: Exception) {
-            release(upload)
-            pairing.revoke()
-            mutableState.value = LanReceiveState.Failed(
-                error.message ?: "Berkas tidak bisa dibaca",
-            )
-            return null
+        val sequence = synchronized(lock) { ++repreviewSeq }
+        // A quick second tap must not let the earlier, slower preview
+        // overwrite the newer policy once it finishes.
+        return previewGate.withLock {
+            val upload = synchronized(lock) { pending } ?: return@withLock null
+            if (sequence != synchronized(lock) { repreviewSeq }) return@withLock null
+            val preview = try {
+                repository.preview(upload.session, dbPath, policy)
+            } catch (error: Exception) {
+                release(upload)
+                pairing.revoke()
+                mutableState.value = LanReceiveState.Failed(
+                    error.message ?: "Berkas tidak bisa dibaca",
+                )
+                return@withLock null
+            }
+            val upToDate = synchronized(lock) {
+                val stillCurrent = sequence == repreviewSeq
+                if (stillCurrent && pending === upload) {
+                    pending = upload.copy(preview = preview, policy = policy)
+                }
+                stillCurrent
+            }
+            if (upToDate) {
+                mutableState.value = LanReceiveState.Ready(preview, policy, upload.source)
+            }
+            preview
         }
-        synchronized(lock) {
-            if (pending === upload) pending = upload.copy(preview = preview, policy = policy)
-        }
-        mutableState.value = LanReceiveState.Ready(preview, policy, upload.source)
-        return preview
     }
 
     /** Issues a fresh code and resets the attempt counter. */
