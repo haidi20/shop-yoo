@@ -622,3 +622,30 @@ Belum dijalankan di perangkat (tidak ada perangkat ADB).
 
 Bukti: `:feature:order:testDebugUnitTest` hijau lewat wrapper Gradle.
 Belum dijalankan di perangkat.
+
+## 29. Lookup harga picker per jendela terlihat + bersih-bersih lint (2026-12-30)
+
+- Sheet "Pilih dari katalog" sebelumnya menjalankan satu `LaunchedEffect` per
+  baris. Di `LazyColumn` efek itu ikut dibuat untuk baris yang diprekomposisi di
+  luar layar, sehingga setiap baris mengalokasikan node efek + coroutine sendiri.
+  Kini satu efek di level sheet mengamati `snapshotFlow { listState.layoutInfo
+  .visibleItemsInfo }`, lalu hanya baris yang benar-benar ter-layout yang masuk
+  antrean lookup. Kontrak lama tetap: jendela batch 120 ms, tutup cepat di 8
+  baris, kegagalan menandai baris `null`, kunci `pickerPriceKey` tidak berubah.
+- Test baru `scrolling_requests_each_row_at_most_once` menjaga dua hal sekaligus:
+  baris jauh di luar layar tidak diminta sebelum ter-layout, dan setelah scroll
+  bolak-balik setiap baris tetap diminta tepat sekali per sheet.
+- Rentang lookup terukur di emulator `KartaTablet_API34` (renderer software):
+  lookup tunggal p50 1,09-2,18 ms, 200 pasangan satu per satu 505-698 ms, batch
+  12-13 ms (hemat 96-97 %). Picker 200 baris memicu 10 lookup dalam 2 panggilan
+  batch. FPS/jank scroll pada perangkat fisik **belum diverifikasi**.
+- Lint `:app:lintDebug` kini 0 error dan **0 warning kode**: guard
+  `SDK_INT < Q` yang usang di `AndroidHeartbeatFacts` dihapus, `Uri`/`Bitmap`
+  pindah ke ekstensi KTX, ikon launcher adaptive memakai tag `monochrome`, dan
+  bitmap `ic_launcher.png` per densitas dihapus. Sisa 42 warning hanya pin versi
+  dependensi (`NewerVersionAvailable`, `GradleDependency`,
+  `AndroidGradlePluginVersion`).
+
+Bukti: `:feature:order:testDebugUnitTest` (413 test), `:app:testDebugUnitTest`
+(423 test), `:app:lintDebug`, dan `:app:assembleDebug` (APK 102 MiB, versi 74 /
+0.2.68) hijau pada 2026-12-30.

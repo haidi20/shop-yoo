@@ -384,6 +384,7 @@ Snapshot CCTV di §1 tidak diubah dan tetap berlaku sebagai riwayat kode.
 | Jank scroll picker | Refactor selesai, **belum diverifikasi** | Lookup per row diganti satu `snapshotFlow` pada jendela `visibleItemsInfo` (commit `3f4464f`); test `scrolling_requests_each_row_at_most_once` menjaga kontrak "satu lookup per baris per sheet" | FPS/jank trace (Perfetto) pada APK versi ini |
 | Redaksi kredensial | Unit-tested | `RtspEndpoint`, `SyncEndpoint`, dan `CameraEditState` meredaksi password/token di `toString` (`RtspEndpointRedactionTest`, `SyncEndpointTest`, `CameraEditStateRedactionTest`) | Audit ulang saat ada field sensitif baru |
 | Overflow nominal | Unit-tested | `saturatingAdd`/`saturatingSub`/`saturatingMultiply` dipakai di `OrderState`, `OrderShare`, `HomeStats`, `OrdersScreen`, `ReportScreen`; regresi di `OrderMathTamperTest` | Batas nominal di server |
+| Gate Rust | Unit-tested | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, dan `cargo test --workspace` hijau 2026-12-30: **545 test** lulus, 0 gagal; `cd contracts; cargo test` **28 test** lulus | `cargo ndk` tiga ABI dan `cargo audit`/`deny` belum dijalankan ulang pada sesi ini |
 | Sinkronisasi Google Drive | Ada + simulator | `GoogleDriveSyncSimulationSoakTest` dan `GoogleDriveRoomBackupRestoreE2ETest` lulus tanpa kredensial; soak live di-skip | Uji akun Drive nyata |
 
 ## 5. Aturan pembaruan status
