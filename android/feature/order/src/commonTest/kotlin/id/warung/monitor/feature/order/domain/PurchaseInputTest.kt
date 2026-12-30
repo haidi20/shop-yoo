@@ -42,6 +42,36 @@ class PurchaseInputTest {
     }
 
     @Test
+    fun many_large_lines_saturate_instead_of_wrapping_to_a_negative_total() {
+        val draft = PurchaseDraft(
+            supplierName = "Toko Sinar",
+            purchasedAt = 1L,
+            items = List(3) { index ->
+                PurchaseDraftItem(
+                    "p$index",
+                    "Barang $index",
+                    "kg",
+                    qtyMilli = MAX_QTY_MILLI,
+                    unitPrice = Long.MAX_VALUE / 2,
+                )
+            },
+        )
+
+        assertEquals(Long.MAX_VALUE, draft.itemsTotal)
+        assertEquals(Long.MAX_VALUE, draft.total)
+        val validation = validatePurchaseDraft(draft)
+        assertFalse(validation.isValid)
+        assertTrue(validation.errors.any { it.message == PURCHASE_TOTAL_TOO_LARGE_MESSAGE })
+    }
+
+    @Test
+    fun saturating_add_stops_at_long_maximum() {
+        assertEquals(Long.MAX_VALUE, saturatingAdd(Long.MAX_VALUE, 1L))
+        assertEquals(Long.MAX_VALUE, saturatingAdd(Long.MAX_VALUE - 5L, 6L))
+        assertEquals(10L, saturatingAdd(4L, 6L))
+    }
+
+    @Test
     fun quantity_round_trip_holds_for_two_thousand_generated_values() {
         var state = 0x5EED_2026L
         repeat(2_000) {

@@ -69,8 +69,7 @@ class RoomPurchaseRepository(
             rowKey = uid,
         )
         val itemsTotal = normalized.itemsTotal
-        val total = (itemsTotal + normalized.shippingIdr - normalized.discountIdr)
-            .coerceAtLeast(0L)
+        val total = normalized.total
         val entity = PurchaseEntity(
             id = id ?: 0L,
             uid = uid,

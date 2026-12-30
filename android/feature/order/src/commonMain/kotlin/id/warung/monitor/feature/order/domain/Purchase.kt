@@ -96,8 +96,12 @@ data class PurchaseDraft(
     val paidIdr: Long = 0L,
     val note: String = "",
 ) {
-    val itemsTotal: Long get() = items.sumOf { purchaseSubtotal(it.qtyMilli, it.unitPrice) }
-    val total: Long get() = (itemsTotal + shippingIdr - discountIdr).coerceAtLeast(0L)
+    val itemsTotal: Long
+        get() = items.fold(0L) { total, item ->
+            saturatingAdd(total, purchaseSubtotal(item.qtyMilli, item.unitPrice))
+        }
+    val total: Long
+        get() = (saturatingAdd(itemsTotal, shippingIdr) - discountIdr).coerceAtLeast(0L)
     val clampedPaid: Long get() = paidIdr.coerceIn(0L, total)
     val status: PurchasePaymentStatus get() = purchasePaymentStatus(total, clampedPaid)
 }
@@ -122,6 +126,7 @@ const val PURCHASE_ITEMS_REQUIRED_MESSAGE: String = "Tambahkan minimal satu bara
 const val PURCHASE_DISCOUNT_INVALID_MESSAGE: String =
     "Diskon tidak boleh melebihi subtotal dan ongkir"
 const val PURCHASE_NOTE_TOO_LONG_MESSAGE: String = "Catatan maksimal 200 karakter"
+const val PURCHASE_TOTAL_TOO_LARGE_MESSAGE: String = "Total belanja terlalu besar"
 
 fun validatePurchaseDraft(draft: PurchaseDraft): PurchaseValidation {
     val errors = mutableListOf<PurchaseFieldError>()
@@ -159,12 +164,18 @@ fun validatePurchaseDraft(draft: PurchaseDraft): PurchaseValidation {
                 )
         }
     }
+    val itemsAndShipping = saturatingAdd(draft.itemsTotal, draft.shippingIdr)
     if (draft.shippingIdr < 0L || draft.discountIdr < 0L) {
         errors += PurchaseFieldError(
             PurchaseValidationTarget.Discount,
             "Biaya tidak valid",
         )
-    } else if (draft.discountIdr > draft.itemsTotal + draft.shippingIdr) {
+    } else if (draft.itemsTotal == Long.MAX_VALUE || itemsAndShipping == Long.MAX_VALUE) {
+        errors += PurchaseFieldError(
+            PurchaseValidationTarget.Items,
+            PURCHASE_TOTAL_TOO_LARGE_MESSAGE,
+        )
+    } else if (draft.discountIdr > itemsAndShipping) {
         errors += PurchaseFieldError(
             PurchaseValidationTarget.Discount,
             PURCHASE_DISCOUNT_INVALID_MESSAGE,

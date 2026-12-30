@@ -212,8 +212,9 @@ fun PurchaseFormScreen(
     } else {
         emptyMap()
     }
-    val itemsRequiredError = state.submitted &&
-        firstValidation?.target == PurchaseValidationTarget.Items
+    val itemsError = firstValidation
+        ?.takeIf { state.submitted && it.target == PurchaseValidationTarget.Items }
+        ?.message
 
     fun requestBack() {
         if (saving) return
@@ -305,7 +306,7 @@ fun PurchaseFormScreen(
                         PurchaseItemsSection(
                             state = state,
                             itemErrors = itemErrors,
-                            itemsRequiredError = itemsRequiredError,
+                            itemsError = itemsError,
                             colors = colors,
                             timeZone = timeZone,
                             enabled = !saving,
@@ -361,7 +362,7 @@ fun PurchaseFormScreen(
                     PurchaseItemsSection(
                         state = state,
                         itemErrors = itemErrors,
-                        itemsRequiredError = itemsRequiredError,
+                        itemsError = itemsError,
                         colors = colors,
                         timeZone = timeZone,
                         enabled = !saving,
@@ -615,7 +616,7 @@ private fun PurchaseIdentitySection(
 private fun PurchaseItemsSection(
     state: PurchaseFormState,
     itemErrors: Map<Int?, id.warung.monitor.feature.order.domain.PurchaseFieldError>,
-    itemsRequiredError: Boolean,
+    itemsError: String?,
     colors: OrderColors,
     timeZone: TimeZone,
     enabled: Boolean,
@@ -630,9 +631,9 @@ private fun PurchaseItemsSection(
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        if (itemsRequiredError) {
+        if (itemsError != null) {
             Text(
-                text = "Tambahkan minimal satu barang",
+                text = itemsError,
                 color = purchaseErrorColor(colors),
                 fontSize = 13.sp,
                 modifier = Modifier.testTag("purchase-items-error"),

@@ -37,11 +37,13 @@ data class PurchaseFormState(
     val supplierTouched: Boolean = false,
     val submitted: Boolean = false,
 ) {
-    val itemsTotal: Long get() = items.sumOf(PurchaseFormItem::subtotal)
+    val itemsTotal: Long
+        get() = items.fold(0L) { total, item -> saturatingAdd(total, item.subtotal) }
     val shippingIdr: Long get() = moneyDigitsToLong(shippingDigits)
     val discountIdr: Long get() = moneyDigitsToLong(discountDigits)
     val paidIdr: Long get() = moneyDigitsToLong(paidDigits)
-    val totalIdr: Long get() = (itemsTotal + shippingIdr - discountIdr).coerceAtLeast(0L)
+    val totalIdr: Long
+        get() = (saturatingAdd(itemsTotal, shippingIdr) - discountIdr).coerceAtLeast(0L)
     val clampedPaid: Long get() = paidIdr.coerceIn(0L, totalIdr)
     val status: PurchasePaymentStatus get() = purchasePaymentStatus(totalIdr, clampedPaid)
 
@@ -55,7 +57,7 @@ data class PurchaseFormState(
         }
 
     val discountError: String?
-        get() = if (discountIdr > itemsTotal + shippingIdr) {
+        get() = if (discountIdr > saturatingAdd(itemsTotal, shippingIdr)) {
             PURCHASE_DISCOUNT_INVALID_MESSAGE
         } else {
             null
