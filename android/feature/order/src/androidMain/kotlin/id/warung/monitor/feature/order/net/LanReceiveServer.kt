@@ -90,6 +90,7 @@ class LanReceiveServer(
 
     private val mutableState = MutableStateFlow<LanReceiveState>(LanReceiveState.Closed)
     private val lock = Any()
+    private val lifecycle = Any()
     private var server: EmbeddedServer<*, *>? = null
     private var pending: PendingUpload? = null
 
@@ -103,19 +104,34 @@ class LanReceiveServer(
      * Binds a random port, shows a fresh code, and answers requests.
      *
      * Idempotent: reopening the Terima tab while the listener is still alive
-     * returns the bound port instead of starting a second server on a new
-     * port, which would orphan the first one.
+     * keeps the bound port and only issues a new code, instead of starting a
+     * second server whose predecessor would be orphaned. The long-lived
+     * listener is what lets a sender that typed the old `alamat:port` retry
+     * after "Kode baru" without re-scanning.
      */
     suspend fun start(): Int {
-        val existing = server
-        if (existing != null) {
+        server?.let {
             newCode()
             return port
         }
+        // Bind outside the critical section: `resolvedConnectors()` suspends,
+        // and only the window where two callers race needs the lock.
         val created = embeddedServer(CIO, host = host, port = 0) { installRoutes() }
         created.start(wait = false)
-        server = created
-        port = created.engine.resolvedConnectors().first().port
+        val bound = created.engine.resolvedConnectors().first().port
+        val adopted = synchronized(lifecycle) {
+            if (server == null) {
+                server = created
+                port = bound
+                true
+            } else {
+                false
+            }
+        }
+        if (!adopted) {
+            // A racing start() won; this listener was never published.
+            created.engine.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+        }
         newCode()
         return port
     }
@@ -126,9 +142,11 @@ class LanReceiveServer(
             pending?.let(::releaseLocked)
             pending = null
         }
-        server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
-        server = null
-        port = 0
+        synchronized(lifecycle) {
+            server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+            server = null
+            port = 0
+        }
         mutableState.value = LanReceiveState.Closed
     }
 
@@ -142,9 +160,11 @@ class LanReceiveServer(
             pending?.let(::releaseLocked)
             pending = null
         }
-        server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
-        server = null
-        port = 0
+        synchronized(lifecycle) {
+            server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+            server = null
+            port = 0
+        }
         mutableState.value = LanReceiveState.Closed
     }
 
