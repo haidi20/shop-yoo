@@ -163,6 +163,42 @@ class LanTransferScreenTest {
     }
 
     @Test
+    fun a_refused_discovery_shows_a_notice_above_the_still_usable_code() {
+        composeRule.setContent {
+            LanTransferScreen(
+                tab = LanTab.Terima,
+                send = LanSendState.Idle(),
+                receive = LanReceiveState.Waiting(
+                    code = "654321",
+                    expiresAtMillis = 1_797_681_600_000,
+                ),
+                receiveAddress = "192.168.1.24:51234",
+                receiveNotice = "Penemuan otomatis tidak aktif. Ketik alamat manual.",
+                receivePolicy = TransferConflictPolicy.UpdateIfNewer,
+                importing = false,
+                onlyCurrentPeriod = false,
+                darkTheme = true,
+                onTabChange = {},
+                onBack = {},
+                onSearch = {},
+                onSelectPeer = {},
+                onManualAddress = {},
+                onCodeChange = {},
+                onConnect = {},
+                onOnlyCurrentPeriodChange = {},
+                onCancelSend = {},
+                onReceiveNewCode = {},
+                onPolicyChange = {},
+                onImport = {},
+            )
+        }
+
+        composeRule.onNodeWithText("Penemuan otomatis tidak aktif. Ketik alamat manual.")
+            .assertExists()
+        composeRule.onNodeWithTag("lan-receive-code").assertExists()
+    }
+
+    @Test
     fun a_failed_receive_offers_a_new_code_button() {
         var newCode = 0
         composeRule.setContent {

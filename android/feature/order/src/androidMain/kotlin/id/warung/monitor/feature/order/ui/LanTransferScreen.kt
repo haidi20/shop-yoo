@@ -74,6 +74,7 @@ fun LanTransferScreen(
     send: LanSendState,
     receive: LanReceiveState,
     receiveAddress: String?,
+    receiveNotice: String? = null,
     receivePolicy: TransferConflictPolicy,
     importing: Boolean,
     onlyCurrentPeriod: Boolean,
@@ -167,6 +168,7 @@ fun LanTransferScreen(
                 LanTab.Terima -> ReceiveTab(
                     state = receive,
                     address = receiveAddress,
+                    notice = receiveNotice,
                     policy = receivePolicy,
                     importing = importing,
                     colors = colors,
@@ -309,6 +311,7 @@ private fun SendTab(
 private fun ReceiveTab(
     state: LanReceiveState,
     address: String?,
+    notice: String?,
     policy: TransferConflictPolicy,
     importing: Boolean,
     colors: OrderColors,
@@ -334,6 +337,7 @@ private fun ReceiveTab(
                 address ?: "Alamat Wi-Fi belum terbaca. Pastikan Wi-Fi menyala dan satu jaringan.",
                 colors,
             )
+            notice?.let { Hint(it, colors) }
             SecondaryButton("Kode baru", colors, "lan-new-code", onNewCode)
         }
         LanReceiveState.Uploading -> Busy("Menerima berkas dari HP pengirim...", colors)

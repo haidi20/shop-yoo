@@ -107,6 +107,7 @@ fun LanTransferRoute(
         }
     }
     var receiveAddress by remember { mutableStateOf<String?>(null) }
+    var receiveNotice by remember { mutableStateOf<String?>(null) }
     var confirmReplace by remember { mutableStateOf(false) }
 
     // The listener is bound to the Terima tab: leaving it stops NSD and the
@@ -124,10 +125,14 @@ fun LanTransferRoute(
             ),
             port = port,
         )
-        if (advertised == null) {
-            receiveState = LanReceiveState.Failed(
-                "Penemuan otomatis tidak aktif. Ketik $receiveAddress di HP pengirim.",
-            )
+        // A refused NSD registration must not replace the Waiting state: the
+        // sender still pairs with the six-digit code, only automatic discovery
+        // is unavailable. The notice is shown above the code instead.
+        receiveNotice = if (advertised == null) {
+            "Penemuan otomatis tidak aktif di jaringan ini. Ketik alamat di atas " +
+                "pada HP pengirim; kode tetap dipakai."
+        } else {
+            null
         }
     }
     // Mirror the server state into the screen only while Terima is visible.
@@ -143,6 +148,7 @@ fun LanTransferRoute(
             if (tab == LanTab.Terima) {
                 discovery.unregister()
                 receiveAddress = null
+                receiveNotice = null
             }
         }
     }
@@ -197,6 +203,7 @@ fun LanTransferRoute(
         send = sendState,
         receive = receiveState,
         receiveAddress = receiveAddress,
+        receiveNotice = receiveNotice,
         receivePolicy = policy,
         importing = importing,
         onlyCurrentPeriod = onlyCurrentPeriod,
@@ -212,6 +219,7 @@ fun LanTransferRoute(
                 receiveState = LanReceiveState.Closed
                 discovery.unregister()
                 receiveAddress = null
+                receiveNotice = null
             }
         },
         onBack = onBack,
