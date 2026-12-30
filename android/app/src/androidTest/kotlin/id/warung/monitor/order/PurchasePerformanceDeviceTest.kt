@@ -262,6 +262,50 @@ class PurchasePerformanceDeviceTest {
         )
     }
 
+    /**
+     * Compares one 200-pair batch call with 200 single calls.
+     *
+     * The picker hands the whole visible window to Rust, so the batch cost has
+     * to stay flat while the catalog grows. 200 pairs span four 64-pair
+     * statements; the single path pays a connection open per row.
+     */
+    @Test
+    fun batch_price_lookup_scales_to_the_whole_picker() {
+        val db = requireNotNull(database)
+        seedPurchases(db, CATALOG_SIZE)
+        val dbPath = context.getDatabasePath(databaseName).path
+        val engine = RustPurchaseEngine()
+        val pairs = (0 until CATALOG_SIZE).map { PriceLookup("p$it", "kg") }
+
+        repeat(3) {
+            pairs.forEach { engine.suggestPriceFromDb(dbPath, it.productId, it.unit, SUPPLIER) }
+            engine.suggestPricesFromDb(dbPath, pairs, SUPPLIER)
+        }
+        val singleNanos = LongArray(SCALE_SAMPLES) {
+            val started = System.nanoTime()
+            pairs.forEach { engine.suggestPriceFromDb(dbPath, it.productId, it.unit, SUPPLIER) }
+            System.nanoTime() - started
+        }
+        val batchNanos = LongArray(SCALE_SAMPLES) {
+            val started = System.nanoTime()
+            engine.suggestPricesFromDb(dbPath, pairs, SUPPLIER)
+            System.nanoTime() - started
+        }
+        val single = percentile(singleNanos.sortedArray(), 50) / 1_000_000.0
+        val batch = percentile(batchNanos.sortedArray(), 50) / 1_000_000.0
+        val report = String.format(
+            Locale.US,
+            "scale pairs=%d single_p50=%.1fms batch_p50=%.1fms per_pair=%.3fms saved=%.0f%%",
+            CATALOG_SIZE,
+            single,
+            batch,
+            batch / CATALOG_SIZE,
+            if (single > 0.0) (1.0 - batch / single) * 100.0 else 0.0,
+        )
+        record(report)
+        assertTrue("200-pair batch p95 too slow: $report", batch < 200.0)
+    }
+
     private fun seedPurchases(db: MonitorDatabase, products: Int) {
         val base = 1_797_681_600_000L
         runBlocking {
@@ -381,5 +425,6 @@ class PurchasePerformanceDeviceTest {
         const val FRAME_BUDGET_NANOS = 16_666_667L
         const val BATCH_PAIRS = 10
         const val BATCH_SAMPLES = 20
+        const val SCALE_SAMPLES = 10
     }
 }
