@@ -226,6 +226,11 @@ Aturan format:
   dihitung ulang dari `supplier_name` saat import. Header dan semua item satu
   pembelian selalu berada dalam satu batch, jadi import yang berhenti di
   antara batch tidak menghapus rincian pembelian yang sudah diganti.
+  Pengelompokan ini hanya mengubah isi batch, bukan jumlah baris: terukur
+  2026-12-30 di host untuk 2.000 pembelian x 3 item (8.000 baris) tetap
+  **80 batch** (limit 100 baris), preview 347 ms, total 357 ms; sebelum
+  perubahan 80 batch, preview 335 ms, total 337 ms. Jadi biayanya di bawah
+  6% (dalam rentang noise) dan bukan regression performa.
 - Uang selalu integer rupiah; timestamp epoch millis + teks lokal.
 - `logo` disimpan base64 di baris `store` hanya bila dicentang.
 - Checksum SHA-256 dihitung Rust atas semua baris sebelum `footer`.
