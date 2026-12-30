@@ -51,13 +51,20 @@ class LanPairingState(
     private var uploaded = false
     private var closed = false
 
-    /** Shows a fresh code and resets the attempt counter. */
+    /**
+     * Shows a fresh code and resets the attempt counter.
+     *
+     * Also reopens a session that was closed by three wrong codes: "Terima
+     * lagi" on the screen must produce a code the next sender can actually
+     * pair with, not a listener that refuses every attempt.
+     */
     fun issueCode(): Snapshot = synchronized(lock) {
         code = newCode()
         issuedAtMillis = now()
         attempts = 0
         token = null
         uploaded = false
+        closed = false
         snapshotLocked()
     }
 

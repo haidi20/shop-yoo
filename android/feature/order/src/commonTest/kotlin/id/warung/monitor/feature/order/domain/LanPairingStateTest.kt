@@ -125,6 +125,20 @@ class LanPairingStateTest {
     }
 
     @Test
+    fun issuing_a_new_code_reopens_a_session_closed_by_wrong_codes() {
+        val state = state()
+        state.issueCode()
+        repeat(LanTransferProtocol.MAX_PAIR_ATTEMPTS) { state.pair("000000") }
+        assertTrue(state.isClosed)
+
+        val reopened = state.issueCode()
+
+        assertFalse(reopened.closed)
+        assertEquals(LanTransferProtocol.MAX_PAIR_ATTEMPTS, reopened.attemptsLeft)
+        assertIs<LanPairingState.PairResult.Paired>(state.pair(reopened.code))
+    }
+
+    @Test
     fun a_pairing_attempt_on_a_closed_session_never_returns_a_token() {
         val state = state()
         val issued = state.issueCode()
