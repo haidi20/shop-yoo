@@ -654,6 +654,15 @@ fun AndroidOrderRoute(
                                     analytics.suggestPriceFromDb(dbPath, productId, unit, supplierKey)
                                 }
                             },
+                            onSuggestPrices = { lookups, supplierKey ->
+                                val analytics = purchaseAnalyticsRepository
+                                val dbPath = reportDbPath
+                                if (analytics == null || dbPath == null) {
+                                    List(lookups.size) { null }
+                                } else {
+                                    analytics.suggestPricesFromDb(dbPath, lookups, supplierKey)
+                                }
+                            },
                             onLoadPriceHistory = { productId, unit ->
                                 purchaseRepository?.priceHistory(productId, unit, 8).orEmpty()
                             },

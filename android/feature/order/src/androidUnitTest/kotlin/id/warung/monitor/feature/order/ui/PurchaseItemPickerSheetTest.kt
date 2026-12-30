@@ -2,15 +2,20 @@ package id.warung.monitor.feature.order.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.PriceSuggestion
+import id.warung.monitor.feature.order.domain.PriceSuggestionMatch
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -223,5 +228,88 @@ class PurchaseItemPickerSheetTest {
         composeRule.waitForIdle()
 
         assertTrue(lookups < largeCatalog.size, "lookups=$lookups for a 200-row catalog")
+    }
+
+    @Test
+    fun laid_out_rows_share_one_batch_call_instead_of_one_call_per_row() {
+        val batchSizes = mutableListOf<Int>()
+        var singleCalls = 0
+        val largeCatalog = (1..200).map { index ->
+            product("p$index", "Barang $index", "kg")
+        }
+        composeRule.setContent {
+            PurchaseItemPickerSheet(
+                catalog = largeCatalog,
+                existingProductIds = emptySet(),
+                supplierKey = "toko-sinar",
+                colors = DarkOrderColors,
+                timeZone = TimeZone.UTC,
+                onDismiss = {},
+                onOpenCatalog = {},
+                onSuggestPrice = { _, _, _ ->
+                    singleCalls += 1
+                    null
+                },
+                onSuggestPrices = { lookups, _ ->
+                    batchSizes += lookups.size
+                    List(lookups.size) { null }
+                },
+                onConfirm = {},
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 2_000) { batchSizes.isNotEmpty() }
+        composeRule.waitForIdle()
+
+        assertEquals(0, singleCalls, "the batch path must replace the per-row path")
+        assertTrue(batchSizes.any { it > 1 }, "expected a multi-row batch, got $batchSizes")
+        assertTrue(
+            batchSizes.size < largeCatalog.size,
+            "one batch per window, not one per row: $batchSizes",
+        )
+    }
+
+    @Test
+    fun batch_results_are_mapped_to_each_row() {
+        val largeCatalog = listOf(
+            product("p1", "Gula pasir", "kg"),
+            product("p2", "Telur ayam", "dus"),
+        )
+        composeRule.setContent {
+            PurchaseItemPickerSheet(
+                catalog = largeCatalog,
+                existingProductIds = emptySet(),
+                supplierKey = "toko-sinar",
+                colors = DarkOrderColors,
+                timeZone = TimeZone.UTC,
+                onDismiss = {},
+                onOpenCatalog = {},
+                onSuggestPrice = { _, _, _ -> null },
+                onSuggestPrices = { lookups, _ ->
+                    lookups.map { lookup ->
+                        if (lookup.productId == "p2") {
+                            PriceSuggestion(
+                                priceIdr = 55_000L,
+                                supplierName = "Toko Sinar",
+                                purchasedAt = 1L,
+                                matchKind = PriceSuggestionMatch.SameSupplier,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                },
+                onConfirm = {},
+            )
+        }
+
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            composeRule.onAllNodesWithText("Rp 55.000").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("purchase-picker-row-p2")
+            .assert(hasContentDescription("Rp 55.000", substring = true))
+        composeRule.onNodeWithTag("purchase-picker-row-p1")
+            .assert(hasContentDescription("belum ada harga", substring = true))
     }
 }

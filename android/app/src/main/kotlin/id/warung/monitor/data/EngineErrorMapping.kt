@@ -3,6 +3,7 @@ package id.warung.monitor.data
 import android.util.Log
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.PeriodBounds
+import id.warung.monitor.feature.order.domain.PriceLookup
 import id.warung.monitor.feature.order.domain.ProductReport
 import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.PurchaseEngine
@@ -114,6 +115,14 @@ class ErrorMappingPurchaseEngine(
         supplierKey: String,
     ): PriceSuggestion? = reportGuard {
         delegate.suggestPriceFromDb(dbPath, productId, unit, supplierKey)
+    }
+
+    override fun suggestPricesFromDb(
+        dbPath: String,
+        lookups: List<PriceLookup>,
+        supplierKey: String,
+    ): List<PriceSuggestion?> = reportGuard {
+        delegate.suggestPricesFromDb(dbPath, lookups, supplierKey)
     }
 }
 

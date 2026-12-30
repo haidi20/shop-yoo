@@ -5,7 +5,9 @@ import id.warung.monitor.core.PriceSuggestionMatch as FfiPriceSuggestionMatch
 import id.warung.monitor.core.PurchaseDailyTotal as FfiPurchaseDailyTotal
 import id.warung.monitor.core.PurchaseReport as FfiPurchaseReport
 import id.warung.monitor.core.suggestPurchasePriceFromDb
+import id.warung.monitor.core.suggestPurchasePricesFromDb
 import id.warung.monitor.core.summarizePurchasesFromDb
+import id.warung.monitor.feature.order.domain.PriceLookup
 import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.PriceSuggestionMatch
 import id.warung.monitor.feature.order.domain.PurchaseDailyTotal
@@ -36,6 +38,18 @@ class RustPurchaseEngine : PurchaseEngine {
             unit = unit,
             supplierKey = supplierKey,
         )?.toDomain()
+    }
+
+    override fun suggestPricesFromDb(
+        dbPath: String,
+        lookups: List<PriceLookup>,
+        supplierKey: String,
+    ): List<PriceSuggestion?> = reportCall {
+        suggestPurchasePricesFromDb(
+            dbPath = dbPath,
+            requests = lookups.map { id.warung.monitor.core.PriceLookupRequest(it.productId, it.unit) },
+            supplierKey = supplierKey,
+        ).map { suggestion -> suggestion?.toDomain() }
     }
 }
 

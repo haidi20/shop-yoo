@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.PurchasePriceRow
 import id.warung.monitor.feature.order.data.SupplierSuggestion
 import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.PriceLookup
 import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.PriceSuggestionMatch
 import id.warung.monitor.feature.order.domain.PurchaseDraft
@@ -121,6 +122,7 @@ fun PurchaseFormScreen(
     onBack: () -> Unit,
     onOpenCatalog: () -> Unit = {},
     onSuggestPrice: suspend (productId: String, unit: String, supplierKey: String) -> PriceSuggestion? = { _, _, _ -> null },
+    onSuggestPrices: (suspend (lookups: List<PriceLookup>, supplierKey: String) -> List<PriceSuggestion?>)? = null,
     onLoadPriceHistory: suspend (productId: String, unit: String) -> List<PurchasePriceRow> = { _, _ -> emptyList() },
     onSave: (PurchaseDraft) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -413,6 +415,7 @@ fun PurchaseFormScreen(
                     onOpenCatalog()
                 },
                 onSuggestPrice = onSuggestPrice,
+                onSuggestPrices = onSuggestPrices,
                 onConfirm = { products ->
                     pickerOpen = false
                     latestOnStateChange(latestState.addProducts(products))

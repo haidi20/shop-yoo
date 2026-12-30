@@ -29,6 +29,12 @@ data class PriceSuggestion(
     val matchKind: PriceSuggestionMatch,
 )
 
+/** One product/unit pair whose last paid price is wanted. */
+data class PriceLookup(
+    val productId: String,
+    val unit: String,
+)
+
 /** Rust-backed purchase summary and supplier price suggestion. */
 interface PurchaseEngine {
     fun summarizeFromDb(dbPath: String, period: ReportPeriod): PurchaseReport
@@ -39,6 +45,21 @@ interface PurchaseEngine {
         unit: String,
         supplierKey: String,
     ): PriceSuggestion?
+
+    /**
+     * Resolves several product/unit pairs with one database open.
+     *
+     * The result is aligned with [lookups]; `null` means that pair has no paid
+     * history. Engines that only implement the single lookup still work
+     * through this default, but they pay one open per pair.
+     */
+    fun suggestPricesFromDb(
+        dbPath: String,
+        lookups: List<PriceLookup>,
+        supplierKey: String,
+    ): List<PriceSuggestion?> = lookups.map {
+        suggestPriceFromDb(dbPath, it.productId, it.unit, supplierKey)
+    }
 }
 
 fun purchasePaymentStatus(total: Long, paid: Long): PurchasePaymentStatus = when {

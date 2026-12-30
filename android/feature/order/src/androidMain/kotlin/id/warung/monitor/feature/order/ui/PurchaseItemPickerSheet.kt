@@ -63,10 +63,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.PriceLookup
 import id.warung.monitor.feature.order.domain.PriceSuggestion
 import id.warung.monitor.feature.order.domain.formatIdr
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlin.coroutines.cancellation.CancellationException
+
+/** Rows laid out within this window share one price query. */
+private const val PRICE_BATCH_WINDOW_MS = 120L
+/** A window closes early once this many rows are queued. */
+private const val PRICE_BATCH_MIN_ROWS = 8
 
 /**
  * Multi-select catalog picker for a supplier purchase.
@@ -85,9 +93,11 @@ internal fun PurchaseItemPickerSheet(
     onDismiss: () -> Unit,
     onOpenCatalog: () -> Unit,
     onSuggestPrice: suspend (productId: String, unit: String, supplierKey: String) -> PriceSuggestion?,
+    onSuggestPrices: (suspend (lookups: List<PriceLookup>, supplierKey: String) -> List<PriceSuggestion?>)? = null,
     onConfirm: (List<CatalogProduct>) -> Unit,
 ) {
     val latestOnSuggestPrice by rememberUpdatedState(onSuggestPrice)
+    val latestOnSuggestPrices by rememberUpdatedState(onSuggestPrices)
     var query by rememberSaveable { mutableStateOf("") }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showEmptySelection by rememberSaveable { mutableStateOf(false) }
@@ -95,6 +105,38 @@ internal fun PurchaseItemPickerSheet(
         mutableStateMapOf<String, PriceSuggestion?>()
     }
     val requestedKeys = remember(catalog, supplierKey) { mutableSetOf<String>() }
+    val priceRequests = remember(catalog, supplierKey) { Channel<PriceLookup>(Channel.UNLIMITED) }
+
+    LaunchedEffect(priceRequests, supplierKey) {
+        for (first in priceRequests) {
+            val batch = mutableListOf(first)
+            val deadline = System.nanoTime() + PRICE_BATCH_WINDOW_MS * 1_000_000L
+            while (batch.size < PRICE_BATCH_MIN_ROWS && System.nanoTime() < deadline) {
+                delay(16L)
+                while (true) {
+                    val next = priceRequests.tryReceive().getOrNull() ?: break
+                    batch += next
+                }
+            }
+            val distinct = batch.distinctBy { it.productId to it.unit }
+            val keys = distinct.map { pickerPriceKey(it.productId, it.unit) }
+            val results = try {
+                latestOnSuggestPrices?.invoke(distinct, supplierKey)
+                    ?: distinct.map { lookup ->
+                        latestOnSuggestPrice(lookup.productId, lookup.unit, supplierKey)
+                    }
+            } catch (cancel: CancellationException) {
+                requestedKeys.removeAll(keys.toSet())
+                throw cancel
+            } catch (_: Exception) {
+                keys.forEach { key -> suggestions[key] = null }
+                continue
+            }
+            keys.forEachIndexed { index, key ->
+                suggestions[key] = results.getOrNull(index)
+            }
+        }
+    }
 
     val selected = selectedIds.toSet()
     val allAlreadyAdded = catalog.isNotEmpty() && catalog.all { it.id in existingProductIds }
@@ -240,15 +282,7 @@ internal fun PurchaseItemPickerSheet(
                         val priceKey = pickerPriceKey(product.id, product.purchaseUnit)
                         LaunchedEffect(priceKey, supplierKey) {
                             if (!requestedKeys.add(priceKey)) return@LaunchedEffect
-                            val result = try {
-                                latestOnSuggestPrice(product.id, product.purchaseUnit, supplierKey)
-                            } catch (cancel: CancellationException) {
-                                requestedKeys.remove(priceKey)
-                                throw cancel
-                            } catch (_: Exception) {
-                                null
-                            }
-                            suggestions[priceKey] = result
+                            priceRequests.trySend(PriceLookup(product.id, product.purchaseUnit))
                         }
                         val alreadyAdded = product.id in existingProductIds
                         val checked = product.id in selected
