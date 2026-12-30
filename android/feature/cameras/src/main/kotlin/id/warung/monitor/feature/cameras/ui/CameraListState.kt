@@ -52,6 +52,18 @@ data class CameraEditState(
     val isNew: Boolean get() = cameraId == null
     val title: String get() = if (isNew) "Tambah kamera" else "Ubah kamera"
 
+    /**
+     * Never prints [password]: the generated `data class` string would show
+     * the typed RTSP password in any log line or crash report that formats the
+     * draft.
+     */
+    override fun toString(): String =
+        "CameraEditState(cameraId=$cameraId, label=$label, sourceType=$sourceType, " +
+            "host=$host, port=$port, streamPath=$streamPath, username=$username, " +
+            "error=$error, password=${if (password.isEmpty()) "-" else "***"}, " +
+            "hasStoredSecret=$hasStoredSecret, connection=$connection, " +
+            "saveRunning=$saveRunning)"
+
     companion object {
         val New: CameraEditState = CameraEditState(
             cameraId = null,

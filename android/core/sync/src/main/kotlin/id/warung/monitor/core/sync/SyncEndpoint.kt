@@ -15,6 +15,13 @@ data class SyncEndpoint(val baseUrl: String, val token: String?) {
         require(!token.isNullOrBlank() || token == null) { "token must not be blank" }
     }
 
+    /**
+     * Never prints [token]: request errors and crash reports sometimes format
+     * the endpoint, and the bearer token must not follow them.
+     */
+    override fun toString(): String =
+        "SyncEndpoint(baseUrl=$baseUrl, token=${if (token.isNullOrEmpty()) "-" else "***"})"
+
     /** Full URL for the sync call; never logged. */
     fun syncUrl(): String = baseUrl.trimEnd('/') + SYNC_PATH
 
