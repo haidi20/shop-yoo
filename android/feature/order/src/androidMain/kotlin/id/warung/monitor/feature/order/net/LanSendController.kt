@@ -165,6 +165,10 @@ class LanSendController(
         mutableState.value = LanSendState.Exporting(peer)
         val export = try {
             exportCache(cacheDir).prepare(repository, request, handle)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // "Batal" cancels the job; that is not an export failure and must
+            // leave the coroutine cancelled instead of painting an error.
+            throw cancelled
         } catch (error: Exception) {
             mutableState.value = if (error is TransferCancelled) {
                 paired.copy(connecting = false)

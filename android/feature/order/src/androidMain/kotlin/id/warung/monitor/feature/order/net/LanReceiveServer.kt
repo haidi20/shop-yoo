@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.withLock
 
 /** What the "Terima" screen shows while the listener runs. */
@@ -421,7 +422,12 @@ class LanReceiveServer(
                 while (true) {
                     val read = channel.readAvailable(buffer, 0, buffer.size)
                     if (read < 0) break
-                    if (read == 0) continue
+                    if (read == 0) {
+                        // Nothing buffered yet: yield instead of spinning a
+                        // core while a slow sender is still sending.
+                        yield()
+                        continue
+                    }
                     copied += read
                     if (copied > MAX_IMPORT_BYTES) {
                         call.respondError(
@@ -518,7 +524,10 @@ private suspend fun ByteReadChannel.readBodyString(limit: Int): String? {
     while (true) {
         val read = readAvailable(buffer, 0, buffer.size)
         if (read < 0) break
-        if (read == 0) continue
+        if (read == 0) {
+            yield()
+            continue
+        }
         if (out.size() + read > limit) return null
         out.write(buffer, 0, read)
     }
