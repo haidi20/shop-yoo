@@ -44,6 +44,8 @@ import androidx.room.migration.Migration
  * Version 18 adds Google Drive sync identity/bookkeeping: `orders.uid`,
  * `updated_at`/`updated_by` for syncable tables, and the `sync_tombstones`,
  * `sync_checkpoints`, and `sync_conflicts` tables.
+ * Version 19 adds supplier purchases (`purchases` + `purchase_items`) and the
+ * catalog flags `visible_in_order`/`purchase_unit`.
  */
 @Database(
     entities = [
@@ -54,6 +56,8 @@ import androidx.room.migration.Migration
         DeviceSettingsEntity::class,
         OrderEntity::class,
         OrderItemEntity::class,
+        PurchaseEntity::class,
+        PurchaseItemEntity::class,
         StoreSettingsEntity::class,
         CatalogProductEntity::class,
         CatalogMetaEntity::class,
@@ -81,6 +85,8 @@ abstract class MonitorDatabase : RoomDatabase() {
 
     abstract fun orders(): OrderDao
 
+    abstract fun purchases(): PurchaseDao
+
     abstract fun storeSettings(): StoreSettingsDao
 
     abstract fun catalog(): CatalogDao
@@ -90,7 +96,7 @@ abstract class MonitorDatabase : RoomDatabase() {
     abstract fun sync(): SyncDao
 
     companion object {
-        const val VERSION: Int = 18
+        const val VERSION: Int = 19
         const val NAME: String = "monitor.db"
 
         /**
@@ -180,6 +186,54 @@ abstract class MonitorDatabase : RoomDatabase() {
             );
             CREATE INDEX IF NOT EXISTS `index_sync_conflicts_detected_at`
                 ON `sync_conflicts` (`detected_at`);
+            """.trimIndent()
+
+        /** SQL of [MIGRATION_18_19], exposed so tests can inspect the upgrade. */
+        internal val PURCHASES_V19_SQL: String =
+            """
+            ALTER TABLE `catalog_products` ADD COLUMN `visible_in_order` INTEGER NOT NULL DEFAULT 1;
+            ALTER TABLE `catalog_products` ADD COLUMN `purchase_unit` TEXT NOT NULL DEFAULT 'pcs';
+            CREATE TABLE IF NOT EXISTS `purchases` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `uid` TEXT NOT NULL DEFAULT '',
+                `supplier_name` TEXT NOT NULL,
+                `supplier_key` TEXT NOT NULL,
+                `purchased_at` INTEGER NOT NULL,
+                `items_total` INTEGER NOT NULL,
+                `shipping_idr` INTEGER NOT NULL,
+                `discount_idr` INTEGER NOT NULL,
+                `total_idr` INTEGER NOT NULL,
+                `paid_idr` INTEGER NOT NULL,
+                `note` TEXT NOT NULL,
+                `created_at` INTEGER NOT NULL,
+                `updated_at` INTEGER NOT NULL,
+                `updated_by` TEXT NOT NULL DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS `index_purchases_updated_at`
+                ON `purchases` (`updated_at`);
+            CREATE INDEX IF NOT EXISTS `index_purchases_purchased_at_id`
+                ON `purchases` (`purchased_at`, `id`);
+            CREATE INDEX IF NOT EXISTS `index_purchases_supplier_key`
+                ON `purchases` (`supplier_key`, `purchased_at`);
+            CREATE UNIQUE INDEX IF NOT EXISTS `index_purchases_uid`
+                ON `purchases` (`uid`);
+            CREATE TABLE IF NOT EXISTS `purchase_items` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `purchase_id` INTEGER NOT NULL,
+                `product_id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `unit` TEXT NOT NULL,
+                `qty_milli` INTEGER NOT NULL,
+                `unit_price` INTEGER NOT NULL,
+                `subtotal` INTEGER NOT NULL,
+                `position` INTEGER NOT NULL,
+                FOREIGN KEY(`purchase_id`) REFERENCES `purchases`(`id`)
+                    ON UPDATE NO ACTION ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS `index_purchase_items_purchase_id`
+                ON `purchase_items` (`purchase_id`);
+            CREATE INDEX IF NOT EXISTS `index_purchase_items_product_unit`
+                ON `purchase_items` (`product_id`, `unit`);
             """.trimIndent()
 
         /** Seeds the MVP camera so version-1 maps stay reachable after upgrade. */
@@ -479,6 +533,14 @@ abstract class MonitorDatabase : RoomDatabase() {
                 .map { "$it;" }.toTypedArray(),
         )
 
+        /** Adds supplier purchases and the two catalog flags; existing data stays intact. */
+        val MIGRATION_18_19: Migration = migration(
+            18,
+            19,
+            *PURCHASES_V19_SQL.split(";\n").map { it.trim() }.filter { it.isNotEmpty() }
+                .map { "$it;" }.toTypedArray(),
+        )
+
         /**
          * Every step an installed copy must pass to reach [VERSION].
          *
@@ -505,6 +567,7 @@ abstract class MonitorDatabase : RoomDatabase() {
             MIGRATION_15_16,
             MIGRATION_16_17,
             MIGRATION_17_18,
+            MIGRATION_18_19,
         )
     }
 }

@@ -262,7 +262,9 @@ fun ExportDataSheet(
                 val preview = (state as? ExportSheetState.Ready)?.preview
                 Text(
                     text = preview?.let {
-                        "${formatCount(it.orders)} pesanan · ${formatCount(it.products)} produk · " +
+                        "${formatCount(it.orders)} pesanan · " +
+                            "${formatCount(it.purchases)} pembelian · " +
+                            "${formatCount(it.products)} produk · " +
                             "±${formatBytes(it.estimatedBytes)}"
                     } ?: "Menghitung isi berkas...",
                     color = colors.textPrimary,
@@ -527,6 +529,8 @@ private fun ImportPreviewContent(
     Text(
         text = "${formatCount(preview.orders)} pesanan " +
             "(${formatCount(preview.items)} item) · " +
+            "${formatCount(preview.purchases)} pembelian " +
+            "(${formatCount(preview.purchaseItems)} item) · " +
             "${formatCount(preview.catalog)} produk · " +
             "${formatCount(preview.paymentMethods)} metode bayar" +
             if (preview.hasStore) " · setelan toko" else "",

@@ -4,6 +4,9 @@ import android.util.Log
 import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.PeriodBounds
 import id.warung.monitor.feature.order.domain.ProductReport
+import id.warung.monitor.feature.order.domain.PriceSuggestion
+import id.warung.monitor.feature.order.domain.PurchaseEngine
+import id.warung.monitor.feature.order.domain.PurchaseReport
 import id.warung.monitor.feature.order.domain.REPORT_LOAD_FAILED_MESSAGE
 import id.warung.monitor.feature.order.domain.ReportCancelHandle
 import id.warung.monitor.feature.order.domain.ReportCancelled
@@ -94,6 +97,24 @@ class ErrorMappingTransferEngine(
 
     override fun openImportBytes(bytes: ByteArray): ImportSession =
         transferGuard { GuardedImportSession(delegate.openImportBytes(bytes)) }
+}
+
+/** [PurchaseEngine] with the same failure mapping as [ErrorMappingReportEngine]. */
+class ErrorMappingPurchaseEngine(
+    private val delegate: PurchaseEngine,
+) : PurchaseEngine {
+
+    override fun summarizeFromDb(dbPath: String, period: ReportPeriod): PurchaseReport =
+        reportGuard { delegate.summarizeFromDb(dbPath, period) }
+
+    override fun suggestPriceFromDb(
+        dbPath: String,
+        productId: String,
+        unit: String,
+        supplierKey: String,
+    ): PriceSuggestion? = reportGuard {
+        delegate.suggestPriceFromDb(dbPath, productId, unit, supplierKey)
+    }
 }
 
 private class GuardedImportSession(

@@ -10,6 +10,7 @@ import id.warung.monitor.BuildConfig
 import id.warung.monitor.core.database.CameraProfileDao
 import id.warung.monitor.core.database.CatalogDao
 import id.warung.monitor.core.database.PaymentMethodDao
+import id.warung.monitor.core.database.PurchaseDao
 import id.warung.monitor.core.database.DeviceSettingsDao
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.core.database.create
@@ -38,6 +39,7 @@ import id.warung.monitor.data.DeviceSettingsStore
 import id.warung.monitor.data.DeviceIdStore
 import id.warung.monitor.data.DeviceIdSource
 import id.warung.monitor.data.ErrorMappingReportEngine
+import id.warung.monitor.data.ErrorMappingPurchaseEngine
 import id.warung.monitor.data.ErrorMappingTransferEngine
 import id.warung.monitor.data.KeystoreCameraSecretStore
 import id.warung.monitor.data.RoomDataEraser
@@ -46,6 +48,7 @@ import id.warung.monitor.data.RoomTableMappingSource
 import id.warung.monitor.data.RustEngineEventSource
 import id.warung.monitor.data.RustEngineStatusSource
 import id.warung.monitor.data.RustReportEngine
+import id.warung.monitor.data.RustPurchaseEngine
 import id.warung.monitor.data.RustStreamFailureReporter
 import id.warung.monitor.data.RustTransferEngine
 import id.warung.monitor.drive.GoogleDriveSyncTrigger
@@ -66,13 +69,17 @@ import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
+import id.warung.monitor.feature.order.data.PurchaseRepository
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.RoomPaymentMethodRepository
+import id.warung.monitor.feature.order.data.RoomPurchaseRepository
 import id.warung.monitor.feature.order.data.RoomCatalogRepository
 import id.warung.monitor.feature.order.data.RoomOrderRepository
 import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.domain.ReportEngine
+import id.warung.monitor.feature.order.domain.PurchaseEngine
 import id.warung.monitor.feature.order.domain.TransferEngine
 import id.warung.monitor.feature.home.domain.CameraSecretReader
 import id.warung.monitor.feature.home.domain.DetectionPollThrottle
@@ -133,6 +140,9 @@ object AppModule {
     @Provides
     fun providePaymentMethodDao(database: MonitorDatabase): PaymentMethodDao =
         database.paymentMethods()
+
+    @Provides
+    fun providePurchaseDao(database: MonitorDatabase): PurchaseDao = database.purchases()
 
     @Provides
     @Singleton
@@ -202,6 +212,31 @@ object AppModule {
     @Singleton
     fun provideReportEngine(): ReportEngine =
         ErrorMappingReportEngine(RustReportEngine())
+
+    @Provides
+    @Singleton
+    fun providePurchaseRepository(
+        dao: PurchaseDao,
+        tombstones: SyncTombstoneRecorder,
+        deviceIds: DeviceIdStore,
+        syncTrigger: GoogleDriveSyncTrigger,
+    ): PurchaseRepository = RoomPurchaseRepository(
+        dao = dao,
+        syncTombstones = tombstones,
+        deviceId = deviceIds::deviceId,
+        onLocalChange = { syncTrigger.requestSync() },
+    )
+
+    @Provides
+    @Singleton
+    fun providePurchaseEngine(): PurchaseEngine =
+        ErrorMappingPurchaseEngine(RustPurchaseEngine())
+
+    @Provides
+    @Singleton
+    fun providePurchaseAnalyticsRepository(
+        engine: PurchaseEngine,
+    ): PurchaseAnalyticsRepository = PurchaseAnalyticsRepository(engine)
 
     @Provides
     @Singleton

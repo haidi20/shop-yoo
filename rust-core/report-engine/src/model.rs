@@ -14,6 +14,8 @@ pub enum ReportPreset {
     Month,
     /// A picked range, inclusive on both ends.
     Range,
+    /// Everything from the epoch through the current local day.
+    All,
 }
 
 /// One period request, including the clock and zone it must be judged in.

@@ -222,6 +222,22 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun purchases_row_opens_the_purchase_screen() {
+        var opened = 0
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(),
+                onChange = {},
+                onOpenPurchases = { opened += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-purchases-row").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun version_is_shown_at_the_bottom() {
         composeRule.setContent {
             StoreSettingsScreen(

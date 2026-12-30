@@ -9,12 +9,8 @@ import androidx.compose.ui.text.input.VisualTransformation
  * Keeps only digits and drops leading zeros, so money state stays a plain
  * number ("0005" -> "5", "000" -> "0") and can be parsed with toLongOrNull.
  */
-fun normalizeMoneyDigits(raw: String): String {
-    val digits = raw.filter { it in '0'..'9' }
-    if (digits.isEmpty()) return ""
-    val firstNonZero = digits.indexOfFirst { it != '0' }
-    return if (firstNonZero == -1) "0" else digits.substring(firstNonZero)
-}
+fun normalizeMoneyDigits(raw: String): String =
+    id.warung.monitor.feature.order.domain.normalizeMoneyDigits(raw)
 
 /** Formats raw digits with "." thousands separators: "1234567" -> "1.234.567". */
 fun formatMoneyDigits(raw: String): String {

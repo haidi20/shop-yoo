@@ -180,6 +180,8 @@ pub struct TransferExportPreview {
     pub items: u32,
     /// Distinct catalog products sold.
     pub products: u32,
+    /// Supplier purchases in the backup.
+    pub purchases: u32,
     /// Estimated file size in bytes.
     pub estimated_bytes: u64,
 }
@@ -293,10 +295,70 @@ pub struct TransferCatalogProduct {
     pub position: i64,
     /// Whether it appears in the Products report tab.
     pub show_in_report: bool,
+    /// Whether it appears on the order form.
+    pub visible_in_order: bool,
+    /// Default unit when added to a purchase.
+    pub purchase_unit: String,
     /// UTC epoch millis of the last edit.
     pub updated_at: i64,
     /// Device that wrote the last edit.
     pub device_id: String,
+}
+
+/// One row of `purchases` without its child lines.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TransferPurchase {
+    /// Room row id.
+    pub id: i64,
+    /// Global UUID shared between devices.
+    pub uid: String,
+    /// Supplier name snapshot.
+    pub supplier_name: String,
+    /// UTC epoch millis of the purchase.
+    pub purchased_at: i64,
+    /// Sum of line subtotals.
+    pub items_total: i64,
+    /// Shipping cost in rupiah.
+    pub shipping_idr: i64,
+    /// Discount in rupiah.
+    pub discount_idr: i64,
+    /// Stored total after shipping and discount.
+    pub total_idr: i64,
+    /// Amount already paid.
+    pub paid_idr: i64,
+    /// Optional note.
+    pub note: String,
+    /// UTC epoch millis of creation.
+    pub created_at: i64,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
+}
+
+/// One row of `purchase_items`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TransferPurchaseItem {
+    /// Room row id.
+    pub id: i64,
+    /// Parent purchase id in the file.
+    pub purchase_id: i64,
+    /// Parent purchase uid, used to resolve local ids across devices.
+    pub purchase_uid: String,
+    /// Catalog id snapshot.
+    pub product_id: String,
+    /// Name snapshot.
+    pub name: String,
+    /// Canonical unit.
+    pub unit: String,
+    /// Quantity in thousandths.
+    pub qty_milli: i64,
+    /// Unit price in rupiah.
+    pub unit_price: i64,
+    /// Rounded line subtotal.
+    pub subtotal: i64,
+    /// Position inside the purchase.
+    pub position: i64,
 }
 
 /// The one-row `catalog_meta` marker.
@@ -445,6 +507,16 @@ pub enum TransferRow {
         /// The order with its items.
         row: TransferOrder,
     },
+    /// One supplier purchase.
+    Purchase {
+        /// The purchase.
+        row: TransferPurchase,
+    },
+    /// One purchase line.
+    PurchaseItem {
+        /// The purchase line.
+        row: TransferPurchaseItem,
+    },
     /// One catalog product.
     CatalogProduct {
         /// The product.
@@ -582,6 +654,10 @@ pub struct TransferPreview {
     pub orders: u32,
     /// Order lines in the file.
     pub items: u32,
+    /// Supplier purchases in the file.
+    pub purchases: u32,
+    /// Purchase lines in the file.
+    pub purchase_items: u32,
     /// Catalog products in the file.
     pub catalog: u32,
     /// Payment methods in the file.
@@ -759,9 +835,7 @@ impl ImportSession {
 
 /// Opens and verifies an in-memory backup or change file.
 #[uniffi::export]
-pub fn open_import_bytes(
-    bytes: Vec<u8>,
-) -> Result<std::sync::Arc<ImportSession>, TransferError> {
+pub fn open_import_bytes(bytes: Vec<u8>) -> Result<std::sync::Arc<ImportSession>, TransferError> {
     guard(|| {
         let session = engine::ImportSession::open(bytes)?;
         Ok(std::sync::Arc::new(ImportSession {
@@ -815,6 +889,7 @@ impl From<engine::ExportPreview> for TransferExportPreview {
             orders: preview.orders,
             items: preview.items,
             products: preview.products,
+            purchases: preview.purchases,
             estimated_bytes: preview.estimated_bytes,
         }
     }
@@ -837,6 +912,8 @@ impl From<engine::TransferPreview> for TransferPreview {
             counts: preview.counts.into(),
             orders: preview.orders,
             items: preview.items,
+            purchases: preview.purchases,
+            purchase_items: preview.purchase_items,
             catalog: preview.catalog,
             payment_methods: preview.payment_methods,
             has_store: preview.has_store,
@@ -932,6 +1009,10 @@ impl From<engine::TransferRow> for TransferRow {
     fn from(row: engine::TransferRow) -> Self {
         match row {
             engine::TransferRow::Order(order) => Self::Order { row: order.into() },
+            engine::TransferRow::Purchase(purchase) => Self::Purchase {
+                row: purchase.into(),
+            },
+            engine::TransferRow::PurchaseItem(item) => Self::PurchaseItem { row: item.into() },
             engine::TransferRow::CatalogProduct(product) => Self::CatalogProduct {
                 row: product.into(),
             },
@@ -1012,8 +1093,47 @@ impl From<engine::TransferCatalogProduct> for TransferCatalogProduct {
             badge_color2: product.badge_color2,
             position: product.position,
             show_in_report: product.show_in_report,
+            visible_in_order: product.visible_in_order,
+            purchase_unit: product.purchase_unit,
             updated_at: product.updated_at,
             device_id: product.device_id,
+        }
+    }
+}
+
+impl From<engine::TransferPurchase> for TransferPurchase {
+    fn from(purchase: engine::TransferPurchase) -> Self {
+        Self {
+            id: purchase.id,
+            uid: purchase.uid,
+            supplier_name: purchase.supplier_name,
+            purchased_at: purchase.purchased_at,
+            items_total: purchase.items_total,
+            shipping_idr: purchase.shipping_idr,
+            discount_idr: purchase.discount_idr,
+            total_idr: purchase.total_idr,
+            paid_idr: purchase.paid_idr,
+            note: purchase.note,
+            created_at: purchase.created_at,
+            updated_at: purchase.updated_at,
+            device_id: purchase.device_id,
+        }
+    }
+}
+
+impl From<engine::TransferPurchaseItem> for TransferPurchaseItem {
+    fn from(item: engine::TransferPurchaseItem) -> Self {
+        Self {
+            id: item.id,
+            purchase_id: item.purchase_id,
+            purchase_uid: item.purchase_uid,
+            product_id: item.product_id,
+            name: item.name,
+            unit: item.unit,
+            qty_milli: item.qty_milli,
+            unit_price: item.unit_price,
+            subtotal: item.subtotal,
+            position: item.position,
         }
     }
 }

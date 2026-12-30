@@ -94,6 +94,13 @@ pub fn period_bounds(period: &ReportPeriod) -> Result<PeriodBounds, ReportError>
             })?;
             (start, end)
         }
+        ReportPreset::All => {
+            let first =
+                NaiveDate::from_ymd_opt(1970, 1, 1).ok_or_else(|| ReportError::InvalidRange {
+                    reason: "epoch is outside the calendar".to_string(),
+                })?;
+            (first, today)
+        }
     };
 
     let after_last = last + Days::new(1);

@@ -8,7 +8,7 @@ package id.warung.monitor.feature.order.domain
  * depend on the generated UniFFI binding. The app module provides the FFI
  * implementation of [ReportEngine].
  */
-enum class ReportPreset { Today, Week, Month, Range }
+enum class ReportPreset { Today, Week, Month, Range, All }
 
 /**
  * Longest `Range` the picker accepts, in days, inclusive.

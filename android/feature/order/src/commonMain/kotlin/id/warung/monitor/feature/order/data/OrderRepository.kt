@@ -87,7 +87,8 @@ class RoomOrderRepository(
         val saved = dao.find(id) ?: return null
         // Reopening an order should offer the cashier's current catalog for
         // adding more items, while each saved line keeps its stored values.
-        val catalog = catalogRepository?.all() ?: defaultPempekCatalog()
+        val catalog = catalogRepository?.allOrderCatalog()
+            ?: defaultPempekCatalog().filter(CatalogProduct::visibleInOrder)
         return OrderMapper.toState(saved, catalog, zone = storeZone())
     }
 

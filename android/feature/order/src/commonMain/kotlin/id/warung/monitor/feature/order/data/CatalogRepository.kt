@@ -16,7 +16,9 @@ import kotlin.time.Clock
 /** Local CRUD for the product catalog shown on the order form. */
 interface CatalogRepository {
     fun observeAll(): Flow<List<CatalogProduct>>
+    fun observeOrderCatalog(): Flow<List<CatalogProduct>>
     suspend fun all(): List<CatalogProduct>
+    suspend fun allOrderCatalog(): List<CatalogProduct>
     suspend fun upsert(product: CatalogProduct)
     suspend fun delete(id: String): Boolean
 
@@ -52,9 +54,17 @@ class RoomCatalogRepository(
             .onStart { ensureSeeded() }
             .map { rows -> rows.map(CatalogProductEntity::toDomain) }
 
+    override fun observeOrderCatalog(): Flow<List<CatalogProduct>> =
+        observeAll().map { products -> products.filter(CatalogProduct::visibleInOrder) }
+
     override suspend fun all(): List<CatalogProduct> {
         ensureSeeded()
         return dao.all().map(CatalogProductEntity::toDomain)
+    }
+
+    override suspend fun allOrderCatalog(): List<CatalogProduct> {
+        ensureSeeded()
+        return dao.orderVisible().map(CatalogProductEntity::toDomain)
     }
 
     override suspend fun upsert(product: CatalogProduct) {
@@ -113,6 +123,8 @@ private fun CatalogProductEntity.toDomain(): CatalogProduct = CatalogProduct(
     badgeColor2 = Color(badgeColor2),
     badgeLabel = badgeLabel,
     showInReport = showInReport,
+    visibleInOrder = visibleInOrder,
+    purchaseUnit = purchaseUnit,
 )
 
 private fun CatalogProduct.toEntity(
@@ -131,6 +143,8 @@ private fun CatalogProduct.toEntity(
     badgeColor2 = badgeColor2.toArgb(),
     position = position,
     showInReport = showInReport,
+    visibleInOrder = visibleInOrder,
+    purchaseUnit = purchaseUnit,
     updatedAt = updatedAt,
     updatedBy = updatedBy,
 )

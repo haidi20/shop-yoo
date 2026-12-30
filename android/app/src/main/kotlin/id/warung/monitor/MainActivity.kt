@@ -58,6 +58,8 @@ import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.core.database.MonitorDatabase
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
+import id.warung.monitor.feature.order.data.PurchaseRepository
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.ui.AndroidOrderRoute
@@ -119,6 +121,12 @@ class MainActivity : ComponentActivity() {
     lateinit var paymentMethodRepository: PaymentMethodRepository
 
     @Inject
+    lateinit var purchaseRepository: PurchaseRepository
+
+    @Inject
+    lateinit var purchaseAnalyticsRepository: PurchaseAnalyticsRepository
+
+    @Inject
     lateinit var reportRepository: ReportRepository
 
     @Inject
@@ -160,6 +168,8 @@ class MainActivity : ComponentActivity() {
                             repository = orderRepository,
                             catalogRepository = catalogRepository,
                             paymentMethodRepository = paymentMethodRepository,
+                            purchaseRepository = purchaseRepository,
+                            purchaseAnalyticsRepository = purchaseAnalyticsRepository,
                             reportRepository = reportRepository,
                             reportDbPath = reportDbPath,
                             transferRepository = transferRepository,

@@ -367,151 +367,19 @@ data class ReportTransferHost(
     val onCancelImport: () -> Unit,
 )
 
-/** Chips shared by both tabs: three presets plus the inclusive range picker. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReportFilterRow(
     state: ReportPeriodState,
     colors: OrderColors,
     onChange: (ReportPeriodState) -> Unit,
     tagPrefix: String,
-) {
-    var picking by rememberSaveable { mutableStateOf(false) }
-    // A rejected range keeps the dialog open and says why; silently dropping
-    // the tap looked like the picker was broken.
-    var rangeError by rememberSaveable { mutableStateOf<String?>(null) }
-    val options = listOf(
-        ReportPreset.Today to "Hari ini",
-        ReportPreset.Week to "Minggu ini",
-        ReportPreset.Month to "Bulan ini",
-        ReportPreset.Range to "Rentang",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("report-filter-row-$tagPrefix"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEach { (preset, label) ->
-            val selected = state.preset == preset
-            val rangeChosen =
-                preset == ReportPreset.Range && state.start != null && state.end != null
-            FilterChip(
-                selected = selected,
-                onClick = {
-                    when {
-                        preset == ReportPreset.Range -> picking = true
-                        // Re-tapping the active preset changes nothing; skip the
-                        // reload so the report does not recompute for nothing.
-                        selected -> Unit
-                        else -> onChange(state.copy(preset = preset))
-                    }
-                },
-                label = {
-                    Text(
-                        if (rangeChosen) {
-                            "${formatIndonesianDayMonth(state.start)}-${formatIndonesianDayMonth(state.end)}"
-                        } else {
-                            label
-                        },
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.card,
-                    labelColor = colors.textSecondary,
-                    selectedContainerColor = colors.accent,
-                    selectedLabelColor = colors.onAccent,
-                ),
-                modifier = Modifier.testTag("report-$tagPrefix-filter-$preset"),
-            )
-        }
-    }
-    if (picking) {
-        val initialStart = state.start?.let(::datePickerMillis)
-        val initialEnd = state.end?.let(::datePickerMillis)
-        val picker = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = initialStart,
-            initialSelectedEndDateMillis = initialEnd,
-        )
-        DatePickerDialog(
-            onDismissRequest = {
-                picking = false
-                rangeError = null
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = picker.selectedStartDateMillis != null &&
-                        picker.selectedEndDateMillis != null,
-                    modifier = Modifier.testTag("report-range-confirm"),
-                    onClick = {
-                        val start = picker.selectedStartDateMillis
-                        val end = picker.selectedEndDateMillis
-                        if (start != null && end != null) {
-                            val startDay = epochDay(start)
-                            val endDay = epochDay(end)
-                            if (rangeTooLong(startDay, endDay)) {
-                                rangeError = "Rentang maksimal 1 tahun"
-                            } else {
-                                onChange(
-                                    state.copy(
-                                        preset = ReportPreset.Range,
-                                        start = startDay,
-                                        end = endDay,
-                                    ),
-                                )
-                                rangeError = null
-                                picking = false
-                            }
-                        }
-                    },
-                ) {
-                    // Name the exact days in the button: the chip label is
-                    // far away and abbreviates the month.
-                    val start = picker.selectedStartDateMillis
-                    val end = picker.selectedEndDateMillis
-                    Text(
-                        if (start != null && end != null) {
-                            "Pilih ${formatIndonesianDayMonth(epochDay(start))}-${
-                                formatIndonesianDayMonth(epochDay(end))
-                            }"
-                        } else {
-                            "Pilih rentang"
-                        },
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        picking = false
-                        rangeError = null
-                    },
-                    modifier = Modifier.testTag("report-range-cancel"),
-                ) { Text("Batal") }
-            },
-        ) {
-            Column {
-                DateRangePicker(
-                    state = picker,
-                    modifier = Modifier.testTag("report-range-picker"),
-                    showModeToggle = false,
-                )
-                rangeError?.let { message ->
-                    Text(
-                        text = message,
-                        color = colors.accent,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .padding(horizontal = 24.dp, vertical = 4.dp)
-                            .testTag("report-range-error"),
-                    )
-                }
-            }
-        }
-    }
-}
+) = PeriodFilterRow(
+    state = state,
+    colors = colors,
+    options = REPORT_PERIOD_OPTIONS,
+    onChange = onChange,
+    tagPrefix = "report-$tagPrefix",
+)
 
 /**
  * Whether an inclusive day range is longer than the report cap.
@@ -521,10 +389,6 @@ private fun ReportFilterRow(
  */
 internal fun rangeTooLong(start: LocalDate, end: LocalDate): Boolean =
     if (end < start) false else end.toEpochDays() - start.toEpochDays() + 1 > REPORT_MAX_RANGE_DAYS
-
-/** Local day of a UTC-midnight millis value, as the Material picker returns it. */
-private fun epochDay(utcMidnightMillis: Long): LocalDate =
-    dateFromPickerMillis(utcMidnightMillis)
 
 /** One period request, judged in the store zone by the Rust engine. */
 fun ReportPeriodState.toPeriod(zoneId: String, nowMillis: Long = System.currentTimeMillis()): ReportPeriod =
@@ -987,32 +851,6 @@ private fun CatalogReportVisibilitySheet(
 }
 
 @Composable
-private fun ReportStatCard(
-    colors: OrderColors,
-    label: String,
-    value: String,
-    tag: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.card)
-            .padding(14.dp)
-            .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(text = label, color = colors.textSecondary, fontSize = 13.sp)
-        Text(
-            text = value,
-            color = colors.textPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-@Composable
 private fun EmptyReport(text: String, colors: OrderColors) {
     Box(
         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
@@ -1029,6 +867,7 @@ private fun ReportPeriodState.emptySuffix(): String = when (preset) {
     ReportPreset.Month -> "bulan ini"
     ReportPreset.Range ->
         if (start != null && end != null && start == end) "pada tanggal itu" else "pada rentang itu"
+    ReportPreset.All -> "semua waktu"
 }
 
 /** `yyyy-MM-dd` from the engine rendered as `19 Des 2026`. */

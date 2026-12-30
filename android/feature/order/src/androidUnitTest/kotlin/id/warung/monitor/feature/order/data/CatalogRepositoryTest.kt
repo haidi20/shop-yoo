@@ -126,4 +126,26 @@ class CatalogRepositoryTest {
         assertFalse(repository.delete("p1"))
         assertTrue(repository.all().isEmpty())
     }
+
+    @Test
+    fun materials_stay_in_catalog_and_out_of_the_order_picker() = runTest {
+        val repository = RoomCatalogRepository(database.catalog(), seedDefaults = false)
+        val sellable = defaultPempekCatalog().first().copy(id = "jual")
+        val material = defaultPempekCatalog().first().copy(
+            id = "bahan",
+            name = "Gula pasir",
+            price = 0L,
+            visibleInOrder = false,
+            purchaseUnit = "kg",
+        )
+
+        repository.upsert(sellable)
+        repository.upsert(material)
+
+        assertEquals(listOf("jual", "bahan"), repository.all().map { it.id })
+        assertEquals(listOf("jual", "bahan"), repository.observeAll().first().map { it.id })
+        assertEquals(listOf("jual"), repository.allOrderCatalog().map { it.id })
+        assertEquals(listOf("jual"), repository.observeOrderCatalog().first().map { it.id })
+        assertEquals("kg", repository.all().first { it.id == "bahan" }.purchaseUnit)
+    }
 }

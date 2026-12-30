@@ -55,6 +55,22 @@ class HomeOrdersScreenTest {
     }
 
     @Test
+    fun purchases_icon_in_the_header_opens_the_purchase_screen() {
+        var opened = 0
+        composeRule.setContent {
+            HomeOrdersScreen(
+                store = StoreSettings(name = "Cemilin"),
+                onOpenOrder = {},
+                onOpenPurchases = { opened += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("home-purchases").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun totals_and_today_orders_come_from_sql_then_week_requeries_the_window() {
         val zone = TimeZoneSetting.Wita.zone
         val now = LocalDateTime(2026, 12, 15, 10, 0).toInstant(zone).toEpochMilliseconds()

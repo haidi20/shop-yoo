@@ -105,4 +105,17 @@ class CatalogDaoTest {
         assertEquals(true, dao.all().first().showInReport)
         assertEquals(0, dao.setShowInReport("missing", false))
     }
+
+    @Test
+    fun purchase_fields_default_safely_and_order_visibility_filters_materials() = runTest {
+        dao.upsert(product("jual", 1))
+        dao.upsert(product("bahan", 2).copy(visibleInOrder = false, purchaseUnit = "kg"))
+
+        val all = dao.all()
+        assertEquals(true, all.first { it.id == "jual" }.visibleInOrder)
+        assertEquals("pcs", all.first { it.id == "jual" }.purchaseUnit)
+        assertEquals(false, all.first { it.id == "bahan" }.visibleInOrder)
+        assertEquals("kg", all.first { it.id == "bahan" }.purchaseUnit)
+        assertEquals(listOf("jual"), dao.orderVisible().map { it.id })
+    }
 }

@@ -2,6 +2,8 @@ package id.warung.monitor.feature.order.ui
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -110,10 +112,34 @@ class CatalogScreenTest {
         composeRule.onNodeWithTag("catalog-delete-1").performClick()
         assertNull(deleted)
         composeRule.onNodeWithText("Hapus produk?").assertExists()
+        composeRule.onNodeWithText(
+            "Riwayat pembelian yang memakai produk ini tetap tersimpan.",
+            substring = true,
+        ).assertExists()
 
         composeRule.onNodeWithTag("catalog-delete-confirm").performClick()
 
         assertEquals("1", deleted)
+    }
+
+    @Test
+    fun material_toggle_allows_zero_price_and_saves_the_purchase_unit() {
+        var saved: CatalogProduct? = null
+        composeRule.setContent {
+            CatalogScreen(catalog = catalog, onSave = { saved = it }, onBack = {})
+        }
+
+        composeRule.onNodeWithTag("catalog-edit-1").performClick()
+        composeRule.onNodeWithTag("catalog-form-visible-in-order").assertIsOn()
+        composeRule.onNodeWithTag("catalog-form-price").performTextReplacement("")
+        composeRule.onNodeWithTag("catalog-form-visible-in-order").performClick()
+        composeRule.onNodeWithTag("catalog-form-visible-in-order").assertIsOff()
+        composeRule.onNodeWithTag("catalog-form-purchase-unit-kg").performClick()
+        composeRule.onNodeWithTag("catalog-form-save").assertIsEnabled().performClick()
+
+        assertEquals(false, saved?.visibleInOrder)
+        assertEquals(0L, saved?.price)
+        assertEquals("kg", saved?.purchaseUnit)
     }
 
     @Test

@@ -36,6 +36,10 @@ data class CatalogProduct(
      * tab only; ordering and the receipt are unaffected.
      */
     val showInReport: Boolean = true,
+    /** Materials stay available for purchases but not on the order form. */
+    val visibleInOrder: Boolean = true,
+    /** Default purchasing unit selected when this product is added. */
+    val purchaseUnit: String = "pcs",
 )
 
 data class OrderItem(

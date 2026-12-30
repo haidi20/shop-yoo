@@ -75,14 +75,14 @@ impl ReportError {
             Self::InvalidZone { .. } => "Zona waktu tidak dikenal",
             Self::InvalidRange { .. } => "Rentang tanggal tidak valid",
             Self::RangeTooLong { .. } => "Rentang terlalu panjang, perkecil rentangnya",
-            Self::Cancelled => "Perhitungan laporan dibatalkan",
-            Self::Overflow => "Angka laporan terlalu besar",
+            Self::Cancelled => "Perhitungan dibatalkan",
+            Self::Overflow => "Angka terlalu besar",
             Self::Internal => "Terjadi kesalahan internal",
-            Self::DatabaseUnavailable => "Data pesanan tidak bisa dibaca",
+            Self::DatabaseUnavailable => "Data tidak bisa dibaca",
             Self::UnsupportedSchema => "Perbarui aplikasi",
             Self::DatabaseBusy => "Data sedang dipakai, coba lagi",
-            Self::MalformedRow => "Data pesanan rusak",
-            Self::PageLimitReached { .. } => "Terlalu banyak pesanan, perkecil rentangnya",
+            Self::MalformedRow => "Data rusak",
+            Self::PageLimitReached { .. } => "Terlalu banyak data, perkecil rentangnya",
         }
     }
 }
@@ -98,6 +98,8 @@ pub enum ReportPreset {
     Month,
     /// A picked range, inclusive on both ends.
     Range,
+    /// Everything from the epoch through the current local day.
+    All,
 }
 
 /// One period request, including the clock and zone it must be judged in.
@@ -252,7 +254,9 @@ pub struct ReportResult {
 ///
 /// Panic payloads are never forwarded: they can contain paths or data the UI
 /// should not see.
-fn guard<T>(operation: impl FnOnce() -> Result<T, ReportError>) -> Result<T, ReportError> {
+pub(crate) fn guard<T>(
+    operation: impl FnOnce() -> Result<T, ReportError>,
+) -> Result<T, ReportError> {
     match catch_unwind(AssertUnwindSafe(operation)) {
         Ok(result) => result,
         Err(_) => Err(ReportError::Internal),
@@ -437,6 +441,7 @@ impl From<ReportPreset> for engine::ReportPreset {
             ReportPreset::Week => Self::Week,
             ReportPreset::Month => Self::Month,
             ReportPreset::Range => Self::Range,
+            ReportPreset::All => Self::All,
         }
     }
 }
@@ -638,9 +643,11 @@ mod tests {
             ),
             (
                 ReportError::PageLimitReached { pages: 200_000 },
-                "Terlalu banyak pesanan, perkecil rentangnya",
+                "Terlalu banyak data, perkecil rentangnya",
             ),
-            (ReportError::Cancelled, "Perhitungan laporan dibatalkan"),
+            (ReportError::Cancelled, "Perhitungan dibatalkan"),
+            (ReportError::DatabaseUnavailable, "Data tidak bisa dibaca"),
+            (ReportError::MalformedRow, "Data rusak"),
         ] {
             assert_eq!(error.user_message(), expected);
         }

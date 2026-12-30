@@ -90,10 +90,70 @@ pub struct TransferCatalogProduct {
     pub position: i64,
     /// Whether it appears in the Products report tab.
     pub show_in_report: bool,
+    /// Whether it appears on the order form.
+    pub visible_in_order: bool,
+    /// Default unit when the product is added to a purchase.
+    pub purchase_unit: String,
     /// UTC epoch millis of the last edit.
     pub updated_at: i64,
     /// Device that wrote the last edit.
     pub device_id: String,
+}
+
+/// One row of `purchases` without its child lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferPurchase {
+    /// Room row id. `0` means "new row" on import.
+    pub id: i64,
+    /// Global UUID shared between devices.
+    pub uid: String,
+    /// Supplier name snapshot; empty only for legacy rows.
+    pub supplier_name: String,
+    /// UTC epoch millis of the purchase.
+    pub purchased_at: i64,
+    /// Sum of line subtotals.
+    pub items_total: i64,
+    /// Shipping cost in rupiah.
+    pub shipping_idr: i64,
+    /// Discount in rupiah.
+    pub discount_idr: i64,
+    /// Stored total after shipping and discount.
+    pub total_idr: i64,
+    /// Amount already paid, clamped to total.
+    pub paid_idr: i64,
+    /// Optional note.
+    pub note: String,
+    /// UTC epoch millis of creation.
+    pub created_at: i64,
+    /// UTC epoch millis of the last edit.
+    pub updated_at: i64,
+    /// Device that wrote the last edit.
+    pub device_id: String,
+}
+
+/// One row of `purchase_items`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferPurchaseItem {
+    /// Room row id. `0` means "new row" on import.
+    pub id: i64,
+    /// Parent purchase id in the file.
+    pub purchase_id: i64,
+    /// Parent purchase uid, used to resolve local ids across devices.
+    pub purchase_uid: String,
+    /// Catalog id snapshot.
+    pub product_id: String,
+    /// Name snapshot.
+    pub name: String,
+    /// Canonical unit.
+    pub unit: String,
+    /// Quantity in thousandths.
+    pub qty_milli: i64,
+    /// Unit price in rupiah.
+    pub unit_price: i64,
+    /// Rounded line subtotal.
+    pub subtotal: i64,
+    /// Position inside the purchase.
+    pub position: i64,
 }
 
 /// The one-row `catalog_meta` marker.
@@ -243,6 +303,10 @@ pub struct TransferTableRevision {
 pub enum TransferRow {
     /// Insert or replace the order and its lines.
     Order(TransferOrder),
+    /// Insert or replace one supplier purchase.
+    Purchase(TransferPurchase),
+    /// Insert or replace one purchase line.
+    PurchaseItem(TransferPurchaseItem),
     /// Insert or replace one catalog product.
     CatalogProduct(TransferCatalogProduct),
     /// Insert or replace the catalog seed marker.
@@ -338,6 +402,8 @@ pub struct TransferCounts {
 pub struct TransferScope {
     /// Orders and their items.
     pub orders: bool,
+    /// Supplier purchases and their items.
+    pub purchases: bool,
     /// Catalog products and their marker.
     pub catalog: bool,
     /// Payment methods and their marker.
@@ -365,6 +431,10 @@ pub struct TransferPreview {
     pub orders: u32,
     /// Order lines in the file.
     pub items: u32,
+    /// Supplier purchases in the file.
+    pub purchases: u32,
+    /// Purchase lines in the file.
+    pub purchase_items: u32,
     /// Catalog products in the file.
     pub catalog: u32,
     /// Payment methods in the file.
@@ -428,6 +498,8 @@ pub struct ExportPreview {
     pub items: u32,
     /// Distinct catalog products sold.
     pub products: u32,
+    /// Supplier purchases in the backup.
+    pub purchases: u32,
     /// Estimated file size in bytes.
     pub estimated_bytes: u64,
 }

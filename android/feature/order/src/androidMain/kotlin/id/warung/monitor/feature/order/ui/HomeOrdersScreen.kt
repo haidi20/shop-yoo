@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +92,7 @@ fun HomeOrdersScreen(
     now: () -> Long = { System.currentTimeMillis() },
     onOpenOrder: (Long) -> Unit,
     onOpenLogo: () -> Unit = {},
+    onOpenPurchases: () -> Unit = {},
     onOpenReport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -176,6 +178,19 @@ fun HomeOrdersScreen(
                         text = "Ringkasan warung hari ini",
                         color = colors.textSecondary,
                         fontSize = 14.sp,
+                    )
+                }
+                IconButton(
+                    onClick = onOpenPurchases,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 8.dp)
+                        .testTag("home-purchases"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ShoppingCart,
+                        contentDescription = "Pembelian",
+                        tint = colors.textPrimary,
                     )
                 }
                 IconButton(

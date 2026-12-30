@@ -20,7 +20,7 @@ use crate::model::{
 /// First Room schema version whose `orders`/`order_items` layout this reads.
 pub const MIN_SCHEMA: i32 = 8;
 /// Newest Room schema version this build was written against.
-pub const MAX_SCHEMA: i32 = 18;
+pub const MAX_SCHEMA: i32 = 19;
 /// Orders fetched per keyset page; the page is dropped before the next one.
 pub const PAGE_SIZE: i64 = 500;
 /// Upper bound on pages, so a corrupt cursor can never loop forever.

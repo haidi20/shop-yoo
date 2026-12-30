@@ -32,8 +32,9 @@ use super::model::{
     ConflictPolicy, ConflictWinner, TransferAction, TransferBatch, TransferCameraProfile,
     TransferCatalogMeta, TransferCatalogProduct, TransferConflict, TransferCounts,
     TransferDeviceSettings, TransferEntry, TransferLineError, TransferOrder, TransferOrderItem,
-    TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview, TransferRow, TransferScope,
-    TransferStoreSettings, TransferSummary, TransferTableRevision, TransferTombstone,
+    TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview, TransferPurchase,
+    TransferPurchaseItem, TransferRow, TransferScope, TransferStoreSettings, TransferSummary,
+    TransferTableRevision, TransferTombstone,
 };
 use super::{FORMAT_NAME, FORMAT_VERSION};
 
@@ -65,8 +66,18 @@ const MAX_STORE_NAME_CHARS: usize = 100;
 const MAX_PHONE_CHARS: usize = 32;
 /// Longest payment method name.
 const MAX_PAYMENT_NAME_CHARS: usize = 64;
+/// Longest supplier name snapshot.
+const MAX_SUPPLIER_CHARS: usize = 200;
+/// Longest purchase note.
+const MAX_PURCHASE_NOTE_CHARS: usize = 200;
 /// Largest accepted quantity; the order screen keeps `qty` in `0..=MAX_QTY`.
 const MAX_QTY: i64 = 999;
+/// Largest accepted purchase quantity in thousandths (999.999).
+const MAX_QTY_MILLI: i64 = 999_999_000;
+/// Canonical purchase units, mirrored from `PurchaseInput.kt`.
+const PURCHASE_UNITS: [&str; 8] = [
+    "pcs", "kg", "gram", "liter", "dus", "bungkus", "pack", "ikat",
+];
 /// Oldest `created_at` accepted from a file: 2000-01-01T00:00:00Z.
 ///
 /// Zero, negative, and second-based stamps (about `1.7e9`) all fall below it.
@@ -123,6 +134,8 @@ pub struct ImportSession {
     counts: TransferCounts,
     orders: u32,
     items: u32,
+    purchases: u32,
+    purchase_items: u32,
     catalog: u32,
     payment_methods: u32,
     has_store: bool,
@@ -410,6 +423,7 @@ impl ImportSession {
             for name in names.iter().filter_map(JsonValue::as_str) {
                 match name {
                     "orders" => scope.orders = true,
+                    "purchases" => scope.purchases = true,
                     "catalog" => scope.catalog = true,
                     "payment_methods" => scope.payment_methods = true,
                     "store_settings" => scope.store_settings = true,
@@ -460,6 +474,8 @@ impl ImportSession {
             counts: TransferCounts::default(),
             orders: 0,
             items: 0,
+            purchases: 0,
+            purchase_items: 0,
             catalog: 0,
             payment_methods: 0,
             has_store: false,
@@ -508,6 +524,8 @@ impl ImportSession {
             counts: TransferCounts::default(),
             orders: 0,
             items: 0,
+            purchases: 0,
+            purchase_items: 0,
             catalog: 0,
             payment_methods: 0,
             has_store: false,
@@ -539,6 +557,8 @@ impl ImportSession {
         self.counts = TransferCounts::default();
         self.orders = 0;
         self.items = 0;
+        self.purchases = 0;
+        self.purchase_items = 0;
         self.catalog = 0;
         self.payment_methods = 0;
         self.has_store = false;
@@ -615,6 +635,8 @@ impl ImportSession {
             scope: self.meta.scope.clone(),
             orders: self.orders,
             items: self.items,
+            purchases: self.purchases,
+            purchase_items: self.purchase_items,
             catalog: self.catalog,
             payment_methods: self.payment_methods,
             has_store: self.has_store,
@@ -668,6 +690,73 @@ impl ImportSession {
                             Err(format!("pesanan {} muncul dua kali", order.id))
                         } else {
                             lookups.order_action(order, policy)
+                        }
+                    }
+                    TransferRow::Purchase(purchase) => {
+                        self.purchases = self.purchases.saturating_add(1);
+                        if self.meta.version < 3 {
+                            Err("pembelian membutuhkan file versi 3".to_string())
+                        } else if purchase.uid.trim().is_empty() {
+                            Err("uid pembelian kosong".to_string())
+                        } else if !seen.purchase_uids.insert(purchase.uid.clone()) {
+                            Err(format!("pembelian {} muncul dua kali", purchase.uid))
+                        } else if purchase.supplier_name.chars().count() > MAX_SUPPLIER_CHARS {
+                            Err("nama pemasok maksimal 200 karakter".to_string())
+                        } else if purchase.note.chars().count() > MAX_PURCHASE_NOTE_CHARS {
+                            Err("catatan pembelian maksimal 200 karakter".to_string())
+                        } else {
+                            let file_id = purchase.id;
+                            let result = lookups.purchase_action_v3(
+                                purchase,
+                                policy,
+                                &fallback_device,
+                                &mut conflicts,
+                            );
+                            if let Ok(action) = &result {
+                                seen.purchase_parents.insert(
+                                    file_id,
+                                    PurchaseParent {
+                                        uid: purchase.uid.clone(),
+                                        id: purchase.id,
+                                        skip: *action == TransferAction::Skip,
+                                    },
+                                );
+                            }
+                            result
+                        }
+                    }
+                    TransferRow::PurchaseItem(item) => {
+                        self.purchase_items = self.purchase_items.saturating_add(1);
+                        if self.meta.version < 3 {
+                            Err("barang pembelian membutuhkan file versi 3".to_string())
+                        } else {
+                            let file_purchase_id = item.purchase_id;
+                            match seen.purchase_parents.get(&file_purchase_id).cloned() {
+                                None => {
+                                    Err("barang pembelian merujuk pembelian yang tidak ada"
+                                        .to_string())
+                                }
+                                Some(parent) => {
+                                    if !item.purchase_uid.is_empty()
+                                        && item.purchase_uid != parent.uid
+                                    {
+                                        Err("barang pembelian merujuk pembelian lain".to_string())
+                                    } else if !seen
+                                        .purchase_positions
+                                        .insert((file_purchase_id, item.position))
+                                    {
+                                        Err("posisi barang pembelian muncul dua kali".to_string())
+                                    } else {
+                                        item.purchase_uid = parent.uid;
+                                        item.purchase_id = parent.id;
+                                        if parent.skip {
+                                            Ok(TransferAction::Skip)
+                                        } else {
+                                            Ok(TransferAction::Insert)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     TransferRow::CatalogProduct(product) => {
@@ -778,14 +867,12 @@ impl ImportSession {
                     TransferRow::TableRevision(revision) => {
                         lookups.revision_action(revision, policy)
                     }
-                    TransferRow::Tombstone(tombstone) => {
-                        lookups.tombstone_action(
-                            tombstone,
-                            policy,
-                            &fallback_device,
-                            &mut conflicts,
-                        )
-                    }
+                    TransferRow::Tombstone(tombstone) => lookups.tombstone_action(
+                        tombstone,
+                        policy,
+                        &fallback_device,
+                        &mut conflicts,
+                    ),
                 };
                 self.values[index] = LineValue::Row(Box::new(row));
                 self.conflicts.extend(conflicts);
@@ -972,7 +1059,18 @@ struct Seen {
     orders: HashSet<String>,
     catalog: HashSet<String>,
     payments: HashSet<String>,
+    purchase_uids: HashSet<String>,
+    purchase_parents: HashMap<i64, PurchaseParent>,
+    purchase_positions: HashSet<(i64, i64)>,
     singletons: HashSet<&'static str>,
+}
+
+/// The parent purchase a child line points at, after the LWW decision.
+#[derive(Clone)]
+struct PurchaseParent {
+    uid: String,
+    id: i64,
+    skip: bool,
 }
 
 /// Whether the first non-blank byte starts a JSON object.
@@ -1031,6 +1129,8 @@ fn csv_rows(
                             badge_color2: DEFAULT_BADGE_COLOR2,
                             position: next_position,
                             show_in_report: true,
+                            visible_in_order: true,
+                            purchase_unit: "pcs".to_string(),
                             updated_at: 0,
                             device_id: String::new(),
                         })),
@@ -1186,8 +1286,14 @@ fn parse_line(text: &str, meta: &Meta, zone: Option<Tz>) -> Result<TransferRow, 
         .ok_or_else(|| "baris tanpa tipe".to_string())?;
     if kind == "tombstone" {
         let table = required_string(&value, "table")?;
-        if !matches!(table.as_str(), "orders" | "catalog" | "payment_methods" | "store") {
+        if !matches!(
+            table.as_str(),
+            "orders" | "purchases" | "catalog" | "payment_methods" | "store"
+        ) {
             return Err(format!("tabel tombstone tidak dikenal: {table}"));
+        }
+        if table == "purchases" && meta.version < 3 {
+            return Err("tombstone pembelian membutuhkan file versi 3".to_string());
         }
         let key = required_string(&value, "key")?;
         if key.is_empty() {
@@ -1260,6 +1366,18 @@ fn parse_line(text: &str, meta: &Meta, zone: Option<Tz>) -> Result<TransferRow, 
             }
             Ok(TransferRow::Order(order))
         }
+        "purchase" => {
+            if meta.version < 3 {
+                return Err("pembelian membutuhkan file versi 3".to_string());
+            }
+            Ok(TransferRow::Purchase(parse_purchase(row, meta)?))
+        }
+        "purchase_item" => {
+            if meta.version < 3 {
+                return Err("barang pembelian membutuhkan file versi 3".to_string());
+            }
+            Ok(TransferRow::PurchaseItem(parse_purchase_item(row)?))
+        }
         other => Err(format!("tipe baris tidak dikenal: {other}")),
     }
 }
@@ -1297,6 +1415,12 @@ fn parse_store(row: &JsonValue, meta: &Meta) -> Result<TransferStoreSettings, St
 }
 
 fn parse_catalog(row: &JsonValue, meta: &Meta) -> Result<TransferCatalogProduct, String> {
+    let purchase_unit = optional_text(row, "purchase_unit")?
+        .filter(|unit| !unit.is_empty())
+        .unwrap_or_else(|| "pcs".to_string());
+    if purchase_unit.chars().count() > 32 {
+        return Err("purchase_unit maksimal 32 karakter".to_string());
+    }
     Ok(TransferCatalogProduct {
         id: required_string(row, "id")?,
         name: required_string(row, "name")?,
@@ -1307,8 +1431,59 @@ fn parse_catalog(row: &JsonValue, meta: &Meta) -> Result<TransferCatalogProduct,
         badge_color2: required_i64(row, "badge_color2")?,
         position: required_i64(row, "position")?,
         show_in_report: required_bool(row, "show_in_report")?,
+        visible_in_order: optional_bool(row, "visible_in_order")?.unwrap_or(true),
+        purchase_unit,
         updated_at: lenient_i64(row, "updated_at").unwrap_or(0),
         device_id: optional_text(row, "device_id")?.unwrap_or_else(|| meta.device_id.clone()),
+    })
+}
+
+fn parse_purchase(row: &JsonValue, meta: &Meta) -> Result<TransferPurchase, String> {
+    let purchased_at = required_range(row, "purchased_at", MIN_ORDER_MILLIS, MAX_ORDER_MILLIS)?;
+    let created_at = required_range(row, "created_at", MIN_ORDER_MILLIS, MAX_ORDER_MILLIS)?;
+    let updated_at = match lenient_i64(row, "updated_at") {
+        Some(value) if (MIN_ORDER_MILLIS..=MAX_ORDER_MILLIS).contains(&value) => {
+            value.max(created_at)
+        }
+        _ => created_at,
+    };
+    Ok(TransferPurchase {
+        id: required_range(row, "id", 1, i64::MAX)?,
+        uid: required_string(row, "uid")?,
+        supplier_name: required_string(row, "supplier_name")?,
+        purchased_at,
+        items_total: required_range(row, "items_total", 0, i64::MAX)?,
+        shipping_idr: required_range(row, "shipping_idr", 0, i64::MAX)?,
+        discount_idr: required_range(row, "discount_idr", 0, i64::MAX)?,
+        total_idr: required_range(row, "total_idr", 0, i64::MAX)?,
+        paid_idr: required_range(row, "paid_idr", 0, i64::MAX)?,
+        note: required_string(row, "note")?,
+        created_at,
+        updated_at,
+        device_id: optional_text(row, "device_id")?.unwrap_or_else(|| meta.device_id.clone()),
+    })
+}
+
+fn parse_purchase_item(row: &JsonValue) -> Result<TransferPurchaseItem, String> {
+    let unit = required_string(row, "unit")?;
+    if !PURCHASE_UNITS.contains(&unit.as_str()) {
+        return Err(format!("satuan pembelian tidak dikenal: {unit}"));
+    }
+    let name = required_string(row, "name")?;
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err("nama barang maksimal 200 karakter".to_string());
+    }
+    Ok(TransferPurchaseItem {
+        id: required_range(row, "id", 0, i64::MAX)?,
+        purchase_id: required_range(row, "purchase_id", 1, i64::MAX)?,
+        purchase_uid: optional_text(row, "purchase_uid")?.unwrap_or_default(),
+        product_id: required_string(row, "product_id")?,
+        name,
+        unit,
+        qty_milli: required_range(row, "qty_milli", 1, MAX_QTY_MILLI)?,
+        unit_price: required_range(row, "unit_price", 0, i64::MAX)?,
+        subtotal: required_range(row, "subtotal", 0, i64::MAX)?,
+        position: required_range(row, "position", 0, i32::MAX as i64)?,
     })
 }
 
@@ -1539,6 +1714,16 @@ fn required_bool(row: &JsonValue, key: &str) -> Result<bool, String> {
         .ok_or_else(|| format!("{key} bukan true/false"))
 }
 
+fn optional_bool(row: &JsonValue, key: &str) -> Result<Option<bool>, String> {
+    match row.get(key) {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(value) => value
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| format!("{key} bukan true/false")),
+    }
+}
+
 fn checked_range(value: i64, min: i64, max: i64, key: &str) -> Result<i64, String> {
     if (min..=max).contains(&value) {
         Ok(value)
@@ -1555,6 +1740,7 @@ fn required_range(row: &JsonValue, key: &str, min: i64, max: i64) -> Result<i64,
 struct Lookups<'a> {
     connection: &'a Connection,
     sync_columns: bool,
+    purchase_columns: bool,
 }
 
 type SyncVersion = (i64, String);
@@ -1567,6 +1753,7 @@ impl<'a> Lookups<'a> {
         Ok(Self {
             connection,
             sync_columns: schema >= 18,
+            purchase_columns: schema >= 19,
         })
     }
 
@@ -1736,7 +1923,72 @@ impl<'a> Lookups<'a> {
         Ok(action)
     }
 
+    /// Action for one v3 purchase, keyed by its global uid.
+    fn purchase_action_v3(
+        &self,
+        purchase: &mut TransferPurchase,
+        policy: ConflictPolicy,
+        fallback_device: &str,
+        conflicts: &mut Vec<TransferConflict>,
+    ) -> Result<TransferAction, String> {
+        if !self.sync_columns || !self.purchase_columns {
+            return Err("database belum mendukung pembelian".to_string());
+        }
+        let local = self.existing_purchase_row(&purchase.uid)?;
+        let tombstone = self.tombstone_version("purchases", &purchase.uid)?;
+        let row_exists = local.is_some();
+        let local_id = local.as_ref().map(|(id, _, _)| *id);
+        let row_version = local
+            .as_ref()
+            .map(|(_, updated_at, device_id)| (*updated_at, device_id.clone()));
+        let effective = latest_version(row_version, tombstone);
+        let remote = incoming_version(purchase.updated_at, &purchase.device_id, fallback_device);
+
+        let action = match policy {
+            ConflictPolicy::SkipExisting => {
+                if row_exists || effective.is_some() {
+                    TransferAction::Skip
+                } else {
+                    TransferAction::Insert
+                }
+            }
+            ConflictPolicy::ReplaceAll => {
+                if row_exists || effective.is_some() {
+                    TransferAction::Replace
+                } else {
+                    TransferAction::Insert
+                }
+            }
+            ConflictPolicy::UpdateIfNewer => match &effective {
+                None => TransferAction::Insert,
+                Some(local_version) => {
+                    let winner = compare_versions(local_version, &remote);
+                    record_conflict(
+                        conflicts,
+                        "purchases",
+                        &purchase.uid,
+                        local_version,
+                        &remote,
+                        winner,
+                    );
+                    if winner == Ordering::Less {
+                        TransferAction::Replace
+                    } else {
+                        TransferAction::Skip
+                    }
+                }
+            },
+        };
+        match action {
+            TransferAction::Insert => purchase.id = 0,
+            TransferAction::Replace => purchase.id = local_id.unwrap_or(0),
+            _ => {}
+        }
+        Ok(action)
+    }
+
     /// Action for one v2 row in a table with `updated_at`/`updated_by`.
+    #[allow(clippy::too_many_arguments)]
     fn sync_entity_action(
         &self,
         table: &str,
@@ -1751,7 +2003,9 @@ impl<'a> Lookups<'a> {
         validate_sync_table(table, db_table)?;
         if !self.sync_columns {
             return match table {
-                "store" => self.singleton_action("SELECT 1 FROM store_settings WHERE id = 1", policy),
+                "store" => {
+                    self.singleton_action("SELECT 1 FROM store_settings WHERE id = 1", policy)
+                }
                 _ => self.key_action(
                     if table == "catalog" {
                         "SELECT 1 FROM catalog_products WHERE id = ?1"
@@ -1785,14 +2039,7 @@ impl<'a> Lookups<'a> {
                 None => Ok(TransferAction::Insert),
                 Some(local_version) => {
                     let winner = compare_versions(local_version, &remote);
-                    record_conflict(
-                        conflicts,
-                        table,
-                        key,
-                        local_version,
-                        &remote,
-                        winner,
-                    );
+                    record_conflict(conflicts, table, key, local_version, &remote, winner);
                     Ok(if winner == Ordering::Less {
                         TransferAction::Replace
                     } else {
@@ -1823,11 +2070,7 @@ impl<'a> Lookups<'a> {
         let existing_tombstone = self.tombstone_version(&tombstone.table, &tombstone.key)?;
         let tombstone_exists = existing_tombstone.is_some();
         let effective = latest_version(row, existing_tombstone);
-        let remote = incoming_version(
-            tombstone.deleted_at,
-            &tombstone.device_id,
-            fallback_device,
-        );
+        let remote = incoming_version(tombstone.deleted_at, &tombstone.device_id, fallback_device);
 
         let action = match policy {
             ConflictPolicy::SkipExisting => {
@@ -1875,17 +2118,15 @@ impl<'a> Lookups<'a> {
         Ok(action)
     }
 
-    fn row_version_for_table(
-        &self,
-        table: &str,
-        key: &str,
-    ) -> Result<Option<SyncVersion>, String> {
+    fn row_version_for_table(&self, table: &str, key: &str) -> Result<Option<SyncVersion>, String> {
+        if table == "purchases" && !self.purchase_columns {
+            return Err("database belum mendukung pembelian".to_string());
+        }
         let sql = match table {
             "orders" => "SELECT updated_at, updated_by FROM orders WHERE uid = ?1",
+            "purchases" => "SELECT updated_at, updated_by FROM purchases WHERE uid = ?1",
             "catalog" => "SELECT updated_at, updated_by FROM catalog_products WHERE id = ?1",
-            "payment_methods" => {
-                "SELECT updated_at, updated_by FROM payment_methods WHERE id = ?1"
-            }
+            "payment_methods" => "SELECT updated_at, updated_by FROM payment_methods WHERE id = ?1",
             "store" => "SELECT updated_at, updated_by FROM store_settings WHERE id = 1",
             other => return Err(format!("tabel sinkronisasi tidak dikenal: {other}")),
         };
@@ -1899,11 +2140,7 @@ impl<'a> Lookups<'a> {
         }
     }
 
-    fn tombstone_version(
-        &self,
-        table: &str,
-        key: &str,
-    ) -> Result<Option<SyncVersion>, String> {
+    fn tombstone_version(&self, table: &str, key: &str) -> Result<Option<SyncVersion>, String> {
         if !self.sync_columns {
             return Ok(None);
         }
@@ -1919,6 +2156,18 @@ impl<'a> Lookups<'a> {
         self.connection
             .query_row(
                 "SELECT id, updated_at, updated_by FROM orders WHERE uid = ?1",
+                rusqlite::params![uid],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(|error| format!("database tidak bisa dibaca: {error}"))
+    }
+
+    fn existing_purchase_row(&self, uid: &str) -> Result<Option<(i64, i64, String)>, String> {
+        use rusqlite::OptionalExtension;
+        self.connection
+            .query_row(
+                "SELECT id, updated_at, updated_by FROM purchases WHERE uid = ?1",
                 rusqlite::params![uid],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -1998,13 +2247,16 @@ fn validate_sync_table(table: &str, db_table: &str) -> Result<(), String> {
     let valid = matches!(
         (table, db_table),
         ("catalog", "catalog_products")
+            | ("purchases", "purchases")
             | ("payment_methods", "payment_methods")
             | ("store", "store_settings")
     );
     if valid {
         Ok(())
     } else {
-        Err(format!("tabel sinkronisasi tidak dikenal: {table}/{db_table}"))
+        Err(format!(
+            "tabel sinkronisasi tidak dikenal: {table}/{db_table}"
+        ))
     }
 }
 
@@ -2033,9 +2285,7 @@ fn latest_version(left: Option<SyncVersion>, right: Option<SyncVersion>) -> Opti
 /// Ordering of `(updated_at, device_id)`: a positive result means `left` is
 /// newer. Device ids are the deterministic tie-breaker for equal millis.
 fn compare_versions(left: &SyncVersion, right: &SyncVersion) -> Ordering {
-    left.0
-        .cmp(&right.0)
-        .then_with(|| left.1.cmp(&right.1))
+    left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1))
 }
 
 fn record_conflict(

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -108,6 +109,7 @@ fun StoreSettingsScreen(
     onOpenLogo: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
     onOpenPaymentMethods: () -> Unit = {},
+    onOpenPurchases: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
@@ -193,6 +195,16 @@ fun StoreSettingsScreen(
                     subtitle = "Tambah, ubah, atau hapus metode pembayaran",
                     tag = "settings-payment-row",
                     onClick = onOpenPaymentMethods,
+                )
+                SettingsDivider(colors = colors)
+                SettingsLinkRow(
+                    colors = colors,
+                    icon = Icons.Filled.ShoppingCart,
+                    iconTint = colors.accent,
+                    title = "Pembelian",
+                    subtitle = "Catat belanja bahan dan utang ke pemasok",
+                    tag = "settings-purchases-row",
+                    onClick = onOpenPurchases,
                 )
             }
         }

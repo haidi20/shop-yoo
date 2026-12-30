@@ -5,7 +5,7 @@
 //! only the output file receives bytes. JSONL is the canonical backup; CSV is
 //! a human-readable view that cannot be imported back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::Path;
 
@@ -23,8 +23,8 @@ use super::json::write_string;
 use super::model::{
     ChangeExportOptions, ExportOptions, ExportPreview, ExportSummary, TransferCameraProfile,
     TransferCatalogMeta, TransferCatalogProduct, TransferDeviceSettings, TransferOrder,
-    TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferStoreSettings,
-    TransferTableRevision, TransferTombstone,
+    TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferPurchase,
+    TransferPurchaseItem, TransferStoreSettings, TransferTableRevision, TransferTombstone,
 };
 use super::sha256::Sha256;
 use super::{FORMAT_NAME, FORMAT_VERSION};
@@ -45,7 +45,9 @@ pub fn export_data(
     if cancel.is_cancelled() {
         return Err(TransferError::Cancelled);
     }
-    let sync = schema_version(&connection) >= 18;
+    let schema = schema_version(&connection);
+    let sync = schema >= 18;
+    let purchases_enabled = schema >= 19;
     if !options.jsonl {
         return write_csv(
             out,
@@ -60,8 +62,13 @@ pub fn export_data(
     let store = read_store_settings(&connection, options.include_logo, sync)?;
     let catalog_meta = read_catalog_meta(&connection)?;
     let payment_meta = read_payment_meta(&connection)?;
-    let catalog = read_catalog(&connection, sync)?;
+    let catalog = read_catalog(&connection, sync, purchases_enabled)?;
     let payment_methods = read_payment_methods(&connection, sync)?;
+    let (purchases, purchase_items) = if purchases_enabled {
+        read_purchases(&connection)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let device = if options.include_device_settings {
         read_device_settings(&connection)?
     } else {
@@ -88,6 +95,8 @@ pub fn export_data(
         payment_meta,
         catalog,
         payment_methods,
+        purchases,
+        purchase_items,
         device,
         cameras,
         revisions,
@@ -98,7 +107,7 @@ pub fn export_data(
 
 /// Exports incremental sync rows (or a full snapshot when `since_millis == 0`).
 ///
-/// The file is the same JSONL v2 format as a normal backup, so an incoming
+/// The file is the same JSONL v3 format as a normal backup, so an incoming
 /// change file can be validated and previewed by [`super::ImportSession`].
 pub fn export_changes(
     options: &ChangeExportOptions,
@@ -114,22 +123,26 @@ pub fn export_changes(
         return Err(TransferError::UnsupportedSchema { found: version });
     }
     let since = options.since_millis.max(0);
-    let store = read_store_settings_since(
-        &connection,
-        options.include_logo,
-        since,
-        &options.device_id,
-    )?;
+    let store =
+        read_store_settings_since(&connection, options.include_logo, since, &options.device_id)?;
     // The seeded markers are only needed by a full snapshot. Sending them in
     // every incremental file would make an otherwise empty push look non-empty.
     let (catalog_meta, payment_meta) = if since == 0 {
-        (read_catalog_meta(&connection)?, read_payment_meta(&connection)?)
+        (
+            read_catalog_meta(&connection)?,
+            read_payment_meta(&connection)?,
+        )
     } else {
         (None, None)
     };
-    let catalog = read_catalog_since(&connection, since, &options.device_id)?;
-    let payment_methods =
-        read_payment_methods_since(&connection, since, &options.device_id)?;
+    let purchases_enabled = version >= 19;
+    let catalog = read_catalog_since(&connection, since, &options.device_id, purchases_enabled)?;
+    let payment_methods = read_payment_methods_since(&connection, since, &options.device_id)?;
+    let (purchases, purchase_items) = if purchases_enabled {
+        read_purchases_since(&connection, since, &options.device_id)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let (cameras, revisions) = if options.include_camera_config {
         (read_cameras(&connection)?, read_revisions(&connection)?)
     } else {
@@ -149,6 +162,8 @@ pub fn export_changes(
         payment_meta,
         catalog,
         payment_methods,
+        purchases,
+        purchase_items,
         cameras,
         revisions,
         std::mem::take(&mut orders),
@@ -181,12 +196,21 @@ pub fn preview_export(options: &ExportOptions) -> Result<ExportPreview, Transfer
             |row| row.get(0),
         )
         .map_err(map_sql_error)?;
-    // Roughly the JSONL size: one order plus its lines.
-    let estimated_bytes = (orders as u64) * 320 + (items as u64) * 130 + 4_096;
+    let purchases: i64 = if schema_version(&connection) >= 19 {
+        connection
+            .query_row("SELECT COUNT(*) FROM purchases", [], |row| row.get(0))
+            .map_err(map_sql_error)?
+    } else {
+        0
+    };
+    // Roughly the JSONL size: one order plus its lines, and one purchase.
+    let estimated_bytes =
+        (orders as u64) * 320 + (items as u64) * 130 + (purchases as u64) * 330 + 4_096;
     Ok(ExportPreview {
         orders: u32::try_from(orders).unwrap_or(u32::MAX),
         items: u32::try_from(items).unwrap_or(u32::MAX),
         products: u32::try_from(products).unwrap_or(u32::MAX),
+        purchases: u32::try_from(purchases).unwrap_or(u32::MAX),
         estimated_bytes,
     })
 }
@@ -338,20 +362,24 @@ fn read_payment_meta(
 fn read_catalog(
     connection: &Connection,
     sync: bool,
+    purchase_columns: bool,
 ) -> Result<Vec<TransferCatalogProduct>, TransferError> {
     let sync_columns = if sync {
         "updated_at, updated_by"
     } else {
         "0, ''"
     };
+    let purchase_columns = if purchase_columns {
+        "visible_in_order, purchase_unit"
+    } else {
+        "1 AS visible_in_order, 'pcs' AS purchase_unit"
+    };
     let sql = format!(
         "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
-         position, show_in_report, {sync_columns} \
+         position, show_in_report, {purchase_columns}, {sync_columns} \
          FROM catalog_products ORDER BY position, name, id"
     );
-    let mut statement = connection
-        .prepare(&sql)
-        .map_err(map_sql_error)?;
+    let mut statement = connection.prepare(&sql).map_err(map_sql_error)?;
     let rows = statement
         .query_map([], |row| {
             Ok(TransferCatalogProduct {
@@ -364,8 +392,10 @@ fn read_catalog(
                 badge_color2: row.get(6)?,
                 position: row.get(7)?,
                 show_in_report: row.get(8)?,
-                updated_at: row.get(9)?,
-                device_id: row.get(10)?,
+                visible_in_order: row.get(9)?,
+                purchase_unit: row.get(10)?,
+                updated_at: row.get(11)?,
+                device_id: row.get(12)?,
             })
         })
         .map_err(map_sql_error)?;
@@ -377,16 +407,22 @@ fn read_catalog_since(
     connection: &Connection,
     since: i64,
     device_id: &str,
+    purchase_columns: bool,
 ) -> Result<Vec<TransferCatalogProduct>, TransferError> {
-    let mut statement = connection
-        .prepare(
-            "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
-             position, show_in_report, updated_at, updated_by FROM catalog_products \
-             WHERE updated_at >= ?1 \
-               AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
-             ORDER BY updated_at, id",
-        )
-        .map_err(map_sql_error)?;
+    let purchase_columns = if purchase_columns {
+        "visible_in_order, purchase_unit"
+    } else {
+        "1 AS visible_in_order, 'pcs' AS purchase_unit"
+    };
+    let sql = format!(
+        "SELECT id, name, subtitle, price, badge_label, badge_color1, badge_color2, \
+         position, show_in_report, {purchase_columns}, updated_at, updated_by \
+         FROM catalog_products \
+         WHERE updated_at >= ?1 \
+           AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+         ORDER BY updated_at, id"
+    );
+    let mut statement = connection.prepare(&sql).map_err(map_sql_error)?;
     let rows = statement
         .query_map(rusqlite::params![since, device_id], |row| {
             Ok(TransferCatalogProduct {
@@ -399,8 +435,10 @@ fn read_catalog_since(
                 badge_color2: row.get(6)?,
                 position: row.get(7)?,
                 show_in_report: row.get(8)?,
-                updated_at: row.get(9)?,
-                device_id: row.get(10)?,
+                visible_in_order: row.get(9)?,
+                purchase_unit: row.get(10)?,
+                updated_at: row.get(11)?,
+                device_id: row.get(12)?,
             })
         })
         .map_err(map_sql_error)?;
@@ -421,9 +459,7 @@ fn read_payment_methods(
         "SELECT id, name, position, {sync_columns} \
          FROM payment_methods ORDER BY position, name, id"
     );
-    let mut statement = connection
-        .prepare(&sql)
-        .map_err(map_sql_error)?;
+    let mut statement = connection.prepare(&sql).map_err(map_sql_error)?;
     let rows = statement
         .query_map([], |row| {
             Ok(TransferPaymentMethod {
@@ -465,6 +501,120 @@ fn read_payment_methods_since(
         .map_err(map_sql_error)?;
     rows.collect::<Result<_, _>>()
         .map_err(|error| TransferError::from(map_sql_error(error)))
+}
+
+fn read_purchases(
+    connection: &Connection,
+) -> Result<(Vec<TransferPurchase>, Vec<TransferPurchaseItem>), TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, uid, supplier_name, purchased_at, items_total, shipping_idr, \
+             discount_idr, total_idr, paid_idr, note, created_at, updated_at, updated_by \
+             FROM purchases ORDER BY purchased_at, id",
+        )
+        .map_err(map_sql_error)?;
+    let purchases = statement
+        .query_map([], purchase_from_row)
+        .map_err(map_sql_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sql_error)?;
+    let items = read_purchase_items_for(connection, &purchases)?;
+    Ok((purchases, items))
+}
+
+fn read_purchases_since(
+    connection: &Connection,
+    since: i64,
+    device_id: &str,
+) -> Result<(Vec<TransferPurchase>, Vec<TransferPurchaseItem>), TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, uid, supplier_name, purchased_at, items_total, shipping_idr, \
+             discount_idr, total_idr, paid_idr, note, created_at, updated_at, updated_by \
+             FROM purchases \
+             WHERE updated_at >= ?1 \
+               AND (?1 = 0 OR updated_by = '' OR updated_by = ?2) \
+             ORDER BY updated_at, id",
+        )
+        .map_err(map_sql_error)?;
+    let purchases = statement
+        .query_map(rusqlite::params![since, device_id], purchase_from_row)
+        .map_err(map_sql_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sql_error)?;
+    let items = read_purchase_items_for(connection, &purchases)?;
+    Ok((purchases, items))
+}
+
+fn purchase_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransferPurchase> {
+    Ok(TransferPurchase {
+        id: row.get(0)?,
+        uid: row.get(1)?,
+        supplier_name: row.get(2)?,
+        purchased_at: row.get(3)?,
+        items_total: row.get(4)?,
+        shipping_idr: row.get(5)?,
+        discount_idr: row.get(6)?,
+        total_idr: row.get(7)?,
+        paid_idr: row.get(8)?,
+        note: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+        device_id: row.get(12)?,
+    })
+}
+
+fn read_purchase_items_for(
+    connection: &Connection,
+    purchases: &[TransferPurchase],
+) -> Result<Vec<TransferPurchaseItem>, TransferError> {
+    if purchases.is_empty() {
+        return Ok(Vec::new());
+    }
+    let uid_by_id: HashMap<i64, &str> = purchases
+        .iter()
+        .map(|purchase| (purchase.id, purchase.uid.as_str()))
+        .collect();
+    let mut ids: Vec<i64> = purchases.iter().map(|purchase| purchase.id).collect();
+    ids.sort_unstable();
+    let mut items = Vec::new();
+    for chunk in ids.chunks(500) {
+        let placeholders = (1..=chunk.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT id, purchase_id, product_id, name, unit, qty_milli, unit_price, \
+             subtotal, position FROM purchase_items \
+             WHERE purchase_id IN ({placeholders}) \
+             ORDER BY purchase_id, position, id"
+        );
+        let mut statement = connection.prepare(&sql).map_err(map_sql_error)?;
+        let mut rows = statement
+            .query(rusqlite::params_from_iter(chunk.iter()))
+            .map_err(map_sql_error)?;
+        while let Some(row) = rows.next().map_err(map_sql_error)? {
+            let purchase_id: i64 = row.get(1).map_err(map_sql_error)?;
+            let purchase_uid = uid_by_id
+                .get(&purchase_id)
+                .copied()
+                .unwrap_or_default()
+                .to_string();
+            items.push(TransferPurchaseItem {
+                id: row.get(0).map_err(map_sql_error)?,
+                purchase_id,
+                purchase_uid,
+                product_id: row.get(2).map_err(map_sql_error)?,
+                name: row.get(3).map_err(map_sql_error)?,
+                unit: row.get(4).map_err(map_sql_error)?,
+                qty_milli: row.get(5).map_err(map_sql_error)?,
+                unit_price: row.get(6).map_err(map_sql_error)?,
+                subtotal: row.get(7).map_err(map_sql_error)?,
+                position: row.get(8).map_err(map_sql_error)?,
+            });
+        }
+    }
+    Ok(items)
 }
 
 fn read_tombstones(
@@ -581,6 +731,8 @@ fn write_jsonl(
     payment_meta: Option<TransferPaymentMethodMeta>,
     catalog: Vec<TransferCatalogProduct>,
     payment_methods: Vec<TransferPaymentMethod>,
+    purchases: Vec<TransferPurchase>,
+    purchase_items: Vec<TransferPurchaseItem>,
     device: Option<TransferDeviceSettings>,
     cameras: Vec<TransferCameraProfile>,
     revisions: Vec<TransferTableRevision>,
@@ -591,7 +743,13 @@ fn write_jsonl(
         return Err(TransferError::Cancelled);
     }
     let mut writer = JsonlWriter::new(out);
-    let mut scope: Vec<&str> = vec!["orders", "catalog", "payment_methods", "store_settings"];
+    let mut scope: Vec<&str> = vec![
+        "orders",
+        "purchases",
+        "catalog",
+        "payment_methods",
+        "store_settings",
+    ];
     if store.as_ref().is_some_and(|row| row.logo.is_some()) {
         scope.push("logo");
     }
@@ -655,7 +813,7 @@ fn write_jsonl(
             quote(&method.name),
             method.position,
             method.updated_at,
-            quote(&fallback_device(&method.device_id, &options.device_id))
+            quote(fallback_device(&method.device_id, &options.device_id))
         ))?;
     }
     if let Some(meta_row) = &payment_meta {
@@ -680,6 +838,24 @@ fn write_jsonl(
         writer.line(&format!(
             "{{\"type\":\"table_config_revision\",\"row\":{}}}",
             revision_json(revision)
+        ))?;
+    }
+    for purchase in &purchases {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        writer.line(&format!(
+            "{{\"type\":\"purchase\",\"row\":{}}}",
+            purchase_json(purchase, &options.device_id)
+        ))?;
+    }
+    for item in &purchase_items {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        writer.line(&format!(
+            "{{\"type\":\"purchase_item\",\"row\":{}}}",
+            purchase_item_json(item)
         ))?;
     }
 
@@ -743,7 +919,7 @@ fn write_jsonl(
     })
 }
 
-/// Writes a JSONL v2 change/snapshot file from rows already selected.
+/// Writes a JSONL v3 change/snapshot file from rows already selected.
 #[allow(clippy::too_many_arguments)]
 fn write_jsonl_changes(
     out: &mut dyn Write,
@@ -753,6 +929,8 @@ fn write_jsonl_changes(
     payment_meta: Option<TransferPaymentMethodMeta>,
     catalog: Vec<TransferCatalogProduct>,
     payment_methods: Vec<TransferPaymentMethod>,
+    purchases: Vec<TransferPurchase>,
+    purchase_items: Vec<TransferPurchaseItem>,
     cameras: Vec<TransferCameraProfile>,
     revisions: Vec<TransferTableRevision>,
     orders: Vec<TransferOrder>,
@@ -763,7 +941,13 @@ fn write_jsonl_changes(
         return Err(TransferError::Cancelled);
     }
     let mut writer = JsonlWriter::new(out);
-    let mut scope: Vec<&str> = vec!["orders", "catalog", "payment_methods", "store_settings"];
+    let mut scope: Vec<&str> = vec![
+        "orders",
+        "purchases",
+        "catalog",
+        "payment_methods",
+        "store_settings",
+    ];
     if store.as_ref().is_some_and(|row| row.logo.is_some()) {
         scope.push("logo");
     }
@@ -845,6 +1029,24 @@ fn write_jsonl_changes(
             revision_json(revision)
         ))?;
     }
+    for purchase in &purchases {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        writer.line(&format!(
+            "{{\"type\":\"purchase\",\"row\":{}}}",
+            purchase_json(purchase, &options.device_id)
+        ))?;
+    }
+    for item in &purchase_items {
+        if cancel.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        writer.line(&format!(
+            "{{\"type\":\"purchase_item\",\"row\":{}}}",
+            purchase_item_json(item)
+        ))?;
+    }
     let order_count = orders.len() as u32;
     for order in &orders {
         if cancel.is_cancelled() {
@@ -894,7 +1096,11 @@ fn read_order_page(
     // A schema-17 database has no `uid` column yet. Derive a deterministic
     // legacy identity so the v2 writer never emits an empty uid, and a later
     // import has a stable key instead of rejecting the row.
-    let uid = if sync { "uid" } else { "('legacy-' || id) AS uid" };
+    let uid = if sync {
+        "uid"
+    } else {
+        "('legacy-' || id) AS uid"
+    };
     let updated_by = if sync {
         "updated_by"
     } else {
@@ -1034,10 +1240,7 @@ fn order_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransferOrder> {
     })
 }
 
-fn attach_items(
-    connection: &Connection,
-    page: &mut Vec<TransferOrder>,
-) -> Result<(), TransferError> {
+fn attach_items(connection: &Connection, page: &mut [TransferOrder]) -> Result<(), TransferError> {
     if page.is_empty() {
         return Ok(());
     }
@@ -1163,7 +1366,7 @@ fn catalog_json(product: &TransferCatalogProduct, fallback: &str) -> String {
     format!(
         "{{\"id\":{},\"name\":{},\"subtitle\":{},\"price\":{},\"badge_label\":{},\
          \"badge_color1\":{},\"badge_color2\":{},\"position\":{},\"show_in_report\":{},\
-         \"updated_at\":{},\"device_id\":{}}}",
+         \"visible_in_order\":{},\"purchase_unit\":{},\"updated_at\":{},\"device_id\":{}}}",
         quote(&product.id),
         quote(&product.name),
         optional_text(&product.subtitle),
@@ -1173,8 +1376,48 @@ fn catalog_json(product: &TransferCatalogProduct, fallback: &str) -> String {
         product.badge_color2,
         product.position,
         product.show_in_report,
+        product.visible_in_order,
+        quote(&product.purchase_unit),
         product.updated_at,
         quote(fallback_device(&product.device_id, fallback))
+    )
+}
+
+fn purchase_json(purchase: &TransferPurchase, fallback: &str) -> String {
+    format!(
+        "{{\"id\":{},\"uid\":{},\"supplier_name\":{},\"purchased_at\":{},\
+         \"items_total\":{},\"shipping_idr\":{},\"discount_idr\":{},\"total_idr\":{},\
+         \"paid_idr\":{},\"note\":{},\"created_at\":{},\"updated_at\":{},\"device_id\":{}}}",
+        purchase.id,
+        quote(&purchase.uid),
+        quote(&purchase.supplier_name),
+        purchase.purchased_at,
+        purchase.items_total,
+        purchase.shipping_idr,
+        purchase.discount_idr,
+        purchase.total_idr,
+        purchase.paid_idr,
+        quote(&purchase.note),
+        purchase.created_at,
+        purchase.updated_at,
+        quote(fallback_device(&purchase.device_id, fallback))
+    )
+}
+
+fn purchase_item_json(item: &TransferPurchaseItem) -> String {
+    format!(
+        "{{\"id\":{},\"purchase_id\":{},\"purchase_uid\":{},\"product_id\":{},\"name\":{},\
+         \"unit\":{},\"qty_milli\":{},\"unit_price\":{},\"subtotal\":{},\"position\":{}}}",
+        item.id,
+        item.purchase_id,
+        quote(&item.purchase_uid),
+        quote(&item.product_id),
+        quote(&item.name),
+        quote(&item.unit),
+        item.qty_milli,
+        item.unit_price,
+        item.subtotal,
+        item.position
     )
 }
 

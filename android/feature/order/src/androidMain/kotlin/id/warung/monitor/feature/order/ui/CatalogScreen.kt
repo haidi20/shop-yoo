@@ -2,6 +2,8 @@ package id.warung.monitor.feature.order.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -31,10 +34,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +57,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,7 +65,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.warung.monitor.feature.order.domain.CatalogProduct
+import id.warung.monitor.feature.order.domain.canonicalPurchaseUnits
 import id.warung.monitor.feature.order.domain.formatIdr
+import id.warung.monitor.feature.order.domain.isCanonicalPurchaseUnit
 
 /** Destructive action color, readable on both themes with white text. */
 private val CatalogDeleteRed = Color(0xFFD32F2F)
@@ -208,11 +218,32 @@ fun CatalogScreen(
                                         fontSize = 12.sp,
                                     )
                                 }
-                                Text(
-                                    text = formatIdr(product.price),
-                                    color = colors.textSecondary,
-                                    fontSize = 13.sp,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (!product.visibleInOrder) {
+                                        Text(
+                                            text = "bahan",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (!product.visibleInOrder && product.price == 0L) {
+                                            "-"
+                                        } else {
+                                            formatIdr(product.price)
+                                        },
+                                        color = colors.textSecondary,
+                                        fontSize = 13.sp,
+                                    )
+                                    Text(
+                                        text = product.purchaseUnit,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = { editing = product },
@@ -312,7 +343,8 @@ fun CatalogScreen(
             text = {
                 Text(
                     "\"${target?.name}\" akan dihapus dari katalog. Pesanan yang sudah " +
-                        "tersimpan tidak berubah.",
+                        "tersimpan tidak berubah. Riwayat pembelian yang memakai produk ini " +
+                        "tetap tersimpan.",
                 )
             },
             confirmButton = {
@@ -352,8 +384,14 @@ private fun CatalogProductSheet(
     var price by rememberSaveable(product?.id) {
         mutableStateOf(product?.price?.toString().orEmpty())
     }
+    var purchaseUnit by rememberSaveable(product?.id) {
+        mutableStateOf(product?.purchaseUnit?.takeIf(::isCanonicalPurchaseUnit) ?: "pcs")
+    }
+    var visibleInOrder by rememberSaveable(product?.id) {
+        mutableStateOf(product?.visibleInOrder ?: true)
+    }
     val priceValue = price.toLongOrNull() ?: 0L
-    val canSave = name.isNotBlank() && priceValue > 0L
+    val canSave = name.isNotBlank() && (!visibleInOrder || priceValue > 0L)
 
     Column(
         modifier = Modifier
@@ -387,18 +425,92 @@ private fun CatalogProductSheet(
         )
         CatalogField(
             colors = colors,
-            label = "Harga (Rp)",
+            label = if (visibleInOrder) "Harga jual (Rp)" else "Harga jual (opsional)",
             value = price,
             placeholder = "80000",
             onValueChange = { input -> price = input },
             tag = "catalog-form-price",
             money = true,
         )
+        if (!visibleInOrder) {
+            Text(
+                text = "Tidak dipakai bila barang tidak dijual ke pelanggan.",
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+            )
+        }
         if (priceValue > 0L) {
             Text(
                 text = formatIdr(priceValue),
                 color = colors.textSecondary,
                 fontSize = 13.sp,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(text = "Satuan beli", color = colors.textSecondary, fontSize = 13.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                canonicalPurchaseUnits.forEach { unit ->
+                    FilterChip(
+                        selected = purchaseUnit == unit,
+                        onClick = { purchaseUnit = unit },
+                        label = { Text(unit, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colors.inputBox,
+                            labelColor = colors.textSecondary,
+                            selectedContainerColor = colors.accent,
+                            selectedLabelColor = colors.onAccent,
+                        ),
+                        modifier = Modifier.testTag("catalog-form-purchase-unit-$unit"),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.inputBox)
+                .toggleable(
+                    value = visibleInOrder,
+                    role = Role.Switch,
+                    onValueChange = { visibleInOrder = it },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("catalog-form-visible-in-order"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Tampilkan di form order",
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = if (visibleInOrder) {
+                        "Bisa dipilih saat membuat pesanan."
+                    } else {
+                        "Hanya dipakai saat mencatat pembelian."
+                    },
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            Switch(
+                checked = visibleInOrder,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = colors.onAccent,
+                    checkedTrackColor = colors.accent,
+                    uncheckedThumbColor = colors.textSecondary,
+                    uncheckedTrackColor = colors.surfaceElevated,
+                ),
             )
         }
         Row(
@@ -431,6 +543,8 @@ private fun CatalogProductSheet(
                             subtitle = subtitle.trim().ifBlank { null },
                             price = priceValue,
                             badgeLabel = name.trim().take(2).uppercase(),
+                            visibleInOrder = visibleInOrder,
+                            purchaseUnit = purchaseUnit,
                         ),
                     )
                 },

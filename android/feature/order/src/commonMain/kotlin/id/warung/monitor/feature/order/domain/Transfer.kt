@@ -62,6 +62,7 @@ data class TransferExportPreview(
     val items: Int,
     val products: Int,
     val estimatedBytes: Long,
+    val purchases: Int = 0,
 )
 
 /** Result of a finished export. */
@@ -118,8 +119,41 @@ data class TransferCatalogProduct(
     val badgeColor2: Long,
     val position: Long,
     val showInReport: Boolean,
+    val visibleInOrder: Boolean = true,
+    val purchaseUnit: String = "pcs",
     val updatedAt: Long = 0,
     val deviceId: String = "",
+)
+
+/** One row of `purchases` without its child lines. */
+data class TransferPurchase(
+    val id: Long,
+    val uid: String,
+    val supplierName: String,
+    val purchasedAt: Long,
+    val itemsTotal: Long,
+    val shippingIdr: Long,
+    val discountIdr: Long,
+    val totalIdr: Long,
+    val paidIdr: Long,
+    val note: String,
+    val createdAt: Long,
+    val updatedAt: Long = 0,
+    val deviceId: String = "",
+)
+
+/** One row of `purchase_items`. */
+data class TransferPurchaseItem(
+    val id: Long,
+    val purchaseId: Long,
+    val purchaseUid: String,
+    val productId: String,
+    val name: String,
+    val unit: String,
+    val qtyMilli: Long,
+    val unitPrice: Long,
+    val subtotal: Long,
+    val position: Long,
 )
 
 /** The one-row `catalog_meta` marker. */
@@ -231,6 +265,8 @@ data class TransferTableRevision(
 /** One database row Rust prepared for writing. */
 sealed interface TransferRow {
     data class Order(val row: TransferOrder) : TransferRow
+    data class Purchase(val row: TransferPurchase) : TransferRow
+    data class PurchaseItem(val row: TransferPurchaseItem) : TransferRow
     data class CatalogProduct(val row: TransferCatalogProduct) : TransferRow
     data class CatalogMeta(val row: TransferCatalogMeta) : TransferRow
     data class PaymentMethod(val row: TransferPaymentMethod) : TransferRow
@@ -305,6 +341,8 @@ data class TransferPreview(
     val firstOrderAt: Long? = null,
     val lastOrderAt: Long? = null,
     val conflicts: List<TransferConflict> = emptyList(),
+    val purchases: Int = 0,
+    val purchaseItems: Int = 0,
 )
 
 /** Final tally of one import run. */

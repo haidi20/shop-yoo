@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-private val SIM_TABLES = listOf("orders", "order_items", "catalog")
+private val SIM_TABLES = listOf("orders", "order_items", "purchases", "purchase_items", "catalog")
 private val SIM_KEYS = listOf("k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7")
 
 private data class ExpectedSync(

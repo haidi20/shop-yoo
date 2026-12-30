@@ -23,6 +23,12 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_products ORDER BY position ASC, name ASC")
     suspend fun all(): List<CatalogProductEntity>
 
+    @Query(
+        "SELECT * FROM catalog_products WHERE visible_in_order = 1 " +
+            "ORDER BY position ASC, name ASC",
+    )
+    suspend fun orderVisible(): List<CatalogProductEntity>
+
     @Query("SELECT * FROM catalog_products WHERE id = :id")
     suspend fun find(id: String): CatalogProductEntity?
 

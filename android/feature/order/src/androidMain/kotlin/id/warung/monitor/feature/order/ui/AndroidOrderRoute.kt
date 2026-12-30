@@ -23,13 +23,20 @@ import android.provider.OpenableColumns
 import id.warung.monitor.core.database.OrderRevision
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.ImportWriteFailure
+import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
+import id.warung.monitor.feature.order.data.PurchaseRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
 import id.warung.monitor.feature.order.data.ReportRepository
+import id.warung.monitor.feature.order.data.SupplierSuggestion
 import id.warung.monitor.feature.order.domain.CatalogProduct
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.PaymentMethod
+import id.warung.monitor.feature.order.domain.Purchase
+import id.warung.monitor.feature.order.domain.PurchaseDraft
+import id.warung.monitor.feature.order.domain.PurchaseFormState
+import id.warung.monitor.feature.order.domain.PurchaseReport
 import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
@@ -39,6 +46,7 @@ import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
+import id.warung.monitor.feature.order.domain.purchaseFormStateFor
 import id.warung.monitor.feature.order.domain.toUserMessage
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -55,7 +63,18 @@ import kotlinx.datetime.toLocalDateTime
  * the catalog row in Settings, and `Payments` from the payment method row
  * there.
  */
-private enum class OrderDestination { Home, Form, History, Settings, Logo, Catalog, Payments, Report }
+private enum class OrderDestination {
+    Home,
+    Form,
+    History,
+    Settings,
+    Logo,
+    Catalog,
+    Payments,
+    Purchases,
+    PurchaseForm,
+    Report,
+}
 
 /**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
@@ -76,6 +95,8 @@ fun AndroidOrderRoute(
     repository: OrderRepository? = null,
     catalogRepository: CatalogRepository? = null,
     paymentMethodRepository: PaymentMethodRepository? = null,
+    purchaseRepository: PurchaseRepository? = null,
+    purchaseAnalyticsRepository: PurchaseAnalyticsRepository? = null,
     reportRepository: ReportRepository? = null,
     reportDbPath: String? = null,
     transferRepository: ReportTransferRepository? = null,
@@ -87,6 +108,8 @@ fun AndroidOrderRoute(
 ) {
     var destination by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
     var logoReturn by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
+    var catalogReturn by rememberSaveable { mutableStateOf(OrderDestination.Settings.name) }
+    var purchaseReturn by rememberSaveable { mutableStateOf(OrderDestination.Home.name) }
     var formState by remember { mutableStateOf(CreateOrderUiState()) }
     var formId by remember { mutableStateOf<Long?>(null) }
     val revisionFlow = remember(repository) {
@@ -105,11 +128,37 @@ fun AndroidOrderRoute(
             ?: flowOf(null)
     }
     val catalog: List<CatalogProduct>? by catalogFlow.collectAsState(initial = null)
+    val orderCatalogFlow = remember(catalogRepository) {
+        catalogRepository?.observeOrderCatalog()
+            ?.map<List<CatalogProduct>, List<CatalogProduct>?> { it }
+            ?: flowOf(null)
+    }
+    val orderCatalog: List<CatalogProduct>? by orderCatalogFlow.collectAsState(initial = null)
     val paymentMethodsFlow = remember(paymentMethodRepository) {
         paymentMethodRepository?.observeAll() ?: flowOf(emptyList())
     }
     val paymentMethods: List<PaymentMethod> by paymentMethodsFlow.collectAsState(initial = emptyList())
+    val purchasesFlow = remember(purchaseRepository) {
+        purchaseRepository?.observeAll()?.map<List<Purchase>, List<Purchase>?> { it }
+            ?: flowOf(null)
+    }
+    val purchases: List<Purchase>? by purchasesFlow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
+
+    var purchasesPeriod by rememberSaveable(
+        stateSaver = ReportPeriodStateSaver,
+    ) { mutableStateOf(ReportPeriodState(preset = ReportPreset.Month)) }
+    var purchaseReport by remember { mutableStateOf<PurchaseReport?>(null) }
+    var purchaseReportError by remember { mutableStateOf<String?>(null) }
+    var purchaseRetry by remember { mutableStateOf(0) }
+    var purchaseSavedTick by remember { mutableStateOf(0) }
+    var purchaseSuppliers by remember { mutableStateOf<List<SupplierSuggestion>>(emptyList()) }
+    var purchaseFormId by remember { mutableStateOf<Long?>(null) }
+    var purchaseFormState by remember { mutableStateOf<PurchaseFormState?>(null) }
+    var purchaseInitialState by remember { mutableStateOf<PurchaseFormState?>(null) }
+    var purchaseInitialPurchasedAt by remember { mutableStateOf<Long?>(null) }
+    var purchaseSaving by remember { mutableStateOf(false) }
+    var purchaseSaveError by remember { mutableStateOf<String?>(null) }
 
     // Report results are computed in Rust: the period state is owned here so
     // each tab keeps its own filter, and the result is refreshed whenever the
@@ -204,6 +253,56 @@ fun AndroidOrderRoute(
     LaunchedEffect(store, autosave) { autosave.onStoreEmitted(store) }
     val effectiveStore = autosave.pending ?: store
 
+    val purchasesRevision = purchases?.map { it.id to it.updatedAt }.orEmpty()
+    LaunchedEffect(
+        destination,
+        purchaseAnalyticsRepository,
+        reportDbPath,
+        purchasesPeriod,
+        effectiveStore.timeZone,
+        purchasesRevision,
+        purchaseRetry,
+    ) {
+        if (destination != OrderDestination.Purchases.name) return@LaunchedEffect
+        val analytics = purchaseAnalyticsRepository
+        val dbPath = reportDbPath
+        if (analytics == null || dbPath == null) {
+            purchaseReport = null
+            purchaseReportError = "Ringkasan pembelian tidak tersedia"
+            return@LaunchedEffect
+        }
+        purchaseReportError = null
+        runCatching {
+            analytics.summarizeFromDb(
+                dbPath = dbPath,
+                period = purchasesPeriod.toPeriod(effectiveStore.timeZone.zoneId),
+            )
+        }.fold(
+            onSuccess = { summary ->
+                purchaseReport = summary
+                if (summary == null) purchaseReportError = "Ringkasan pembelian tidak tersedia"
+            },
+            onFailure = { error ->
+                purchaseReport = null
+                purchaseReportError = error.toUserMessage("Ringkasan pembelian gagal dimuat")
+            },
+        )
+    }
+    LaunchedEffect(destination, purchaseRepository) {
+        if (destination != OrderDestination.PurchaseForm.name) return@LaunchedEffect
+        purchaseSuppliers = runCatching {
+            purchaseRepository?.recentSuppliers(20).orEmpty()
+        }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(destination, purchaseFormState) {
+        if (
+            destination == OrderDestination.PurchaseForm.name &&
+            purchaseFormState == null
+        ) {
+            destination = OrderDestination.Purchases.name
+        }
+    }
+
     fun openNewOrder() {
         formState = CreateOrderUiState()
         formId = null
@@ -224,6 +323,51 @@ fun AndroidOrderRoute(
     fun openLogo(from: OrderDestination) {
         logoReturn = from.name
         destination = OrderDestination.Logo.name
+    }
+
+    fun openCatalog(from: OrderDestination) {
+        catalogReturn = from.name
+        destination = OrderDestination.Catalog.name
+    }
+
+    fun openPurchases(from: OrderDestination) {
+        purchaseReturn = from.name
+        destination = OrderDestination.Purchases.name
+    }
+
+    fun openNewPurchase() {
+        val today = Instant.fromEpochMilliseconds(System.currentTimeMillis())
+            .toLocalDateTime(effectiveStore.timeZone.zone)
+            .date
+        val blank = PurchaseFormState(purchasedDate = today)
+        purchaseFormId = null
+        purchaseFormState = blank
+        purchaseInitialState = blank
+        purchaseInitialPurchasedAt = null
+        purchaseSaveError = null
+        purchaseSaving = false
+        destination = OrderDestination.PurchaseForm.name
+    }
+
+    fun openSavedPurchase(id: Long) {
+        scope.launch {
+            val loaded = purchaseRepository?.load(id) ?: return@launch
+            val today = Instant.fromEpochMilliseconds(System.currentTimeMillis())
+                .toLocalDateTime(effectiveStore.timeZone.zone)
+                .date
+            val form = purchaseFormStateFor(
+                purchase = loaded,
+                today = today,
+                zone = effectiveStore.timeZone.zone,
+            )
+            purchaseFormId = id
+            purchaseFormState = form
+            purchaseInitialState = form
+            purchaseInitialPurchasedAt = loaded.purchasedAt
+            purchaseSaveError = null
+            purchaseSaving = false
+            destination = OrderDestination.PurchaseForm.name
+        }
     }
 
     fun exportRequest(formatOverride: TransferFormat = exportFormat): TransferExportRequest? {
@@ -360,9 +504,13 @@ fun AndroidOrderRoute(
                 destination = logoReturn
             }
             OrderDestination.Catalog ->
-                destination = OrderDestination.Settings.name
+                destination = catalogReturn
             OrderDestination.Payments ->
                 destination = OrderDestination.Settings.name
+            OrderDestination.Purchases ->
+                destination = purchaseReturn
+            OrderDestination.PurchaseForm ->
+                destination = OrderDestination.Purchases.name
             OrderDestination.Report ->
                 destination = OrderDestination.Home.name
             OrderDestination.Home -> Unit
@@ -379,6 +527,7 @@ fun AndroidOrderRoute(
                     darkTheme = darkTheme,
                     onOpenOrder = { id -> openSavedOrder(id) },
                     onOpenLogo = { openLogo(OrderDestination.Home) },
+                    onOpenPurchases = { openPurchases(OrderDestination.Home) },
                     onOpenReport = { destination = OrderDestination.Report.name },
                 )
                 OrderDestination.Form -> OrdersScreen(
@@ -387,7 +536,7 @@ fun AndroidOrderRoute(
                     initialState = formState,
                     initialOrderId = formId,
                     repository = repository,
-                    catalog = catalog,
+                    catalog = orderCatalog,
                     onCatalogProductSaved = { product ->
                         scope.launch { catalogRepository?.upsert(product) }
                     },
@@ -418,8 +567,9 @@ fun AndroidOrderRoute(
                     onTextChange = autosave::submitText,
                     shownText = autosave::shownText,
                     onOpenLogo = { openLogo(OrderDestination.Settings) },
-                    onOpenCatalog = { destination = OrderDestination.Catalog.name },
+                    onOpenCatalog = { openCatalog(OrderDestination.Settings) },
                     onOpenPaymentMethods = { destination = OrderDestination.Payments.name },
+                    onOpenPurchases = { openPurchases(OrderDestination.Settings) },
                     onOpenBackup = onOpenBackup,
                     onLeave = autosave::flush,
                     onDelete = {
@@ -444,7 +594,7 @@ fun AndroidOrderRoute(
                     darkTheme = darkTheme,
                     onSave = { product -> scope.launch { catalogRepository?.upsert(product) } },
                     onDelete = { id -> scope.launch { catalogRepository?.delete(id) } },
-                    onBack = { destination = OrderDestination.Settings.name },
+                    onBack = { destination = catalogReturn },
                 )
                 OrderDestination.Payments -> PaymentMethodsScreen(
                     methods = paymentMethods,
@@ -453,6 +603,89 @@ fun AndroidOrderRoute(
                     onDelete = { id -> scope.launch { paymentMethodRepository?.delete(id) } },
                     onBack = { destination = OrderDestination.Settings.name },
                 )
+                OrderDestination.Purchases -> PurchasesScreen(
+                    purchases = purchases,
+                    report = purchaseReport,
+                    period = purchasesPeriod,
+                    onPeriodChange = { purchasesPeriod = it },
+                    reportError = purchaseReportError,
+                    loadError = if (purchaseRepository == null) {
+                        "Repositori pembelian tidak tersedia"
+                    } else {
+                        null
+                    },
+                    timeZone = effectiveStore.timeZone.zone,
+                    darkTheme = darkTheme,
+                    savedTick = purchaseSavedTick,
+                    onBack = { destination = purchaseReturn },
+                    onRetry = { purchaseRetry += 1 },
+                    onAddPurchase = { openNewPurchase() },
+                    onOpenPurchase = { id -> openSavedPurchase(id) },
+                )
+                OrderDestination.PurchaseForm -> {
+                    val form = purchaseFormState
+                    if (form != null) {
+                        PurchaseFormScreen(
+                            state = form,
+                            initialState = purchaseInitialState ?: form,
+                            initialPurchasedAt = purchaseInitialPurchasedAt,
+                            catalog = catalog.orEmpty(),
+                            suppliers = purchaseSuppliers,
+                            isEditing = purchaseFormId != null,
+                            darkTheme = darkTheme,
+                            timeZone = effectiveStore.timeZone.zone,
+                            saving = purchaseSaving,
+                            saveError = purchaseSaveError,
+                            onStateChange = { updated ->
+                                purchaseFormState = updated
+                                purchaseSaveError = null
+                            },
+                            onBack = { destination = OrderDestination.Purchases.name },
+                            onOpenCatalog = {
+                                catalogReturn = OrderDestination.PurchaseForm.name
+                                destination = OrderDestination.Catalog.name
+                            },
+                            onSuggestPrice = { productId, unit, supplierKey ->
+                                val analytics = purchaseAnalyticsRepository
+                                val dbPath = reportDbPath
+                                if (analytics == null || dbPath == null) {
+                                    null
+                                } else {
+                                    analytics.suggestPriceFromDb(dbPath, productId, unit, supplierKey)
+                                }
+                            },
+                            onLoadPriceHistory = { productId, unit ->
+                                purchaseRepository?.priceHistory(productId, unit, 8).orEmpty()
+                            },
+                            onSave = { draft: PurchaseDraft ->
+                                purchaseSaving = true
+                                purchaseSaveError = null
+                                scope.launch {
+                                    runCatching {
+                                        purchaseRepository?.save(draft, purchaseFormId)
+                                            ?: error("Repositori pembelian tidak tersedia")
+                                    }.fold(
+                                        onSuccess = {
+                                            purchaseSaving = false
+                                            purchaseSavedTick += 1
+                                            purchaseFormState = null
+                                            purchaseInitialState = null
+                                            purchaseInitialPurchasedAt = null
+                                            purchaseFormId = null
+                                            destination = OrderDestination.Purchases.name
+                                        },
+                                        onFailure = { error ->
+                                            purchaseSaving = false
+                                            purchaseSaveError = error.toUserMessage(
+                                                "Pembelian gagal disimpan",
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
                 OrderDestination.Report -> ReportScreen(
                     transactions = reportState.resultOrNull?.transactions,
                     products = reportState.resultOrNull?.products,
@@ -640,6 +873,8 @@ fun AndroidOrderRoute(
             current != OrderDestination.Form &&
             current != OrderDestination.Catalog &&
             current != OrderDestination.Payments &&
+            current != OrderDestination.Purchases &&
+            current != OrderDestination.PurchaseForm &&
             current != OrderDestination.Report
         ) {
             OrderBottomBar(

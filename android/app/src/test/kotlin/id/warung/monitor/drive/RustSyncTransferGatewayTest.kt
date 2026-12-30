@@ -156,8 +156,8 @@ class RustSyncTransferGatewayTest {
         hasStore = false,
         errors = errors,
         errorsTruncated = false,
-        version = 2,
-        dbSchema = 18,
+        version = 3,
+        dbSchema = 19,
         appVersion = "0.2.15",
         exportedAt = "2026-12-28T07:00:00Z",
     )

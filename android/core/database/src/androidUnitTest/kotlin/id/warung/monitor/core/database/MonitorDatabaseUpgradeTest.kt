@@ -90,6 +90,35 @@ class MonitorDatabaseUpgradeTest {
         assertEquals((1..MonitorDatabase.VERSION).toList(), versions)
     }
 
+    @Test
+    fun upgrade_from_18_to_19_creates_purchase_tables_and_supplies_catalog_defaults() {
+        writeDatabaseAt(18, exportedSchema(18))
+        val path = context.getDatabasePath(TEST_DB)
+        SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.execSQL(
+                """
+                INSERT INTO `catalog_products` (`id`, `name`, `subtitle`, `price`,
+                    `badge_label`, `badge_color1`, `badge_color2`, `position`,
+                    `show_in_report`, `updated_at`, `updated_by`)
+                VALUES ('legacy-product', 'Gula lama', NULL, 10000, 'GL', 1, 2, 0,
+                    1, 100, 'android-a')
+                """.trimIndent(),
+            )
+        }
+
+        val database = openWithProductionMigrations()
+        try {
+            val product = runBlocking { database.catalog().find("legacy-product") }
+            assertNotNull(product)
+            assertTrue(product!!.visibleInOrder)
+            assertEquals("pcs", product.purchaseUnit)
+            assertEquals(0, runBlocking { database.purchases().count() })
+        } finally {
+            database.close()
+        }
+        context.deleteDatabase(TEST_DB)
+    }
+
     /** Starts on the same path, migrations and name production uses. */
     private fun openWithProductionMigrations(): MonitorDatabase =
         Room.databaseBuilder(context, MonitorDatabase::class.java, TEST_DB)

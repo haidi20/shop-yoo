@@ -25,14 +25,15 @@ pub use model::{
     ExportSummary, TransferAction, TransferBatch, TransferCameraProfile, TransferCatalogMeta,
     TransferCatalogProduct, TransferConflict, TransferCounts, TransferDeviceSettings,
     TransferEntry, TransferLineError, TransferOrder, TransferOrderItem, TransferPaymentMethod,
-    TransferPaymentMethodMeta, TransferPreview, TransferRow, TransferScope, TransferStoreSettings,
-    TransferSummary, TransferTableRevision, TransferTombstone,
+    TransferPaymentMethodMeta, TransferPreview, TransferPurchase, TransferPurchaseItem,
+    TransferRow, TransferScope, TransferStoreSettings, TransferSummary, TransferTableRevision,
+    TransferTombstone,
 };
 
 /// Name written in the meta line; import rejects anything else.
 pub const FORMAT_NAME: &str = "shop-yoo-data";
 /// Version of the JSONL format this build reads and writes.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// SHA-256 as lowercase hex; public so integration tests can build backups.
 #[doc(hidden)]

@@ -35,6 +35,12 @@ data class CatalogProductEntity(
     val position: Int,
     @ColumnInfo(name = "show_in_report", defaultValue = "1")
     val showInReport: Boolean = true,
+    /** Materials may be bought without being offered on the order form. */
+    @ColumnInfo(name = "visible_in_order", defaultValue = "1")
+    val visibleInOrder: Boolean = true,
+    /** Default unit shown when this product is added to a purchase. */
+    @ColumnInfo(name = "purchase_unit", defaultValue = "'pcs'")
+    val purchaseUnit: String = "pcs",
     @ColumnInfo(name = "updated_at", defaultValue = "0")
     val updatedAt: Long = 0,
     @ColumnInfo(name = "updated_by", defaultValue = "''")

@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use report_engine::transfer::{
-    export_changes, sha256_hex, ChangeExportOptions, ConflictPolicy, ConflictWinner,
-    ExportSummary, ImportSession, TransferAction, TransferRow,
+    export_changes, sha256_hex, ChangeExportOptions, ConflictPolicy, ConflictWinner, ExportSummary,
+    ImportSession, TransferAction, TransferRow,
 };
 use report_engine::CancelToken;
 use rusqlite::Connection;
@@ -285,7 +285,10 @@ fn preview_and_apply_catalog(
     db_path: &str,
     bytes: Vec<u8>,
     policy: ConflictPolicy,
-) -> (report_engine::transfer::TransferPreview, Vec<TransferAction>) {
+) -> (
+    report_engine::transfer::TransferPreview,
+    Vec<TransferAction>,
+) {
     let mut session = ImportSession::open(bytes).expect("open");
     let preview = session.preview(db_path, policy).expect("preview");
     assert_eq!(preview.counts.error, 0, "errors: {:?}", preview.errors);
@@ -320,7 +323,10 @@ fn preview_and_apply_catalog(
                 let connection = Connection::open(db_path).expect("apply db");
                 if tombstone.table == "catalog" {
                     connection
-                        .execute("DELETE FROM catalog_products WHERE id = ?1", [&tombstone.key])
+                        .execute(
+                            "DELETE FROM catalog_products WHERE id = ?1",
+                            [&tombstone.key],
+                        )
                         .expect("delete catalog");
                 }
                 connection
@@ -374,13 +380,19 @@ fn export_changes_filters_by_author_and_includes_tombstones() {
     let (bytes, _) = export_changes_bytes(&source.path(), "android-a", 500, false, false);
     let text = String::from_utf8(bytes).expect("utf8");
     assert!(text.contains("\"id\":\"p1\""));
-    assert!(!text.contains("\"id\":\"p2\""), "another device's row must not be re-uploaded");
+    assert!(
+        !text.contains("\"id\":\"p2\""),
+        "another device's row must not be re-uploaded"
+    );
     assert!(text.contains("\"type\":\"tombstone\""));
     assert!(text.contains("\"key\":\"gone\""));
 
     let (snapshot, _) = export_changes_bytes(&source.path(), "android-a", 0, false, false);
     let snapshot_text = String::from_utf8(snapshot).expect("utf8");
-    assert!(snapshot_text.contains("\"id\":\"p2\""), "snapshot includes every device");
+    assert!(
+        snapshot_text.contains("\"id\":\"p2\""),
+        "snapshot includes every device"
+    );
 }
 
 #[test]
@@ -423,7 +435,10 @@ fn lww_catalog_newer_replaces_older_skips_and_tie_breaks_by_device() {
     );
     assert_eq!(preview.counts.skip, 1);
     assert_eq!(preview.conflicts[0].winner, ConflictWinner::Local);
-    assert!(actions.is_empty(), "skipped rows are not handed to the writer");
+    assert!(
+        actions.is_empty(),
+        "skipped rows are not handed to the writer"
+    );
 
     // Same millisecond: the lexicographically newer device id wins.
     let (preview, actions) = preview_and_apply_catalog(
@@ -460,15 +475,20 @@ fn tombstone_newer_deletes_and_stale_tombstone_is_skipped() {
         tombstone_v2_file("catalog", "p1", 1500, "android-b"),
         ConflictPolicy::UpdateIfNewer,
     );
-    assert!(actions.is_empty(), "skipped tombstone is not handed to the writer");
+    assert!(
+        actions.is_empty(),
+        "skipped tombstone is not handed to the writer"
+    );
     assert_eq!(preview.counts.skip, 1);
     assert_eq!(preview.conflicts[0].winner, ConflictWinner::Local);
     assert_eq!(
         target
             .connect()
-            .query_row("SELECT COUNT(*) FROM catalog_products WHERE id = 'p1'", [], |row| {
-                row.get::<_, i64>(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM catalog_products WHERE id = 'p1'",
+                [],
+                |row| { row.get::<_, i64>(0) }
+            )
             .expect("count"),
         1
     );
@@ -483,9 +503,11 @@ fn tombstone_newer_deletes_and_stale_tombstone_is_skipped() {
     let connection = target.connect();
     assert_eq!(
         connection
-            .query_row("SELECT COUNT(*) FROM catalog_products WHERE id = 'p1'", [], |row| {
-                row.get::<_, i64>(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM catalog_products WHERE id = 'p1'",
+                [],
+                |row| { row.get::<_, i64>(0) }
+            )
             .expect("count"),
         0
     );
@@ -504,10 +526,8 @@ fn tombstone_newer_deletes_and_stale_tombstone_is_skipped() {
 #[test]
 fn order_v2_uses_uid_and_rewrites_local_id() {
     let target = Fixture::new("order-uid");
-    let mut first = ImportSession::open(order_v2_file(
-        "uid-1", 55, 10000, NOW, "android-a",
-    ))
-    .expect("open");
+    let mut first =
+        ImportSession::open(order_v2_file("uid-1", 55, 10000, NOW, "android-a")).expect("open");
     let first_preview = first
         .preview(&target.path(), ConflictPolicy::UpdateIfNewer)
         .expect("preview");
@@ -528,10 +548,9 @@ fn order_v2_uses_uid_and_rewrites_local_id() {
         .expect("simulate Room insert");
     drop(connection);
 
-    let mut session = ImportSession::open(order_v2_file(
-        "uid-1", 88, 20000, NOW + 2_000, "android-b",
-    ))
-    .expect("open");
+    let mut session =
+        ImportSession::open(order_v2_file("uid-1", 88, 20000, NOW + 2_000, "android-b"))
+            .expect("open");
     let preview = session
         .preview(&target.path(), ConflictPolicy::UpdateIfNewer)
         .expect("preview");
@@ -572,7 +591,9 @@ fn random_lww_history_matches_reference_rule() {
     let devices = ["android-a", "android-b", "android-c"];
     let mut state: u64 = 0x5EED_2026_1228;
     let mut next = || {
-        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (state >> 24) as u32
     };
     let mut best: Option<(i64, String, String)> = None;

@@ -19,6 +19,8 @@ import id.warung.monitor.core.TransferOrderItem as FfiOrderItem
 import id.warung.monitor.core.TransferPaymentMethod as FfiPaymentMethod
 import id.warung.monitor.core.TransferPaymentMethodMeta as FfiPaymentMethodMeta
 import id.warung.monitor.core.TransferPreview as FfiPreview
+import id.warung.monitor.core.TransferPurchase as FfiPurchase
+import id.warung.monitor.core.TransferPurchaseItem as FfiPurchaseItem
 import id.warung.monitor.core.TransferRow as FfiRow
 import id.warung.monitor.core.TransferStoreSettings as FfiStoreSettings
 import id.warung.monitor.core.TransferSummary as FfiSummary
@@ -56,6 +58,8 @@ import id.warung.monitor.feature.order.domain.TransferOrderItem
 import id.warung.monitor.feature.order.domain.TransferPaymentMethod
 import id.warung.monitor.feature.order.domain.TransferPaymentMethodMeta
 import id.warung.monitor.feature.order.domain.TransferPreview
+import id.warung.monitor.feature.order.domain.TransferPurchase
+import id.warung.monitor.feature.order.domain.TransferPurchaseItem
 import id.warung.monitor.feature.order.domain.TransferRow
 import id.warung.monitor.feature.order.domain.TransferStoreSettings
 import id.warung.monitor.feature.order.domain.TransferSummary
@@ -76,6 +80,7 @@ class RustTransferEngine : TransferEngine {
             orders = preview.orders.toInt(),
             items = preview.items.toInt(),
             products = preview.products.toInt(),
+            purchases = preview.purchases.toInt(),
             estimatedBytes = preview.estimatedBytes.toLong(),
         )
     }
@@ -231,6 +236,8 @@ private fun FfiPreview.toDomain(): TransferPreview = TransferPreview(
     counts = counts.toDomain(),
     orders = orders.toInt(),
     items = items.toInt(),
+    purchases = purchases.toInt(),
+    purchaseItems = purchaseItems.toInt(),
     catalog = catalog.toInt(),
     paymentMethods = paymentMethods.toInt(),
     hasStore = hasStore,
@@ -286,6 +293,8 @@ private fun FfiSummary.toDomain(): TransferSummary = TransferSummary(
 
 private fun FfiRow.toDomain(): TransferRow = when (this) {
     is FfiRow.Order -> TransferRow.Order(row.toDomain())
+    is FfiRow.Purchase -> TransferRow.Purchase(row.toDomain())
+    is FfiRow.PurchaseItem -> TransferRow.PurchaseItem(row.toDomain())
     is FfiRow.CatalogProduct -> TransferRow.CatalogProduct(row.toDomain())
     is FfiRow.CatalogMeta -> TransferRow.CatalogMeta(row.toDomain())
     is FfiRow.PaymentMethod -> TransferRow.PaymentMethod(row.toDomain())
@@ -340,8 +349,39 @@ private fun FfiCatalogProduct.toDomain(): TransferCatalogProduct = TransferCatal
     badgeColor2 = badgeColor2,
     position = position,
     showInReport = showInReport,
+    visibleInOrder = visibleInOrder,
+    purchaseUnit = purchaseUnit,
     updatedAt = updatedAt,
     deviceId = deviceId,
+)
+
+private fun FfiPurchase.toDomain(): TransferPurchase = TransferPurchase(
+    id = id,
+    uid = uid,
+    supplierName = supplierName,
+    purchasedAt = purchasedAt,
+    itemsTotal = itemsTotal,
+    shippingIdr = shippingIdr,
+    discountIdr = discountIdr,
+    totalIdr = totalIdr,
+    paidIdr = paidIdr,
+    note = note,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deviceId = deviceId,
+)
+
+private fun FfiPurchaseItem.toDomain(): TransferPurchaseItem = TransferPurchaseItem(
+    id = id,
+    purchaseId = purchaseId,
+    purchaseUid = purchaseUid,
+    productId = productId,
+    name = name,
+    unit = unit,
+    qtyMilli = qtyMilli,
+    unitPrice = unitPrice,
+    subtotal = subtotal,
+    position = position,
 )
 
 private fun FfiCatalogMeta.toDomain(): TransferCatalogMeta =

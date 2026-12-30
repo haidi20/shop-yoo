@@ -85,7 +85,7 @@ private class RustCancelHandle(val token: FfiReportCancelToken) : ReportCancelHa
  * Runs one FFI call: the binding's own error is translated first, every
  * other failure goes through the shared [reportGuard].
  */
-private inline fun <T> reportCall(block: () -> T): T = try {
+internal inline fun <T> reportCall(block: () -> T): T = try {
     block()
 } catch (error: FfiReportError.Cancelled) {
     throw ReportCancelled()
@@ -100,14 +100,14 @@ fun FfiReportError.userMessage(): String = when (this) {
     is FfiReportError.InvalidZone -> "Zona waktu tidak dikenal"
     is FfiReportError.InvalidRange -> "Rentang tanggal tidak valid"
     is FfiReportError.RangeTooLong -> "Rentang terlalu panjang, perkecil rentangnya"
-    is FfiReportError.Cancelled -> "Perhitungan laporan dibatalkan"
-    is FfiReportError.Overflow -> "Angka laporan terlalu besar"
+    is FfiReportError.Cancelled -> "Perhitungan dibatalkan"
+    is FfiReportError.Overflow -> "Angka terlalu besar"
     is FfiReportError.Internal -> "Terjadi kesalahan internal"
-    is FfiReportError.DatabaseUnavailable -> "Data pesanan tidak bisa dibaca"
+    is FfiReportError.DatabaseUnavailable -> "Data tidak bisa dibaca"
     is FfiReportError.UnsupportedSchema -> "Perbarui aplikasi"
     is FfiReportError.DatabaseBusy -> "Data sedang dipakai, coba lagi"
-    is FfiReportError.MalformedRow -> "Data pesanan rusak"
-    is FfiReportError.PageLimitReached -> "Terlalu banyak pesanan, perkecil rentangnya"
+    is FfiReportError.MalformedRow -> "Data rusak"
+    is FfiReportError.PageLimitReached -> "Terlalu banyak data, perkecil rentangnya"
 }
 
 internal fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
@@ -116,6 +116,7 @@ internal fun ReportPeriod.toFfi(): FfiPeriod = FfiPeriod(
         ReportPreset.Week -> FfiPreset.WEEK
         ReportPreset.Month -> FfiPreset.MONTH
         ReportPreset.Range -> FfiPreset.RANGE
+        ReportPreset.All -> FfiPreset.ALL
     },
     startEpochDay = startEpochDay,
     endEpochDay = endEpochDay,
