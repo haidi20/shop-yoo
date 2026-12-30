@@ -344,7 +344,10 @@ private fun ReceiveTab(
         is LanReceiveState.Ready -> {
             SectionTitle("Pratinjau dari ${state.source.ifBlank { "HP pengirim" }}", colors)
             PreviewCounts(state.preview, colors)
-            PolicyChooser(policy, colors, onPolicyChange)
+            // None of these choices writes anything: each one only re-runs
+            // the Rust preview. Disabling them while an import runs keeps
+            // the casher from changing the policy behind the running batch.
+            PolicyChooser(policy, colors, enabled = !importing, onChange = onPolicyChange)
             PrimaryButton(
                 text = if (importing) "Mengimpor..." else "Impor sekarang",
                 enabled = !importing && canImport(state.preview),
@@ -436,6 +439,7 @@ private fun CountRow(label: String, value: Int, colors: OrderColors) {
 private fun PolicyChooser(
     policy: TransferConflictPolicy,
     colors: OrderColors,
+    enabled: Boolean,
     onChange: (TransferConflictPolicy) -> Unit,
 ) {
     SectionTitle("Bila data sudah ada", colors)
@@ -451,13 +455,14 @@ private fun PolicyChooser(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onChange(value) }
+                    .clickable(enabled = enabled) { onChange(value) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(
                     selected = policy == value,
                     onClick = { onChange(value) },
+                    enabled = enabled,
                     colors = RadioButtonDefaults.colors(selectedColor = colors.accent),
                 )
                 Text(label, color = colors.textPrimary, fontSize = 13.sp)
