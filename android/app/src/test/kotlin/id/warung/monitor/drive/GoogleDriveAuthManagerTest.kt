@@ -316,6 +316,26 @@ class GoogleDriveAuthManagerTest {
     }
 
     @Test
+    fun authorizationStateIsRandomUrlSafeAndLongEnough() {
+        val first = newAuthorizationState()
+        val second = newAuthorizationState()
+
+        assertTrue("state was only ${first.length} chars", first.length >= 43)
+        assertTrue(first, first.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+        assertFalse(first == second)
+    }
+
+    @Test
+    fun authorizationStateMustEchoTheValueThisSessionSent() {
+        assertTrue(authorizationStateMatches("abc123", "abc123"))
+        assertFalse(authorizationStateMatches("abc123", "other"))
+        assertFalse(authorizationStateMatches("abc123", null))
+        assertFalse(authorizationStateMatches(null, "abc123"))
+        assertFalse(authorizationStateMatches("", ""))
+        assertFalse(authorizationStateMatches(null, null))
+    }
+
+    @Test
     fun completeAuthorizationReturnsCancelledWhenTheUserBacksOut() = runTest {
         val auth = manager { error("no request expected") }
 

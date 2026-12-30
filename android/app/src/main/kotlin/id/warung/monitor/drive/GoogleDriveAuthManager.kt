@@ -25,6 +25,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.security.SecureRandom
+import java.util.Base64
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
@@ -32,6 +34,20 @@ import net.openid.appauth.AuthorizationService
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.CodeVerifierUtil
 import net.openid.appauth.ResponseTypeValues
+
+/** Random, URL-safe OAuth `state` value (256 bits, no padding). */
+internal fun newAuthorizationState(random: SecureRandom = SecureRandom()): String {
+    val bytes = ByteArray(32).also(random::nextBytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
+
+/**
+ * True only when the authorization response echoes the `state` this session
+ * sent. A missing expected state means no flow is in progress, so the response
+ * is refused instead of being exchanged with a stale PKCE verifier.
+ */
+internal fun authorizationStateMatches(expected: String?, actual: String?): Boolean =
+    !expected.isNullOrBlank() && expected == actual
 
 /** Token seam used by the Drive REST client and its tests. */
 interface DriveAccessTokenProvider {
@@ -80,6 +96,7 @@ class GoogleDriveAuthManager(
     private var accessTokenExpiresAt: Long = 0L
     private var pendingVerifier: String? = null
     private var pendingRedirectUri: Uri? = null
+    private var pendingState: String? = null
 
     fun isConfigured(): Boolean = clientId.isNotBlank() && redirectScheme.isNotBlank()
 
@@ -100,6 +117,7 @@ class GoogleDriveAuthManager(
         if (!isConfigured()) return null
         val redirectUri = redirectUri()
         val verifier = CodeVerifierUtil.generateRandomCodeVerifier()
+        val state = newAuthorizationState()
         val request = AuthorizationRequest.Builder(
             AuthorizationServiceConfiguration(
                 AUTH_ENDPOINT.toUri(),
@@ -117,14 +135,17 @@ class GoogleDriveAuthManager(
             )
             .setPrompt(AuthorizationRequest.Prompt.CONSENT)
             .setCodeVerifier(verifier)
+            .setState(state)
             .build()
         pendingVerifier = verifier
         pendingRedirectUri = redirectUri
+        pendingState = state
         return try {
             authService.getAuthorizationRequestIntent(request)
         } catch (_: RuntimeException) {
             pendingVerifier = null
             pendingRedirectUri = null
+            pendingState = null
             null
         }
     }
@@ -135,8 +156,10 @@ class GoogleDriveAuthManager(
     ): GoogleDriveConnectResult {
         val verifier = pendingVerifier
         val redirectUri = pendingRedirectUri ?: redirectUri()
+        val expectedState = pendingState
         pendingVerifier = null
         pendingRedirectUri = null
+        pendingState = null
         if (resultCode != Activity.RESULT_OK || data == null) {
             return GoogleDriveConnectResult.Cancelled
         }
@@ -146,6 +169,11 @@ class GoogleDriveAuthManager(
         }
         val response = AuthorizationResponse.fromIntent(data)
             ?: return GoogleDriveConnectResult.Failed("Login Google gagal")
+        // CSRF guard: an authorization response from another request (or a
+        // crafted intent) must not be exchanged with this session's verifier.
+        if (!authorizationStateMatches(expectedState, response.state)) {
+            return GoogleDriveConnectResult.Failed("Login Google tidak cocok, coba lagi")
+        }
         val code = response.authorizationCode?.takeIf { it.isNotBlank() }
             ?: return GoogleDriveConnectResult.Failed("Login Google gagal")
         if (verifier.isNullOrBlank()) {
