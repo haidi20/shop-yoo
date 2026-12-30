@@ -649,3 +649,31 @@ Belum dijalankan di perangkat.
 Bukti: `:feature:order:testDebugUnitTest` (413 test), `:app:testDebugUnitTest`
 (423 test), `:app:lintDebug`, dan `:app:assembleDebug` (APK 102 MiB, versi 74 /
 0.2.68) hijau pada 2026-12-30.
+
+## 30. Guard lifecycle, batas impor, sampel logo, dan state OAuth (2026-12-30)
+
+- Koleksi Flow di `AndroidOrderRoute`, `HomeOrdersScreen`, dan
+  `OrderHistoryScreen` pindah dari `collectAsState` ke
+  `collectAsStateWithLifecycle`, jadi query Room berhenti saat layar tidak
+  aktif. Modul `feature:order` kini mendeklarasikan
+  `androidx.lifecycle:lifecycle-runtime-compose` secara eksplisit.
+- Impor dari pemilih file dibatasi 2 GiB sambil menyalin, bukan setelah file
+  masuk cache: `copyImportTo` di `data/ImportFileCopy.kt` menghentikan stream
+  yang melebihi `MAX_IMPORT_BYTES` (batas yang sama dengan
+  `report-engine::transfer`), sehingga provider dokumen yang tidak pernah
+  selesai tidak bisa memenuhi disk. Lima test di `ImportFileCopyTest`.
+- Logo toko di-decode dengan `inSampleSize` setelah membaca bounds
+  (`LogoImage.decodeSampled`), bukan decode penuh lalu diperkecil. Foto 12 MP
+  tidak lagi mengalokasikan puluhan MB sebelum turun ke 480 px.
+- Alur OAuth Google Drive kini mengirim `state` acak 256-bit dan menolak
+  respons yang tidak mengembalikan nilai yang sama
+  (`authorizationStateMatches`), menutup CSRF/penyuntikan intent pada callback
+  Authorization Code + PKCE. AppAuth 0.11.1 tidak menyediakan generator state,
+  jadi nilainya dibuat sendiri dengan `SecureRandom`.
+
+Bukti: `./gradlew test` (debug + release) 0 gagal; `:app:testDebugUnitTest`
+423 test; `:feature:order:testDebugUnitTest` 418 test; `:app:lintDebug` 0 error
+/ 42 warning (semua pin versi dependensi); `:app:assembleDebug` hijau (versi 76
+/ 0.2.70). Jank scroll picker dan perilaku impor/logo pada perangkat fisik
+**belum diverifikasi**: emulator sedang dipakai proses lain, dan tidak ada
+perangkat ADB lain.
