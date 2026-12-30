@@ -40,6 +40,11 @@ kotlin {
             implementation(libs.androidx.exifinterface)
             implementation(libs.androidx.activity.compose)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.ktor.server.core)
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.server.status.pages)
         }
 
         androidUnitTest.dependencies {
@@ -50,6 +55,8 @@ kotlin {
             implementation(libs.androidx.room.runtime)
             implementation(libs.androidx.compose.ui.test.junit4)
             implementation(libs.androidx.compose.ui.test.manifest)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.okhttp)
         }
 
         iosTest.dependencies {

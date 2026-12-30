@@ -1,0 +1,412 @@
+package id.warung.monitor.feature.order.net
+
+import id.warung.monitor.feature.order.data.MAX_IMPORT_BYTES
+import id.warung.monitor.feature.order.data.ReportTransferRepository
+import id.warung.monitor.feature.order.domain.ImportSession
+import id.warung.monitor.feature.order.domain.LanPairingState
+import id.warung.monitor.feature.order.domain.LanTransferProtocol
+import id.warung.monitor.feature.order.domain.LanWire
+import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferFailure
+import id.warung.monitor.feature.order.domain.TransferPreview
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.cio.CIO
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.header
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** What the "Terima" screen shows while the listener runs. */
+sealed interface LanReceiveState {
+    /** Waiting for the sender; [code] is displayed large. */
+    data class Waiting(val code: String, val expiresAtMillis: Long) : LanReceiveState
+
+    /** A body is being copied into the cache. */
+    data object Uploading : LanReceiveState
+
+    /** Rust accepted the file; the cashier chooses the policy and imports. */
+    data class Ready(
+        val preview: TransferPreview,
+        val policy: TransferConflictPolicy,
+        val source: String,
+    ) : LanReceiveState
+
+    /** The import finished; the token is revoked and the code is used up. */
+    data class Done(
+        val insert: Int,
+        val update: Int,
+        val skip: Int,
+        val error: Int,
+    ) : LanReceiveState
+
+    /** The last attempt failed; the sender may retry without re-pairing. */
+    data class Failed(val message: String) : LanReceiveState
+
+    /** Too many wrong codes or the screen left; the listener is gone. */
+    data object Closed : LanReceiveState
+}
+
+/**
+ * HTTP receiver of the LAN transfer, alive only while the "Terima" screen is
+ * open.
+ *
+ * The server owns no business rule. The body is capped at 2 GiB while it is
+ * copied, Rust `report-engine` verifies the footer checksum and computes the
+ * preview, and Room writes the approved batches. What lives here is the
+ * envelope: pairing, the single-use token, and one pending upload.
+ */
+class LanReceiveServer(
+    private val repository: ReportTransferRepository,
+    private val dbPath: String,
+    private val pairing: LanPairingState,
+    private val hello: () -> LanWire.Hello,
+    private val cacheDir: File,
+    private val host: String = "0.0.0.0",
+) {
+
+    /** A verified upload waiting for the cashier's "Impor". */
+    class PendingUpload(
+        val preview: TransferPreview,
+        val policy: TransferConflictPolicy,
+        val source: String,
+        val file: File,
+        val session: ImportSession,
+    )
+
+    private val mutableState = MutableStateFlow<LanReceiveState>(LanReceiveState.Closed)
+    private val lock = Any()
+    private var server: EmbeddedServer<*, *>? = null
+    private var pending: PendingUpload? = null
+
+    val state: StateFlow<LanReceiveState> = mutableState.asStateFlow()
+
+    /** The port actually bound; 0 until [start] finishes. */
+    var port: Int = 0
+        private set
+
+    /** Binds a random port, shows a fresh code, and answers requests. */
+    suspend fun start(): Int {
+        val created = embeddedServer(CIO, host = host, port = 0) { installRoutes() }
+        created.start(wait = false)
+        server = created
+        port = created.engine.resolvedConnectors().first().port
+        newCode()
+        return port
+    }
+
+    suspend fun stop() {
+        pairing.close()
+        synchronized(lock) {
+            pending?.let(::releaseLocked)
+            pending = null
+        }
+        server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+        server = null
+        mutableState.value = LanReceiveState.Closed
+    }
+
+    /** The upload the cashier may import now; null when nothing is waiting. */
+    fun pendingUpload(): PendingUpload? = synchronized(lock) { pending }
+
+    /** Deletes the cache file and closes the Rust session after an import. */
+    fun release(upload: PendingUpload) = synchronized(lock) {
+        if (pending === upload) pending = null
+        releaseLocked(upload)
+    }
+
+    /** Publishes the import tally; the token is spent and cannot upload again. */
+    fun markDone(insert: Int, update: Int, skip: Int, error: Int) = synchronized(lock) {
+        pairing.revoke()
+        mutableState.value = LanReceiveState.Done(insert, update, skip, error)
+    }
+
+    fun markFailed(message: String) {
+        mutableState.value = LanReceiveState.Failed(message)
+    }
+
+    /** Issues a fresh code and resets the attempt counter. */
+    fun newCode() {
+        val snapshot = pairing.issueCode()
+        mutableState.value = LanReceiveState.Waiting(snapshot.code, snapshot.expiresAtMillis)
+    }
+
+    private fun releaseLocked(upload: PendingUpload) {
+        runCatching { upload.session.close() }
+        upload.file.delete()
+    }
+
+    private fun Application.installRoutes() {
+        routing {
+            get(LanTransferProtocol.PATH_HELLO) {
+                call.respondText(
+                    text = LanWire.helloJson(hello()),
+                    contentType = ContentType.Application.Json,
+                )
+            }
+
+            post(LanTransferProtocol.PATH_PAIR) {
+                val body = call.receiveChannel().readBodyString(PAIR_BODY_LIMIT)
+                val code = body?.let { LanWire.readStringField(it, "code") }
+                if (code == null) {
+                    call.respondError(
+                        HttpStatusCode.BadRequest,
+                        LanWire.ERROR_WRONG_CODE,
+                        "Kode tidak terbaca",
+                    )
+                    return@post
+                }
+                when (val result = pairing.pair(code)) {
+                    is LanPairingState.PairResult.Paired -> call.respondText(
+                        text = LanWire.pairResponseJson(
+                            LanWire.PairResponse(result.token, result.expiresAtMillis),
+                        ),
+                        contentType = ContentType.Application.Json,
+                    )
+                    is LanPairingState.PairResult.Wrong -> call.respondError(
+                        HttpStatusCode.Unauthorized,
+                        LanWire.ERROR_WRONG_CODE,
+                        "Kode salah, sisa ${result.attemptsLeft} percobaan",
+                    )
+                    LanPairingState.PairResult.Expired -> call.respondError(
+                        HttpStatusCode.Gone,
+                        LanWire.ERROR_CODE_EXPIRED,
+                        "Kode sudah kedaluwarsa, ketik kode baru di HP penerima",
+                    )
+                    LanPairingState.PairResult.Closed -> {
+                        mutableState.value = LanReceiveState.Closed
+                        call.respondError(
+                            HttpStatusCode.Forbidden,
+                            LanWire.ERROR_LISTENER_CLOSED,
+                            "Terlalu banyak percobaan, buka ulang layar Terima",
+                        )
+                    }
+                }
+            }
+
+            post(LanTransferProtocol.PATH_IMPORT) {
+                if (!authorized(call)) return@post
+                if (synchronized(lock) { pending } != null) {
+                    call.respondError(
+                        HttpStatusCode.Conflict,
+                        LanWire.ERROR_BUSY,
+                        "Masih ada berkas yang menunggu impor",
+                    )
+                    return@post
+                }
+                val length = call.request.contentLength()
+                if (length == null) {
+                    call.respondError(
+                        HttpStatusCode.LengthRequired,
+                        LanWire.ERROR_BAD_FILE,
+                        "Ukuran berkas tidak diketahui",
+                    )
+                    return@post
+                }
+                if (length > MAX_IMPORT_BYTES) {
+                    call.respondError(
+                        HttpStatusCode.PayloadTooLarge,
+                        LanWire.ERROR_TOO_LARGE,
+                        "Berkas lebih dari 2 GB",
+                    )
+                    return@post
+                }
+                if (!pairing.claimUpload()) {
+                    call.respondError(
+                        HttpStatusCode.Unauthorized,
+                        LanWire.ERROR_UNAUTHORIZED,
+                        "Sesi sudah dipakai, pasangkan ulang",
+                    )
+                    return@post
+                }
+                val policy = LanTransferProtocol.conflictPolicyFromHeader(
+                    call.request.headers[LanTransferProtocol.HEADER_POLICY],
+                )
+                val source = call.request.headers[LanTransferProtocol.HEADER_SOURCE]
+                    ?.take(SOURCE_MAX_LENGTH)
+                    ?.filterNot { it.isISOControl() }
+                    .orEmpty()
+                mutableState.value = LanReceiveState.Uploading
+                val file = File.createTempFile("lan-in-", ".jsonl", cacheDir)
+                val received = copyBody(call, file)
+                if (received == null) {
+                    file.delete()
+                    pairing.clearUpload()
+                    showWaiting()
+                    return@post
+                }
+                if (received != length) {
+                    file.delete()
+                    pairing.clearUpload()
+                    mutableState.value =
+                        LanReceiveState.Failed("Kiriman terputus, ulangi dari HP pengirim")
+                    call.respondError(
+                        HttpStatusCode.BadRequest,
+                        LanWire.ERROR_BAD_FILE,
+                        "Kiriman terputus, ulangi dari HP pengirim",
+                    )
+                    return@post
+                }
+                val failure = openPending(file, policy, source)
+                if (failure != null) {
+                    call.respondError(
+                        HttpStatusCode.UnprocessableEntity,
+                        failure.code,
+                        failure.message,
+                    )
+                    return@post
+                }
+                val preview = synchronized(lock) { pending }?.preview
+                    ?: return@post
+                call.respondText(
+                    text = LanWire.previewJson(LanWire.previewOf(preview)),
+                    contentType = ContentType.Application.Json,
+                )
+            }
+
+            get(LanTransferProtocol.PATH_IMPORT_PREVIEW) {
+                if (!authorized(call)) return@get
+                val upload = synchronized(lock) { pending }
+                if (upload == null) {
+                    call.respondError(
+                        HttpStatusCode.NotFound,
+                        LanWire.ERROR_BAD_FILE,
+                        "Belum ada berkas yang diunggah",
+                    )
+                    return@get
+                }
+                call.respondText(
+                    text = LanWire.previewJson(LanWire.previewOf(upload.preview)),
+                    contentType = ContentType.Application.Json,
+                )
+            }
+        }
+    }
+
+    /** Copies the body with the same 2 GiB cap the file-import path uses. */
+    private suspend fun copyBody(call: ApplicationCall, file: File): Long? {
+        var copied = 0L
+        val buffer = ByteArray(COPY_BUFFER)
+        try {
+            val channel = call.receiveChannel()
+            file.outputStream().use { output ->
+                while (true) {
+                    val read = channel.readAvailable(buffer, 0, buffer.size)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    copied += read
+                    if (copied > MAX_IMPORT_BYTES) {
+                        call.respondError(
+                            HttpStatusCode.PayloadTooLarge,
+                            LanWire.ERROR_TOO_LARGE,
+                            "Berkas lebih dari 2 GB",
+                        )
+                        return null
+                    }
+                    output.write(buffer, 0, read)
+                }
+            }
+            return copied
+        } catch (error: Exception) {
+            mutableState.value = LanReceiveState.Failed("Kiriman terputus, ulangi dari HP pengirim")
+            return null
+        }
+    }
+
+    /** Opens the file in Rust and previews it; null on success. */
+    private suspend fun openPending(
+        file: File,
+        policy: TransferConflictPolicy,
+        source: String,
+    ): LanWire.ErrorResponse? {
+        val session = try {
+            repository.openImport(file.absolutePath)
+                ?: throw TransferFailure("Mesin laporan tidak tersedia")
+        } catch (error: Exception) {
+            file.delete()
+            pairing.clearUpload()
+            val message = error.message ?: "Berkas tidak bisa dibaca"
+            mutableState.value = LanReceiveState.Failed(message)
+            return LanWire.ErrorResponse(LanWire.ERROR_BAD_FILE, message)
+        }
+        val preview = try {
+            repository.preview(session, dbPath, policy)
+        } catch (error: Exception) {
+            runCatching { session.close() }
+            file.delete()
+            pairing.clearUpload()
+            val message = error.message ?: "Berkas tidak bisa dibaca"
+            mutableState.value = LanReceiveState.Failed(message)
+            return LanWire.ErrorResponse(LanWire.ERROR_BAD_FILE, message)
+        }
+        synchronized(lock) {
+            pending = PendingUpload(preview, policy, source, file, session)
+        }
+        mutableState.value = LanReceiveState.Ready(preview, policy, source)
+        return null
+    }
+
+    private suspend fun authorized(call: ApplicationCall): Boolean {
+        if (pairing.authorize(call.request.headers[LanTransferProtocol.HEADER_AUTHORIZATION])) {
+            return true
+        }
+        call.respondError(
+            HttpStatusCode.Unauthorized,
+            LanWire.ERROR_UNAUTHORIZED,
+            "Sesi tidak berlaku, pasangkan ulang",
+        )
+        return false
+    }
+
+    private fun showWaiting() {
+        val snapshot = pairing.snapshot()
+        mutableState.value = LanReceiveState.Waiting(snapshot.code, snapshot.expiresAtMillis)
+    }
+
+    private companion object {
+        const val COPY_BUFFER = 64 * 1024
+        const val PAIR_BODY_LIMIT = 512
+        const val SOURCE_MAX_LENGTH = 64
+    }
+}
+
+private suspend fun ApplicationCall.respondError(
+    status: HttpStatusCode,
+    code: String,
+    message: String,
+) {
+    response.header(LanTransferProtocol.HEADER_ERROR, code)
+    respondText(
+        text = LanWire.errorJson(LanWire.ErrorResponse(code, message)),
+        contentType = ContentType.Application.Json,
+        status = status,
+    )
+}
+
+/** Reads at most [limit] bytes as UTF-8; null when the body is longer. */
+private suspend fun ByteReadChannel.readBodyString(limit: Int): String? {
+    val buffer = ByteArray(256)
+    val out = ByteArrayOutputStream()
+    while (true) {
+        val read = readAvailable(buffer, 0, buffer.size)
+        if (read < 0) break
+        if (read == 0) continue
+        if (out.size() + read > limit) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toString(Charsets.UTF_8.name())
+}

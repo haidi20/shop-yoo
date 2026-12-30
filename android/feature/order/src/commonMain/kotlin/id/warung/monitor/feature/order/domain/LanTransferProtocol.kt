@@ -45,6 +45,9 @@ object LanTransferProtocol {
     /** Free-form sender label shown in the receiver log, e.g. `kirim`. */
     const val HEADER_SOURCE: String = "X-Shopyoo-Source"
 
+    /** Machine-readable error code echoed beside the JSON body. */
+    const val HEADER_ERROR: String = "X-Shopyoo-Error"
+
     /** The code shown on the receiver screen; exactly six ASCII digits. */
     const val CODE_LENGTH: Int = 6
 
