@@ -80,7 +80,7 @@ class LanReceiveServer(
 ) {
 
     /** A verified upload waiting for the cashier's "Impor". */
-    class PendingUpload(
+    data class PendingUpload(
         val preview: TransferPreview,
         val policy: TransferConflictPolicy,
         val source: String,
@@ -120,6 +120,21 @@ class LanReceiveServer(
         mutableState.value = LanReceiveState.Closed
     }
 
+    /**
+     * Non-suspending teardown used from a Compose `onDispose`, where the
+     * composition scope is already cancelled and a suspend call cannot run.
+     */
+    fun shutdown() {
+        pairing.close()
+        synchronized(lock) {
+            pending?.let(::releaseLocked)
+            pending = null
+        }
+        server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+        server = null
+        mutableState.value = LanReceiveState.Closed
+    }
+
     /** The upload the cashier may import now; null when nothing is waiting. */
     fun pendingUpload(): PendingUpload? = synchronized(lock) { pending }
 
@@ -137,6 +152,32 @@ class LanReceiveServer(
 
     fun markFailed(message: String) {
         mutableState.value = LanReceiveState.Failed(message)
+    }
+
+    /**
+     * Recomputes the preview under a new conflict policy.
+     *
+     * Only the preview changes: the file, the session, and the token stay
+     * untouched. On failure the pending upload is released and the screen
+     * shows the error, because a half-validated session must not be imported.
+     */
+    suspend fun repreview(policy: TransferConflictPolicy): TransferPreview? {
+        val upload = synchronized(lock) { pending } ?: return null
+        val preview = try {
+            repository.preview(upload.session, dbPath, policy)
+        } catch (error: Exception) {
+            release(upload)
+            pairing.revoke()
+            mutableState.value = LanReceiveState.Failed(
+                error.message ?: "Berkas tidak bisa dibaca",
+            )
+            return null
+        }
+        synchronized(lock) {
+            if (pending === upload) pending = upload.copy(preview = preview, policy = policy)
+        }
+        mutableState.value = LanReceiveState.Ready(preview, policy, upload.source)
+        return preview
     }
 
     /** Issues a fresh code and resets the attempt counter. */

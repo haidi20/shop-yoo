@@ -222,6 +222,22 @@ class StoreSettingsScreenTest {
     }
 
     @Test
+    fun lan_row_opens_the_transfer_screen() {
+        var opened = 0
+        composeRule.setContent {
+            StoreSettingsScreen(
+                settings = StoreSettings(),
+                onChange = {},
+                onOpenLanTransfer = { opened += 1 },
+            )
+        }
+
+        composeRule.onNodeWithTag("settings-lan-row").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun purchases_row_opens_the_purchase_screen() {
         var opened = 0
         composeRule.setContent {

@@ -75,6 +75,7 @@ private enum class OrderDestination {
     Purchases,
     PurchaseForm,
     Report,
+    Lan,
 }
 
 /**
@@ -517,6 +518,8 @@ fun AndroidOrderRoute(
                 destination = OrderDestination.Purchases.name
             OrderDestination.Report ->
                 destination = OrderDestination.Home.name
+            OrderDestination.Lan ->
+                destination = OrderDestination.Settings.name
             OrderDestination.Home -> Unit
         }
     }
@@ -575,6 +578,7 @@ fun AndroidOrderRoute(
                     onOpenPaymentMethods = { destination = OrderDestination.Payments.name },
                     onOpenPurchases = { openPurchases(OrderDestination.Settings) },
                     onOpenBackup = onOpenBackup,
+                    onOpenLanTransfer = { destination = OrderDestination.Lan.name },
                     onLeave = autosave::flush,
                     onDelete = {
                         autosave.cancel()
@@ -699,6 +703,15 @@ fun AndroidOrderRoute(
                         )
                     }
                 }
+                OrderDestination.Lan -> LanTransferRoute(
+                    repository = transferRepository,
+                    dbPath = reportDbPath,
+                    exportRequest = { exportRequest() },
+                    storeName = effectiveStore.name,
+                    appVersion = appVersion,
+                    darkTheme = darkTheme,
+                    onBack = { destination = OrderDestination.Settings.name },
+                )
                 OrderDestination.Report -> ReportScreen(
                     transactions = reportState.resultOrNull?.transactions,
                     products = reportState.resultOrNull?.products,
@@ -888,7 +901,8 @@ fun AndroidOrderRoute(
             current != OrderDestination.Payments &&
             current != OrderDestination.Purchases &&
             current != OrderDestination.PurchaseForm &&
-            current != OrderDestination.Report
+            current != OrderDestination.Report &&
+            current != OrderDestination.Lan
         ) {
             OrderBottomBar(
                 colors = if (darkTheme) DarkOrderColors else LightOrderColors,

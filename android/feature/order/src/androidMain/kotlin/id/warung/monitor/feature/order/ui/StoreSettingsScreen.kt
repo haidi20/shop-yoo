@@ -21,17 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,6 +112,7 @@ fun StoreSettingsScreen(
     onOpenPaymentMethods: () -> Unit = {},
     onOpenPurchases: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
+    onOpenLanTransfer: () -> Unit = {},
     onLeave: () -> Unit = {},
     onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -261,6 +263,15 @@ fun StoreSettingsScreen(
                     subtitle = "Sync antar-HP dan backup terjadwal ke Google Drive",
                     tag = "settings-google-drive-row",
                     onClick = onOpenBackup,
+                )
+                SettingsLinkRow(
+                    colors = colors,
+                    icon = Icons.Filled.Wifi,
+                    iconTint = colors.accent,
+                    title = "Pindahkan data ke HP lain",
+                    subtitle = "Kirim lewat Wi-Fi lokal, tanpa internet",
+                    tag = "settings-lan-row",
+                    onClick = onOpenLanTransfer,
                 )
             }
         }

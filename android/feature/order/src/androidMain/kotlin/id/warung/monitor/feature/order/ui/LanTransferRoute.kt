@@ -1,0 +1,343 @@
+package id.warung.monitor.feature.order.ui
+
+import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import id.warung.monitor.feature.order.data.ImportOutcome
+import id.warung.monitor.feature.order.data.ReportTransferRepository
+import id.warung.monitor.feature.order.domain.LanPairingState
+import id.warung.monitor.feature.order.domain.LanTransferProtocol
+import id.warung.monitor.feature.order.domain.LanWire
+import id.warung.monitor.feature.order.domain.TransferConflictPolicy
+import id.warung.monitor.feature.order.domain.TransferExportRequest
+import id.warung.monitor.feature.order.domain.toUserMessage
+import id.warung.monitor.feature.order.net.AndroidLanDiscovery
+import id.warung.monitor.feature.order.net.LanReceiveServer
+import id.warung.monitor.feature.order.net.LanReceiveState
+import id.warung.monitor.feature.order.net.LanSendController
+import java.security.SecureRandom
+import kotlinx.coroutines.launch
+
+/**
+ * Stateful shell of "Pindahkan data".
+ *
+ * Owns the two long-lived workers for this screen only: the sender controller
+ * (export + upload) and, while the Terima tab is open, the Ktor receiver with
+ * its NSD registration. Both are torn down on dispose, so the listener never
+ * outlives the screen. The screen itself stays stateless.
+ */
+@Composable
+fun LanTransferRoute(
+    repository: ReportTransferRepository?,
+    dbPath: String?,
+    exportRequest: () -> TransferExportRequest?,
+    storeName: String,
+    appVersion: String,
+    darkTheme: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    var tab by rememberSaveable { mutableStateOf(LanTab.Kirim) }
+    var onlyCurrentPeriod by rememberSaveable { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var policy by remember { mutableStateOf(TransferConflictPolicy.UpdateIfNewer) }
+    var receiveState by remember { mutableStateOf<LanReceiveState>(LanReceiveState.Closed) }
+
+    val discovery = remember(context.applicationContext) {
+        AndroidLanDiscovery(context.applicationContext)
+    }
+    val sendController = remember(repository, dbPath) {
+        repository?.let {
+            LanSendController(
+                repository = it,
+                cacheDir = context.cacheDir,
+                exportRequest = exportRequest,
+                appVersion = appVersion,
+            )
+        }
+    }
+    val sendState by (sendController?.state ?: remember {
+        kotlinx.coroutines.flow.MutableStateFlow(
+            id.warung.monitor.feature.order.domain.LanSendState.Idle(),
+        )
+    }).collectAsState()
+
+    // The receiver needs the same repository; without it the Terima tab can
+    // only explain that the report engine is unavailable.
+    val pairing = remember(repository) {
+        LanPairingState(
+            now = System::currentTimeMillis,
+            newCode = ::newPairingCode,
+            newToken = ::newSessionToken,
+        )
+    }
+    val receiveServer = remember(repository, dbPath) {
+        if (repository == null || dbPath == null) {
+            null
+        } else {
+            LanReceiveServer(
+                repository = repository,
+                dbPath = dbPath,
+                pairing = pairing,
+                hello = {
+                    LanWire.Hello(
+                        name = storeName.ifBlank { "Warung" },
+                        model = Build.MODEL.orEmpty(),
+                        appVersion = appVersion,
+                    )
+                },
+                cacheDir = context.cacheDir,
+            )
+        }
+    }
+    var receiveAddress by remember { mutableStateOf<String?>(null) }
+    var confirmReplace by remember { mutableStateOf(false) }
+
+    // The listener is bound to the Terima tab: leaving it stops NSD and the
+    // server, revokes the token, and deletes any file still waiting.
+    LaunchedEffect(tab, receiveServer) {
+        if (tab != LanTab.Terima || receiveServer == null) return@LaunchedEffect
+        val port = receiveServer.start()
+        val address = discovery.localIpv4()
+        receiveAddress = if (address == null) "Port $port" else "$address:$port"
+        val advertised = discovery.register(
+            instanceName = id.warung.monitor.feature.order.domain.LanDiscovery.instanceName(
+                storeName = storeName,
+                model = Build.MODEL.orEmpty(),
+                sessionId = newSessionId(),
+            ),
+            port = port,
+        )
+        if (advertised == null) {
+            receiveState = LanReceiveState.Failed(
+                "Penemuan otomatis tidak aktif. Ketik $receiveAddress di HP pengirim.",
+            )
+        }
+    }
+    // Mirror the server state into the screen only while Terima is visible.
+    DisposableEffect(tab, receiveServer) {
+        val server = receiveServer
+        val subscription = if (tab == LanTab.Terima && server != null) {
+            scope.launch { server.state.collect { receiveState = it } }
+        } else {
+            null
+        }
+        onDispose {
+            subscription?.cancel()
+            if (tab == LanTab.Terima) {
+                discovery.unregister()
+                receiveAddress = null
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = false
+            discovery.unregister()
+            sendController?.close()
+            // Leaving the screen must not leave a listener or a cache file
+            // behind; shutdown is non-suspending so it survives scope cancel.
+            receiveServer?.shutdown()
+        }
+    }
+
+    fun runImport(
+        server: LanReceiveServer,
+        pending: LanReceiveServer.PendingUpload,
+        chosenPolicy: TransferConflictPolicy,
+    ) {
+        val repo = repository ?: return
+        importing = true
+        scope.launch {
+            try {
+                val outcome = repo.import(
+                    session = pending.session,
+                    singleTransaction = chosenPolicy == TransferConflictPolicy.ReplaceAll,
+                )
+                when (outcome) {
+                    is ImportOutcome.Finished -> {
+                        val summary = outcome.summary
+                        server.release(pending)
+                        server.markDone(
+                            insert = summary.insert,
+                            update = summary.update,
+                            skip = summary.skip,
+                            error = summary.error,
+                        )
+                    }
+                    is ImportOutcome.Cancelled -> server.markFailed("Impor dibatalkan")
+                }
+            } catch (error: Exception) {
+                server.markFailed(error.toUserMessage("Gagal menyimpan data"))
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    LanTransferScreen(
+        tab = tab,
+        send = sendState,
+        receive = receiveState,
+        receiveAddress = receiveAddress,
+        receivePolicy = policy,
+        importing = importing,
+        onlyCurrentPeriod = onlyCurrentPeriod,
+        darkTheme = darkTheme,
+        onTabChange = { next ->
+            tab = next
+            if (next == LanTab.Terima) {
+                if (receiveServer == null) {
+                    receiveState = LanReceiveState.Failed("Mesin laporan tidak tersedia")
+                }
+            } else {
+                scope.launch { receiveServer?.stop() }
+                receiveState = LanReceiveState.Closed
+                discovery.unregister()
+                receiveAddress = null
+            }
+        },
+        onBack = onBack,
+        onSearch = {
+            scope.launch { sendController?.discover(discovery) }
+        },
+        onSelectPeer = { sendController?.select(it) },
+        onManualAddress = { sendController?.useManualAddress(it) },
+        onCodeChange = { sendController?.updateCode(it) },
+        onConnect = {
+            val state = sendState
+            if (state is id.warung.monitor.feature.order.domain.LanSendState.Paired) {
+                scope.launch {
+                    sendController?.send(state.peer, state.typedCode, onlyCurrentPeriod)
+                }
+            }
+        },
+        onOnlyCurrentPeriodChange = { onlyCurrentPeriod = it },
+        onCancelSend = {
+            // A cancel during export stops Rust; afterwards it only resets
+            // the screen, because the upload cannot be resumed.
+            sendController?.cancel()
+            sendController?.backToPeers()
+        },
+        onReceiveNewCode = {
+            scope.launch {
+                receiveServer?.let { server ->
+                    if (server.port == 0) {
+                        val port = server.start()
+                        val address = discovery.localIpv4()
+                        receiveAddress = if (address == null) "Port $port" else "$address:$port"
+                    } else {
+                        server.newCode()
+                    }
+                }
+            }
+        },
+        onPolicyChange = { chosen ->
+            policy = chosen
+            // Re-preview against the new policy without writing anything.
+            scope.launch { receiveServer?.repreview(chosen) }
+        },
+        onImport = {
+            val server = receiveServer ?: return@LanTransferScreen
+            val pending = server.pendingUpload() ?: return@LanTransferScreen
+            // ReplaceAll deletes local rows, so it runs only after an explicit
+            // second confirmation; every other policy imports immediately.
+            if (pending.policy == TransferConflictPolicy.ReplaceAll) {
+                confirmReplace = true
+            } else {
+                runImport(server, pending, policy)
+            }
+        },
+        modifier = modifier,
+    )
+
+    if (confirmReplace) {
+        ReplaceAllDialog(
+            darkTheme = darkTheme,
+            onConfirm = {
+                confirmReplace = false
+                val server = receiveServer
+                val pending = server?.pendingUpload()
+                if (server != null && pending != null) {
+                    runImport(server, pending, TransferConflictPolicy.ReplaceAll)
+                }
+            },
+            onDismiss = { confirmReplace = false },
+        )
+    }
+}
+
+/** Confirms the destructive "Ganti semua" import before it runs. */
+@Composable
+private fun ReplaceAllDialog(
+    darkTheme: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = if (darkTheme) DarkOrderColors else LightOrderColors
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.card,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = { androidx.compose.material3.Text("Ganti semua data?") },
+        text = {
+            androidx.compose.material3.Text(
+                "Data pesanan, katalog, dan pembelian di HP ini yang tidak ada di kiriman " +
+                    "akan dihapus. Tindakan ini tidak bisa dibatalkan.",
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("lan-replace-confirm"),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD32F2F),
+                    contentColor = Color.White,
+                ),
+            ) { androidx.compose.material3.Text("Ganti semua") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("lan-replace-cancel"),
+            ) { androidx.compose.material3.Text("Batal") }
+        },
+    )
+}
+
+private fun newPairingCode(): String {
+    val random = SecureRandom()
+    return buildString {
+        repeat(LanTransferProtocol.CODE_LENGTH) { append(random.nextInt(10)) }
+    }
+}
+
+private fun newSessionToken(): String {
+    val bytes = ByteArray(LanTransferProtocol.TOKEN_BITS / 8)
+    SecureRandom().nextBytes(bytes)
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun newSessionId(): String {
+    val bytes = ByteArray(3)
+    SecureRandom().nextBytes(bytes)
+    return bytes.joinToString("") { "%02x".format(it) }
+}
