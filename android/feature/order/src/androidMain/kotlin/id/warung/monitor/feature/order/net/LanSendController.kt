@@ -46,6 +46,8 @@ class LanSendController(
     private val exportRequest: () -> TransferExportRequest?,
     private val appVersion: String,
     private val client: HttpClient = defaultClient(),
+    /** Test seam: opens the cache file the export writes to. */
+    private val exportCache: (File) -> LanExportCache = { LanExportCache(it) },
 ) {
 
     private val mutableState = MutableStateFlow<LanSendState>(LanSendState.Idle())
@@ -58,11 +60,20 @@ class LanSendController(
     suspend fun discover(discovery: AndroidLanDiscovery) {
         val current = mutableState.value
         mutableState.value = LanSendState.Idle(searching = true)
-        val peers = discovery.discover { peer ->
-            val state = mutableState.value
-            if (state is LanSendState.Idle) {
-                mutableState.value = state.copy(peers = state.peers + peer)
+        val peers = try {
+            discovery.discover { peer ->
+                val state = mutableState.value
+                if (state is LanSendState.Idle) {
+                    mutableState.value = state.copy(peers = state.peers + peer)
+                }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // NSD can fail below the API layer (dead system service, multicast
+            // refused). Treat it as "not found" so the manual address stays
+            // usable instead of crashing the composition.
+            emptyList()
         }
         mutableState.value = if (peers.isEmpty()) {
             LanSendState.Idle(
@@ -153,7 +164,7 @@ class LanSendController(
         cancelHandle = handle
         mutableState.value = LanSendState.Exporting(peer)
         val export = try {
-            LanExportCache(cacheDir).prepare(repository, request, handle)
+            exportCache(cacheDir).prepare(repository, request, handle)
         } catch (error: Exception) {
             mutableState.value = if (error is TransferCancelled) {
                 paired.copy(connecting = false)
@@ -167,6 +178,13 @@ class LanSendController(
         prepared = export
         try {
             upload(peer, token, export)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // A dropped Wi-Fi, a closed receiver, or a dead socket arrives
+            // here as an exception; it must land on the screen, not escape
+            // the composition scope and crash the app.
+            mutableState.value = LanSendState.Failed(peer, connectionMessage(error))
         } finally {
             export.delete()
             prepared = null
