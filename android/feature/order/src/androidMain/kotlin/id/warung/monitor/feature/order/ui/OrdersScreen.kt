@@ -106,6 +106,8 @@ import id.warung.monitor.feature.order.domain.instantOnDay
 import id.warung.monitor.feature.order.domain.normalizePhoneTo62
 import id.warung.monitor.feature.order.domain.parseOrderInstant
 import id.warung.monitor.feature.order.domain.sanitizeQtyInput
+import id.warung.monitor.feature.order.domain.saturatingAdd
+import id.warung.monitor.feature.order.domain.saturatingMultiply
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -857,7 +859,7 @@ private fun SelectedOrderItemRow(
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Text(
-                    text = formatIdr(item.product.price * item.qty),
+                    text = formatIdr(saturatingMultiply(item.product.price, item.qty.toLong())),
                     color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
@@ -1261,7 +1263,9 @@ private fun AddItemsSheetContent(
         }
     }
     fun qtyOf(productId: String): Int = qtyMap[productId]?.toIntOrNull() ?: 0
-    val sheetSubtotal = catalog.sumOf { prod -> qtyOf(prod.id) * prod.price }
+    val sheetSubtotal = catalog.fold(0L) { total, prod ->
+        saturatingAdd(total, saturatingMultiply(prod.price, qtyOf(prod.id).toLong()))
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()

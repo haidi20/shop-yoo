@@ -61,7 +61,9 @@ data class HomeStats(
                     day = "${day.day.toString().padStart(2, '0')}/" +
                         day.month.number.toString().padStart(2, '0'),
                     orderCount = dayPoints.size,
-                    revenue = dayPoints.sumOf { it.grandTotal },
+                    revenue = dayPoints.fold(0L) { total, point ->
+                        saturatingAdd(total, point.grandTotal)
+                    },
                 )
             }
         }

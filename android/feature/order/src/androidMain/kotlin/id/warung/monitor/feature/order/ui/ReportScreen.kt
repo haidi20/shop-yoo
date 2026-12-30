@@ -71,6 +71,7 @@ import id.warung.monitor.feature.order.domain.dateFromPickerMillis
 import id.warung.monitor.feature.order.domain.datePickerMillis
 import id.warung.monitor.feature.order.domain.formatAmount
 import id.warung.monitor.feature.order.domain.formatIdr
+import id.warung.monitor.feature.order.domain.saturatingAdd
 import id.warung.monitor.feature.order.domain.formatIndonesianClock
 import id.warung.monitor.feature.order.domain.formatIndonesianDay
 import id.warung.monitor.feature.order.domain.formatIndonesianDayMonth
@@ -486,7 +487,11 @@ private fun TransactionReportContent(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = formatIdr(dayRevenue[date] ?: rows.sumOf { it.grandTotal }),
+                                text = formatIdr(
+                                    dayRevenue[date] ?: rows.fold(0L) { total, row ->
+                                        saturatingAdd(total, row.grandTotal)
+                                    },
+                                ),
                                 color = colors.textSecondary,
                                 fontSize = 13.sp,
                             )

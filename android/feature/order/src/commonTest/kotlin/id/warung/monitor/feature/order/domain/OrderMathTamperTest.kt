@@ -110,4 +110,40 @@ class OrderMathTamperTest {
     fun decreasing_an_absent_product_changes_nothing() {
         assertEquals(state, state.decrease("tidak-ada"))
     }
+
+    @Test
+    fun a_line_whose_price_times_qty_overflows_clamps_instead_of_wrapping() {
+        val expensive = bulat.copy(price = Long.MAX_VALUE / 2)
+        val capped = CreateOrderUiState(
+            selectedItems = listOf(
+                OrderItem(expensive, MAX_QTY),
+                OrderItem(bulat, 1),
+            ),
+        )
+
+        assertEquals(Long.MAX_VALUE, capped.itemsSubtotal)
+        assertEquals(Long.MAX_VALUE, capped.grandTotal)
+
+        val withShipping = capped.copy(shippingIdr = "1000")
+        assertEquals(Long.MAX_VALUE, withShipping.grandTotal)
+    }
+
+    @Test
+    fun a_tax_rate_above_one_hundred_percent_cannot_overflow_the_total() {
+        val highTax = state.copy(taxPercent = "1000000000")
+
+        assertTrue(highTax.taxValue > 0L)
+        assertTrue(highTax.grandTotal >= highTax.taxValue)
+        assertEquals(Long.MAX_VALUE, highTax.copy(taxPercent = "1e308").taxValue)
+    }
+
+    @Test
+    fun the_saturating_helpers_never_wrap_past_long_max() {
+        assertEquals(Long.MAX_VALUE, saturatingMultiply(Long.MAX_VALUE / 2, 3))
+        assertEquals(0L, saturatingMultiply(0, Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE, saturatingAdd(Long.MAX_VALUE, 1))
+        assertEquals(0L, saturatingSub(10, 10))
+        assertEquals(0L, saturatingSub(10, 11))
+        assertEquals(5L, saturatingSub(10, 5))
+    }
 }

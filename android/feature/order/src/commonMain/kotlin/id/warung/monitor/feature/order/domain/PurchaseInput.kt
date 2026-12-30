@@ -87,6 +87,16 @@ fun purchaseSubtotal(qtyMilli: Long, unitPrice: Long): Long {
 fun saturatingAdd(left: Long, right: Long): Long =
     if (right > Long.MAX_VALUE - left) Long.MAX_VALUE else left + right
 
+/** Subtracts a non-negative rupiah amount and clamps the result at zero. */
+fun saturatingSub(left: Long, right: Long): Long =
+    if (right <= 0L) left else if (left <= right) 0L else left - right
+
+/** Multiplies two non-negative rupiah factors without wrapping past [Long.MAX_VALUE]. */
+fun saturatingMultiply(left: Long, right: Long): Long {
+    if (left <= 0L || right <= 0L) return 0L
+    return if (left > Long.MAX_VALUE / right) Long.MAX_VALUE else left * right
+}
+
 fun isCanonicalPurchaseUnit(unit: String): Boolean = unit in CANONICAL_UNIT_SET
 
 /**

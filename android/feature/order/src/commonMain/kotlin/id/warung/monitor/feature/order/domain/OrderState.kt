@@ -73,7 +73,9 @@ data class CreateOrderUiState(
     val showPaymentModal: Boolean = false,
 ) {
     val itemsSubtotal: Long
-        get() = selectedItems.sumOf { it.product.price * it.qty }
+        get() = selectedItems.fold(0L) { total, item ->
+            saturatingAdd(total, saturatingMultiply(item.product.price, item.qty.toLong()))
+        }
 
     val activeSubtotal: Long
         get() = if (mode == OrderScreenMode.ChargeWithoutCatalog) {
@@ -90,13 +92,23 @@ data class CreateOrderUiState(
 
     val taxValue: Long
         get() {
-            val afterDiscount = (activeSubtotal - discountValue).coerceAtLeast(0L)
-            val pct = taxPercent.replace(",", ".").toDoubleOrNull() ?: 0.0
-            return ((afterDiscount * pct) / 100.0).toLong()
+            val afterDiscount = saturatingSub(activeSubtotal, discountValue)
+            val percent = taxPercent.replace(",", ".").toDoubleOrNull() ?: 0.0
+            if (!percent.isFinite() || percent <= 0.0) return 0L
+            val fraction = (percent / 100.0).takeIf { it.isFinite() } ?: return Long.MAX_VALUE
+            val raw = afterDiscount.toDouble() * fraction
+            return when {
+                raw >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
+                raw <= 0.0 -> 0L
+                else -> raw.toLong()
+            }
         }
 
     val grandTotal: Long
-        get() = (activeSubtotal - discountValue + shippingValue + taxValue).coerceAtLeast(0L)
+        get() {
+            val afterDiscount = saturatingSub(activeSubtotal, discountValue)
+            return saturatingAdd(saturatingAdd(afterDiscount, shippingValue), taxValue)
+        }
 
     val canSendOrder: Boolean
         get() = if (mode == OrderScreenMode.ChargeWithoutCatalog) {

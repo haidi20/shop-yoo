@@ -118,7 +118,7 @@ fun buildOrderText(
                 itemReceiptLine(
                     qty = item.qty,
                     unitPrice = item.product.price,
-                    total = item.product.price * item.qty,
+                    total = saturatingMultiply(item.product.price, item.qty.toLong()),
                 ),
             )
         }
