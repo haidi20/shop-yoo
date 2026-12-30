@@ -1,6 +1,7 @@
 # Perencanaan UI/UX: Fitur Pembelian Penjual ke Pemasok
 
-Status: **perencanaan**, belum diimplementasikan. Tanggal: 2026-12-21.
+Status: **diimplementasikan** (2026-12-30); dokumen ini tetap menjadi acuan
+keputusan. Tanggal rancangan: 2026-12-21.
 Dokumen ini merancang fitur **Pembelian** (belanja bahan/barang dari pemasok)
 untuk aplikasi `shopyoo`: penempatan menu, alur layar, state, UI detail, model
 data, pembagian kerja Rust vs Kotlin, integrasi laporan, sampai rencana uji.
@@ -101,8 +102,8 @@ baru; data lama yang pemasoknya kosong tetap dibaca dan ditampilkan.
 | Isi otomatis harga | Harga terakhir dari pemasok yang sama; bila kosong, pakai harga terakhir dari pemasok lain (boleh diubah) |
 | Qty | Desimal maksimal 3 angka di belakang koma, disimpan sebagai `qty_milli` |
 | Logika angka | Hitung subtotal & ringkasan di Rust; Kotlin hanya state form + render |
-| Skema DB | Room v18 (`purchases`, `purchase_items`, kolom turunan `supplier_key`, index `(product_id, unit)`); `MAX_SCHEMA` Rust ikut naik ke 18 |
-| Export/import | `purchases` + `purchase_items` masuk paket "Data warung", `FORMAT_VERSION` naik |
+| Skema DB | Room v19 (`purchases`, `purchase_items`, kolom turunan `supplier_key`, index `(product_id, unit)`); `MAX_SCHEMA` Rust ikut naik ke 19 |
+| Export/import | `purchases` + `purchase_items` masuk paket "Data warung"; `FORMAT_VERSION` 3 |
 
 ## 2. Definisi dan ruang lingkup
 
@@ -1014,7 +1015,7 @@ Contoh yang wajib jadi test:
 
 ## 8. Model data
 
-### 8.1 Room v18
+### 8.1 Room v19
 
 Dua entity baru, mengikuti gaya `OrderEntity`/`OrderItemEntity` (snapshot, bukan
 join yang bisa berubah):
@@ -1156,11 +1157,11 @@ angka lebih besar; UI cukup menampilkan "Lunas").
 
 ### 8.3 Migrasi
 
-- `MonitorDatabase.VERSION` 17 -> 18.
-- `MIGRATION_17_18`: `CREATE TABLE` + `CREATE INDEX` persis seperti di atas,
+- `MonitorDatabase.VERSION` 18 -> 19.
+- `MIGRATION_18_19`: `CREATE TABLE` + `CREATE INDEX` persis seperti di atas,
   ditambah dua `ALTER TABLE catalog_products` (§8.1a).
 - Schema export ikut ditulis ulang (`exportSchema = true` sudah aktif).
-- `rust-core/report-engine/src/db.rs`: `MAX_SCHEMA` 17 -> 18 pada task yang sama
+- `rust-core/report-engine/src/db.rs`: `MAX_SCHEMA` 18 -> 19 pada task yang sama
   (aturan `AGENTS.md` §4 butir 6). `MIN_SCHEMA` tetap 8.
 - Tidak ada perubahan pada `orders` dan `order_items`. `catalog_products` hanya
   bertambah dua kolom dengan default, jadi baris lama otomatis valid.
@@ -1367,7 +1368,7 @@ filternya `paid_idr < total_idr`, jadi SQLite memindai tabel. Untuk warung,
 jumlah baris pembelian masih ribuan, jadi ini tetap cepat (target di bawah
 10 ms). Kalau nanti terbukti lambat pada data besar, tambah partial index
 `purchases(total_idr, paid_idr) WHERE paid_idr < total_idr` di migrasi
-berikutnya, bukan sekarang, supaya v18 tetap kecil.
+berikutnya, bukan sekarang, supaya migrasi v19 tetap kecil.
 
 **Perhatian pada pesan error.** `user_message()` di `core-ffi/src/report.rs`
 saat ini mengembalikan teks khusus laporan, misalnya
@@ -1490,7 +1491,7 @@ Perubahan pada `docs/laporan-import-export.md` yang harus dieksekusi:
 | Cakupan "Data warung" | tambah `purchases` + `purchase_items` |
 | Urutan tulis | `purchases` sebelum `purchase_items` (FK) |
 | Urutan hapus saat restore | `purchase_items` dulu, lalu `purchases` |
-| `FORMAT_VERSION` | 1 -> 2 |
+| `FORMAT_VERSION` | 1 -> 3 (v2 untuk sync; v3 menambah pembelian) |
 | Import file versi 2 di app lama | ditolak: "File dibuat aplikasi versi lebih baru" |
 | Import file versi 1 di app baru | diterima, pembelian kosong (bukan error) |
 | Ringkasan preview | tambah baris "Pembelian: N" |
@@ -1638,7 +1639,7 @@ di HP. Export/import dan kartu Home masuk fase 2.
 
 | # | Pekerjaan | Estimasi |
 | --- | --- | --- |
-| 1 | Room v18: entity, DAO, migrasi (termasuk dua kolom baru katalog), schema export, `MAX_SCHEMA` Rust 18 | 40 mnt |
+| 1 | Room v19: entity, DAO, migrasi (termasuk dua kolom baru katalog), schema export, `MAX_SCHEMA` Rust 19 | 40 mnt |
 | 2 | `PurchaseInput.kt` + test JVM murni (qty desimal, subtotal, status) | 25 mnt |
 | 3 | Layar daftar ringkas: kartu ringkasan + daftar + empty/loading/error, periode default bulan ini | 30 mnt |
 | 4 | Form: tanggal, **pemasok wajib** (+ pesan validasi), sheet pilih dari katalog **single-select tanpa pencarian**, biaya lain, dibayar, simpan | 45 mnt |
@@ -1670,13 +1671,13 @@ Total versi penuh: 175 + 155 = 330 menit (5 jam 30 menit).
 Urutan potong yang aman bila waktu mepet, dari yang paling boleh ditunda:
 
 1. `2c` dan `4c` (isi otomatis harga): kirim form dengan harga manual dulu.
-   Kolom `supplier_key` dan dua kolom katalog tetap dibuat di migrasi v18
+   Kolom `supplier_key` dan dua kolom katalog tetap dibuat di migrasi v19
    supaya tidak perlu migrasi tambahan nanti.
 2. `3b` (chip periode): default bulan ini sudah cukup untuk MVP.
 3. `6b` (baris Pengaturan): pintu masuk dari header Home sudah ada.
 
-Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, export/import
-(`FORMAT_VERSION` 2), stok sederhana, lampiran foto nota.
+Fase 2 (setelah MVP terpakai): kartu Home, tab Laporan, stok sederhana,
+lampiran foto nota. Export/import pembelian sudah ikut `FORMAT_VERSION` 3.
 
 ## 14. Risiko dan hal yang perlu diputuskan pemilik
 
@@ -1713,9 +1714,9 @@ Keputusan yang masih terbuka dan sebaiknya dikonfirmasi pemilik produk:
 
 ## 15. Checklist implementasi
 
-- [ ] `PurchaseEntity`, `PurchaseItemEntity`, `PurchaseWithItems`, `PurchaseDao`
-      + `MIGRATION_17_18` + `VERSION = 18`.
-- [ ] `rust-core/report-engine/src/db.rs` `MAX_SCHEMA = 18`; test schema.
+- [x] `PurchaseEntity`, `PurchaseItemEntity`, `PurchaseWithItems`, `PurchaseDao`
+      + `MIGRATION_18_19` + `VERSION = 19`.
+- [x] `rust-core/report-engine/src/db.rs` `MAX_SCHEMA = 19`; test schema.
 - [ ] `PurchaseInput.kt`: sanitasi qty desimal, subtotal, status bayar,
       validasi diskon, validasi `Pemasok wajib diisi`.
 - [ ] `normalizeSupplierKey` + daftar satuan kanonik dipakai bersama oleh form,

@@ -1,6 +1,7 @@
 # Perencanaan: Import (Upsert) dan Export di Menu Laporan
 
-Status: format v2 (2026-12-28) selaras dengan sinkronisasi Google Drive.
+Status: format v3 (2026-12-30); v3 menambah pembelian pemasok di atas format
+v2 yang dipakai sinkronisasi Google Drive. Import tetap menerima v1 dan v2.
 Menemani `docs/laporan-ux.md` dan `docs/report-rust-db-plan.md`.
 
 ## 1. Keputusan
@@ -46,11 +47,13 @@ Aturan tegas:
 
 ## 3. Cakupan data
 
-Room v17 punya 12 entity. Paket default dan opsional:
+Room v19 menyimpan data warung berikut. Paket default dan opsional:
 
 ### Paket "Data warung" (default, selalu ikut)
 
 - `orders` + `order_items` - pesanan, item, diskon, ongkir, pajak, total.
+- `purchases` + `purchase_items` - pembelian ke pemasok, utang, dan snapshot
+  harga per satuan.
 - `catalog_products` + `catalog_meta` - katalog termasuk `show_in_report`.
 - `payment_methods` + `payment_method_meta` - metode bayar.
 - `store_settings` - nama toko, telepon, TikTok, zona waktu, `show_logo`.
@@ -159,18 +162,20 @@ product_id;nama;badge;qty;omzet
 1;Pempek bulat;PB;12;960000
 ```
 
-### 5.2 JSONL (kanonik, format v2)
+### 5.2 JSONL (kanonik, format v3)
 
 UTF-8 tanpa BOM, satu objek JSON per baris, urutan baris:
 `meta` -> `store` -> `catalog`/`catalog_meta` -> `payment_method`/
 `payment_method_meta` -> (opsional `device_settings`, `camera_profile`,
-`table_config_revision`) -> `order` (item inline) -> `tombstone` -> `footer`.
+`table_config_revision`) -> `purchase` -> `purchase_item` -> `order`
+(item inline) -> `tombstone` -> `footer`. Header pembelian selalu ditulis
+sebelum item-itemnya karena item merujuk `purchase_id`/`purchase_uid`.
 
 ```json
-{"type":"meta","format":"shop-yoo-data","version":2,"db_schema":18,
+{"type":"meta","format":"shop-yoo-data","version":3,"db_schema":19,
  "app_version":"1.4.2 (12)","exported_at":"2026-12-19T08:00:00Z",
  "device_id":"android-7f3a...",
- "scope":["orders","catalog","payment_methods","store_settings"]}
+ "scope":["orders","purchases","catalog","payment_methods","store_settings"]}
 {"type":"store","row":{"id":1,"name":"Cemilin Pempek","phone":"...",
  "tiktok":"...","show_phone":true,"show_tiktok":false,
  "time_zone":"Asia/Makassar","show_logo":true,
@@ -181,6 +186,14 @@ UTF-8 tanpa BOM, satu objek JSON per baris, urutan baris:
  "updated_at":1797681600000,"device_id":"android-7f3a..."}}
 {"type":"payment_method","row":{"id":"p1","name":"Tunai","position":0,
  "updated_at":1797681600000,"device_id":"android-7f3a..."}}
+{"type":"purchase","row":{"id":9,"uid":"p-9f1c...","supplier_name":"Toko Sinar",
+ "purchased_at":1797681600000,"items_total":42500,"shipping_idr":1000,
+ "discount_idr":0,"total_idr":43500,"paid_idr":20000,"note":"gula",
+ "created_at":1797681600000,"updated_at":1797681605000,
+ "device_id":"android-7f3a..."}}
+{"type":"purchase_item","row":{"id":1,"purchase_id":9,"purchase_uid":"p-9f1c...",
+ "product_id":"1","name":"Gula pasir","unit":"kg","qty_milli":2500,
+ "unit_price":17000,"subtotal":42500,"position":0}}
 {"type":"order","row":{"id":123,"uid":"1f2e...","customer_name":"Ani",
  "customer_phone":"","date_text":"19/12/2026","mode":"Dine-in",
  "payment_method":"Tunai","instructions":"","discount_idr":"0",
@@ -192,21 +205,27 @@ UTF-8 tanpa BOM, satu objek JSON per baris, urutan baris:
   "subtitle":null,"price":80000,"qty":1,"badge_label":"PB","position":0}]}
 {"type":"tombstone","table":"catalog","key":"cat-lama",
  "deleted_at":1797681700000,"device_id":"android-7f3a..."}
-{"type":"footer","lines":5,"sha256":"<hash baris meta..order>"}
+{"type":"footer","lines":8,"sha256":"<hash baris meta..tombstone>"}
 ```
 
 Aturan format:
 
-- `version` adalah versi format (terbaru **2**) dan yang menentukan cara
-  parse; import tetap menerima file `version` 1 lama. `db_schema`
+- `version` adalah versi format (terbaru **3**) dan yang menentukan cara
+  parse; import tetap menerima file `version` 1 dan 2. `db_schema`
   hanya informasi diagnostik (dipakai untuk peringatan).
-- Baris v2 membawa `updated_at` dan `device_id` (perangkat penulis terakhir);
-  order membawa `uid` global UUID. Tombstone membawa `table`, `key`
+- Baris v2/v3 membawa `updated_at` dan `device_id` (perangkat penulis
+  terakhir); order dan pembelian membawa `uid` global UUID. Tombstone membawa
+  `table`, `key`
   (`orders` = uid, `catalog`/`payment_methods` = id, `store` = `1`),
   `deleted_at`, dan `device_id`.
-- Snapshot backup memakai format v2 yang sama, menyertakan tombstone dan
+- Snapshot backup memakai format v3 yang sama, menyertakan tombstone dan
   (opsional) kamera/revisi meja. File incremental Google Drive memakai writer
   yang sama dengan filter `updated_at`/`deleted_at >= kursor`.
+- Baris `purchase`/`purchase_item` hanya ada di v3. `purchase_uid` adalah
+  identitas lintas perangkat; `supplier_key` **tidak** ditulis ke file dan
+  dihitung ulang dari `supplier_name` saat import. Header dan semua item satu
+  pembelian selalu berada dalam satu batch, jadi import yang berhenti di
+  antara batch tidak menghapus rincian pembelian yang sudah diganti.
 - Uang selalu integer rupiah; timestamp epoch millis + teks lokal.
 - `logo` disimpan base64 di baris `store` hanya bila dicentang.
 - Checksum SHA-256 dihitung Rust atas semua baris sebelum `footer`.
@@ -295,8 +314,9 @@ Pilihan transaksi:
 
 ## 8. Identitas dan aturan upsert
 
-- Kunci: order memakai `uid` UUID (Room v18; baris lama di-backfill saat
-  migrasi), katalog/metode bayar memakai primary key, setelan toko `1`.
+- Kunci: order dan pembelian memakai `uid` UUID (Room v18/v19; baris lama
+  di-backfill saat migrasi), katalog/metode bayar memakai primary key,
+  setelan toko `1`.
 - `orders.id` tetap ID lokal untuk laporan/relasi Room; `id` autoincrement
   tidak dipakai sebagai identitas lintas perangkat.
 - LWW: `(updated_at, device_id)`; tombstone yang lebih baru menghapus baris,
@@ -384,7 +404,17 @@ Total MVP: ± 4,5 jam.
 
 ## 14. Status implementasi
 
-### 14.1 Pembaruan 2026-12-28 (format v2 + sinkronisasi)
+### 14.1 Pembaruan 2026-12-30 (format v3 + pembelian)
+
+- Format JSONL naik ke **v3** menambahkan `purchase`/`purchase_item`; import
+  tetap menerima v1 dan v2. File v2 yang membawa baris pembelian ditolak
+  dengan pesan versi 3, jadi tidak ada data separuh terbaca.
+- Room naik ke **v19** (`purchases`, `purchase_items`, `visible_in_order`,
+  `purchase_unit`); `MAX_SCHEMA` Rust = 19.
+- Batch import mengelompokkan satu pembelian dan seluruh itemnya supaya
+  penggantian header tidak pernah menghapus rincian lebih dulu.
+
+### 14.2 Pembaruan 2026-12-28 (format v2 + sinkronisasi)
 
 - Format JSONL naik ke **v2** (`uid`, `updated_at`, `device_id`, tombstone,
   meta `device_id`); import kompatibel dengan v1.
@@ -392,7 +422,7 @@ Total MVP: ± 4,5 jam.
 - `export_changes`/snapshot backup disiapkan untuk Google Drive sync.
 Detail keputusan ada di `docs/backup-google-drive-plan.md` dan ADR 0012.
 
-### 14.2 Implementasi awal (2026-12-19)
+### 14.3 Implementasi awal (2026-12-19)
 
 Sudah dikerjakan:
 

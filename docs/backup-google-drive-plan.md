@@ -4,7 +4,8 @@ Status: P0-P5 selesai di kode 2026-12-28; verifikasi akun Google nyata, sync
 dua HP, backup, restore, dan cabut akses masih menunggu perangkat/akun asli
 (belum diverifikasi). Dokumen ini menggantikan rencana lama 2026-12-19 yang
 hanya backup satu arah dengan folder picker.
-Menemani `docs/laporan-import-export.md` (format JSONL v2) dan
+Menemani `docs/laporan-import-export.md` (format JSONL v3; v2 untuk sync
+sebelum fitur pembelian) dan
 `docs/android-sync.md` (DataStore, Keystore, WorkManager).
 
 ## 1. Tujuan dan keputusan final
@@ -37,6 +38,7 @@ Menemani `docs/laporan-import-export.md` (format JSONL v2) dan
 | Data | Sync dua arah | Backup snapshot | Catatan |
 | --- | --- | --- | --- |
 | `orders` + `order_items` | Ya | Ya | Item mengikuti order; LWW per order; `orders.uid` global |
+| `purchases` + `purchase_items` | Ya | Ya | Sejak v3/v19: LWW per pembelian; item selalu satu batch dengan header |
 | `catalog_products` + `catalog_meta` | Ya | Ya | `updated_at` per produk |
 | `payment_methods` + `payment_method_meta` | Ya | Ya | `updated_at` per metode |
 | `store_settings` + logo | Ya | Ya | Logo PNG ikut; `updated_at` per baris |
@@ -48,6 +50,11 @@ Menemani `docs/laporan-import-export.md` (format JSONL v2) dan
 | Video/frame CCTV | Tidak | Tidak | Tidak pernah keluar perangkat |
 
 ## 3. Skema Room v18
+
+> **Status 2026-12-30:** skema kini **v19**. Migrasi `MIGRATION_18_19`
+> menambahkan `purchases`, `purchase_items`, serta
+> `catalog_products.visible_in_order`/`purchase_unit`; `MAX_SCHEMA` Rust
+> ikut naik ke **19**. Bagian di bawah tetap menjadi catatan keputusan v18.
 
 Perubahan aditif di `MonitorDatabase` (`android/core/database`, `commonMain`):
 
@@ -76,6 +83,11 @@ Perubahan aditif di `MonitorDatabase` (`android/core/database`, `commonMain`):
 - `rust-core/report-engine/src/db.rs` `MAX_SCHEMA` naik ke **18**.
 
 ## 4. Format JSONL v2
+
+> **Status 2026-12-30:** format kini **v3**, menambahkan
+> `purchase`/`purchase_item`. File v2 tetap diterima; file v2 yang membawa
+> baris pembelian ditolak karena pembelian baru ada di v3. Aturan sync di
+> bawah tetap berlaku untuk v3.
 
 Format kanonik backup/import/sync adalah JSONL UTF-8 tanpa BOM:
 
@@ -107,7 +119,7 @@ Room (SQLite, Kotlin)
   |-- baca syncable rows + tombstone --+
   v                                    |
 Rust report-engine::transfer           |
-  |- format JSONL v2, validasi, SHA-256|
+  |- format JSONL v2 (kini v3), validasi, SHA-256|
   |- preview konflik LWW + tombstone   |
   |- export_changes(since) / snapshot  |
   v                                    |
@@ -219,7 +231,7 @@ Layar khusus (`BackupRoute` yang dibuka dari `MainActivity.kt`, lebar maks
 
 | Tahap | Isi |
 | --- | --- |
-| **P0** | Room v18 (Android + iOS) + format JSONL v2 Rust + `MAX_SCHEMA = 18` + test migrasi 1..18 - selesai |
+| **P0** | Room v18 (Android + iOS) + format JSONL v2 Rust + `MAX_SCHEMA = 18` + test migrasi 1..18 - selesai. 2026-12-30: v19 + format v3 menambahkan pembelian |
 | **P1** | Sync engine commonMain + checkpoint/tombstone/konflik + fake Drive + E2E/property/differential - selesai |
 | **P2** | AppAuth + Drive REST v3 + Keystore token + folder `ShopYoo` - selesai |
 | **P3** | Runtime sync: upload debounce 5 dtk, pull 15 menit, WorkManager, prune 60 hari, full resync, putus akun - selesai |
