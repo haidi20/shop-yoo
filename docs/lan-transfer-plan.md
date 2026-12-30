@@ -307,7 +307,12 @@ dijalankan**. Lihat §14.
   yang dipakai bersama thread lain. Yang belum dijaga: perilaku di jaringan
   nyata (mDNS bisa diblokir sebagian router; fallback manual sudah ada),
   latensi/throughput pada berkas besar, dan pengalaman dua HP sungguhan.
-- Gate `:feature:order:testDebugUnitTest` 2026-12-30: 490 test, 0 gagal;
+- Perbaikan siklus hidup (2026-12-31): `pause()` non-suspending + hitungan
+  generasi pada penerima (pindah tab cepat tidak menyisakan kode dengan
+  listener mati), `start()` menolak setelah `shutdown()`, preview ulang
+  diserialkan agar kebijakan lama tidak menimpa yang baru, pilihan kebijakan
+  dikunci saat impor, dan kode baru mereset kebijakan ke `UpdateIfNewer`.
+- Gate `:feature:order:testDebugUnitTest` 2026-12-31: 494 test, 0 gagal;
   `:app:testDebugUnitTest` hijau; `:app:lintDebug` 0 error (45 warning versi
   dependensi yang sengaja dipin).
 - Uji perangkat: **belum ada**. Status fitur tetap "belum diverifikasi" sampai
