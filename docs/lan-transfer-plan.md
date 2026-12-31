@@ -334,5 +334,43 @@ dijalankan**. Lihat §14.
 - Resume unggahan dengan HTTP Range (§2 keputusan 15).
 - Riwayat sesi di Room (§2 keputusan 17).
 - Kriptografi transport (TLS self-signed + pinning).
-- Penerima iOS.
 - Penggunaan server yang sama oleh desktop (`desktop-report-reader-plan.md`).
+- Pemetaan `X-Shopyoo-Policy` masih hanya di header; kebijakan yang benar-benar
+  dipakai penerima tetap dipilih di layarnya (pratinjau ulang saat berubah).
+
+## 16. Kesiapan iOS (2026-12-31)
+
+Tujuan: iOS harus bisa jadi **penerima dan pengirim**, bukan hanya Android.
+
+Sudah selesai:
+
+- **Penerima**: `LanReceiveEnvelope` (pairing, token sekali pakai, berkas
+  tunggu, pratinjau, kebijakan konflik) dan `LanReceiveServer` (Ktor CIO, bind
+  nyata di simulator) berada di `commonMain`. `LanReceiveServerIosTest`
+  membuktikan `/v1/hello`, `/v1/pair`, `/v1/import`, dan pratinjau berjalan di
+  Kotlin/Native lewat socket loopback sungguhan.
+- **Ekspor**: `report-ffi` mengekspor `export_changes(options, out_path)`
+  dengan `ExportSummary` dan `ChangeExportOptions`. iOS tidak punya
+  `ParcelFileDescriptor`, jadi path diserahkan ke Rust; database tetap dibuka
+  read-only dan kegagalan tulis dilaporkan sebagai `OutputUnavailable`.
+  `ReportFfiExportTests` menutup snapshot penuh, jendela `sinceMillis`, target
+  tak bisa ditulis, dan database hilang.
+- **Pengirim**: `LanSendController` dan `LanExportCache` pindah ke
+  `commonMain`. Perbedaan platform hanya tiga seam:
+  `LanPeerDiscovery` (NsdManager vs `NWBrowser`), `LanExportWriter`
+  (ParcelFileDescriptor vs path `report-ffi`), dan `lanSendHttpClient()`
+  (OkHttp vs CIO). `LanSendControllerIosTest` menjalankan pengirim iOS penuh
+  di loopback: pairing, unggah 64 KiB per potong, progres, dan pratinjau
+  diterima kembali.
+
+Belum selesai:
+
+- `NWBrowser`/`NWListener` untuk iOS belum ditulis; `LanPeerDiscovery` masih
+  hanya punya implementasi Android. Tanpa itu pengirim iOS harus memakai
+  kotak `alamat:port` manual, yang sudah didukung controller.
+- `LanExportWriter` versi iOS (memanggil `export_changes`) belum ditulis,
+  karena belum ada `TransferEngine` Kotlin/Native yang memetakan `report-ffi`.
+- Layar "Pindahkan data" di iOS belum di-wire ke Compose (Tahap 3-6 migrasi),
+  jadi fitur ini belum bisa dipakai dari UI iOS.
+- Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
+  **belum diverifikasi**.

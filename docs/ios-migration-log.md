@@ -724,3 +724,84 @@ Swift/XCTest.
   (`adb devices` kosong); verifikasi berjalan di simulator iOS dan host.
 - Tidak ada build APK/AAB pada task ini, sehingga `versionCode`/`versionName`
   tidak berubah (tetap `28 / 0.2.22`).
+
+## Tahap 2b — Transfer LAN dua arah (selesai 2026-12-31)
+
+Tahap ini menggeser fitur "Pindahkan data" dari Android-only ke kode bersama,
+supaya iOS bukan lagi penerima setengah jadi.
+
+### Yang dipindah ke `commonMain`
+
+| Berkas | Seam platform |
+| --- | --- |
+| `LanReceiveEnvelope`, `LanReceiveServer` | Ktor CIO (sudah ada di klib iOS) |
+| `LanReceiveCacheFiles` | `kotlinx-io` `SystemFileSystem` |
+| `LanSendController`, `LanExportCache` | `LanPeerDiscovery`, `LanExportWriter`, `lanSendHttpClient()` |
+| `PathUploadContent` | body unggahan 64 KiB per potong, progres per potong |
+
+`LocalFileContent`, `BodyProgress`, dan `java.io.File` tidak bisa dipakai di
+Kotlin/Native, jadi diganti body `WriteChannelContent` yang membaca dari
+`SystemFileSystem` dan melaporkan byte sendiri. Perilaku unggahan (streaming
+dari disk, tidak pernah memuat seluruh berkas ke memori) tetap sama.
+
+### Ekspor di Rust
+
+`report-ffi::export_changes(options, out_path)` menulis JSONL v3 langsung ke
+path. iOS tidak punya descriptor yang bisa diserahkan ke UniFFI, jadi file
+dibuat/dipotong di Rust; database tetap `SQLITE_OPEN_READ_ONLY`. Ringkasan
+(`bytes`, `lines`, `orders`, `sha256`) dikembalikan sebagai `ExportSummary`.
+
+### Verifikasi
+
+1. Kotlin Android:
+
+   ```bash
+   cd android
+   ./gradlew :feature:order:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
+   # => BUILD SUCCESSFUL
+   ```
+
+   Hasil: `feature:order` 514 test (1 skip lama), `app` 425 test, 0 gagal;
+   `:app:lintDebug` 0 error (47 warning versi dependensi).
+
+2. Kotlin iOS simulator:
+
+   ```bash
+   cd android
+   ./gradlew :feature:order:iosSimulatorArm64Test
+   # => BUILD SUCCESSFUL
+   ```
+
+   Termasuk `LanSendControllerIosTest`: pengirim iOS asli (CIO + file nyata)
+   mem-pair, mengunggah, dan menerima pratinjau dari `LanReceiveServer` asli
+   di loopback; kode salah tetap di layar kode, bukan berubah jadi gagal.
+
+3. Rust:
+
+   ```bash
+   cd rust-core
+   cargo test -p report-engine -p report-ffi
+   cargo clippy -p report-ffi --all-targets -- -D warnings
+   cargo fmt --all -- --check
+   # => ok
+   ```
+
+4. XCTest iOS:
+
+   ```bash
+   cd iosApp
+   xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+     -configuration Debug -sdk iphonesimulator \
+     -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+     -derivedDataPath build/DerivedData
+   # => TEST SUCCEEDED, 12 test
+   ```
+
+### Sisa pekerjaan
+
+- `LanPeerDiscovery` iOS (`NWBrowser`) dan `LanExportWriter` iOS yang memanggil
+  `export_changes`; keduanya belum ditulis karena `TransferEngine`
+  Kotlin/Native belum ada.
+- Layar "Pindahkan data" iOS belum di-wire ke Compose.
+- Transfer dua perangkat fisik (Android↔Android, Android↔iOS) belum diuji.
+
