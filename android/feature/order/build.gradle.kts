@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.multiplatform.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -38,9 +39,14 @@ kotlin {
                 triple,
             )
         }
-        target.compilations.getByName("main").cinterops.create("shopyooExport") {
-            defFile(project.file("src/nativeInterop/cinterop/shopyoo_export.def"))
-            compilerOpts("-I${rustRoot.dir("report-ffi/include").asFile.absolutePath}")
+        mapOf(
+            "shopyooExport" to "shopyoo_export.def",
+            "shopyooImport" to "shopyoo_import.def",
+        ).forEach { (name, defName) ->
+            target.compilations.getByName("main").cinterops.create(name) {
+                defFile(project.file("src/nativeInterop/cinterop/$defName"))
+                compilerOpts("-I${rustRoot.dir("report-ffi/include").asFile.absolutePath}")
+            }
         }
         // Only `debugTest`/`releaseTest` end with `Test`; the main framework must
         // not link a second copy of the Rust symbols.
@@ -93,6 +99,9 @@ kotlin {
 
         iosMain.dependencies {
             implementation(libs.ktor.client.cio)
+            // The iOS import bridge receives batches as JSON; Android decodes
+            // them through UniFFI records instead.
+            implementation(libs.kotlinx.serialization.json)
         }
 
         androidUnitTest.dependencies {

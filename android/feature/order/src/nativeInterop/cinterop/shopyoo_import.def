@@ -1,0 +1,8 @@
+# Plain C import ABI of `report-ffi`, used by the Kotlin/Native LAN receiver.
+#
+# Separate from `shopyoo_export.def` so a target that only sends does not have
+# to compile the session registry. The static library itself is added as a link
+# option for test binaries only; the iOS app keeps the single copy of Rust that
+# Swift already links.
+package = shopyooimport
+headers = shopyoo_import.h

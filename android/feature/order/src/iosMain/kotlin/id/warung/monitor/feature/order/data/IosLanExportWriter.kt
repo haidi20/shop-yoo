@@ -86,7 +86,7 @@ class IosLanExportWriter : LanExportWriter {
         result.code = SHOPYOO_OK
 
         val code = shop_yoo_export(request.ptr, result.ptr)
-        if (code != SHOPYOO_OK) throw TransferFailure(code.userMessage())
+        if (code != SHOPYOO_OK) throw TransferFailure(shopYooStatusMessage(code))
 
         TransferExportResult(
             bytes = result.bytes.toLong(),
@@ -104,21 +104,4 @@ private fun ReportPreset.wireCode(): Int = when (this) {
     ReportPreset.Month -> SHOPYOO_PRESET_MONTH
     ReportPreset.Range -> SHOPYOO_PRESET_RANGE
     ReportPreset.All -> SHOPYOO_PRESET_ALL
-}
-
-/**
- * Indonesian sentence for a `SHOPYOO_*` status.
- *
- * The codes mirror `TransferError` on Android so both platforms show the same
- * wording: the sender only sees a sentence, never a Rust error name.
- */
-private fun Int.userMessage(): String = when (this) {
-    1 -> "Data warung tidak bisa dibaca"
-    2 -> "Data sedang dipakai, coba lagi"
-    3 -> "Perbarui aplikasi"
-    4 -> "Data warung rusak"
-    5 -> "Lokasi simpan tidak bisa dibuka"
-    6 -> "Rentang terlalu panjang, perkecil rentangnya"
-    7 -> "Terlalu banyak pesanan, perkecil rentangnya"
-    else -> "Terjadi kesalahan internal"
 }
