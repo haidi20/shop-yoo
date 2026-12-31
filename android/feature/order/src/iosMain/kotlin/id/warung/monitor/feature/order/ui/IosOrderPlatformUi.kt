@@ -42,7 +42,9 @@ class IosOrderPlatformUi : OrderPlatformUi {
     ): Boolean = shareReceipt(state, store)
 
     override fun showMessage(message: String) {
-        alert(message)
+        // Feedback, not a question: a toast does not block the form and does
+        // not leave a success alert on screen for the next order.
+        topViewController()?.let { controller -> showToast(message, controller) }
     }
 
     @Composable
@@ -120,11 +122,15 @@ class IosOrderPlatformUi : OrderPlatformUi {
 
     private val renderer = IosReceiptRenderer()
 
-    /** Simple blocking alert; used for "not available here" messages. */
-    private fun alert(message: String) {
+    /**
+     * Blocking alert for messages that cannot be missed, e.g. a picker that
+     * is unavailable. Ink errors keep the same function so both paths speak
+     * with one voice.
+     */
+    private fun alert(message: String, title: String = "Invois") {
         val controller = topViewController() ?: return
         val alert = UIAlertController.alertControllerWithTitle(
-            title = "Invois",
+            title = title,
             message = message,
             preferredStyle = UIAlertControllerStyleAlert,
         )

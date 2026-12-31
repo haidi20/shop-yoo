@@ -1376,3 +1376,31 @@ tools/ios-build/ci-test.sh                 # 12 test, 0 gagal, TEST SUCCEEDED
 
 Job GitHub Actions sendiri belum pernah jalan (butuh push ke remote yang
 mengaktifkan Actions); yang terbukti baru skrip dan workflow-nya di mesin ini.
+
+## 2026-12-31 — Toast iOS untuk pesan konfirmasi
+
+`showMessage` di iOS sebelumnya membuka `UIAlertController` berjudul "Invois"
+untuk semua hal, termasuk "Pesanan disimpan". Alert memblokir kasir sampai
+"Mengerti" ditekan dan pesan sukses bisa tertinggal di layar saat order
+berikutnya diketik.
+
+Sekarang pesan konfirmasi memakai bubble sementara di atas layar
+(`IosToast.kt`): label putih di kotak gelap membulat, muncul 0,18 dtk,
+bertahan 1,8 dtk, lalu memudar 0,25 dtk dan melepas dirinya. Tidak menangkap
+sentuhan, jadi tombol di bawahnya tetap bisa ditekan. Alert tetap ada untuk
+pesan yang memang butuh perhatian (mis. cadangan Drive belum tersedia).
+
+Posisi dihitung fungsi murni `toastLayout` supaya bisa diuji tanpa window:
+toast ditengahkan, diberi jarak 72 pt dari bawah, dan lebarnya dipotong
+`containerWidth - 48` agar pesan panjang membungkus, bukan meluber.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:iosSimulatorArm64Test   # 299 test, 0 gagal (3 baru)
+./gradlew :feature:order:testDebugUnitTest       # 517 test, 0 gagal
+```
+
+Belum terverifikasi: tampilan toast di perangkat/simulator (tidak ada test UI
+yang memicu `showMessage`); yang terbukti baru hitungan layout dan kompilasi.

@@ -456,7 +456,11 @@ tersimpan setelah relaunch, ikon tampil benar.
       menghasilkan pesan jelas tanpa crash. Bukti: hanya
       `NSCameraUsageDescription` yang ditambahkan; galeri/kontak memakai
       picker out-of-process sehingga tidak butuh izin.
-- [ ] Ganti Toast Android dengan snackbar/alert iOS.
+- [x] Ganti Toast Android dengan snackbar/alert iOS. Bukti 2026-12-31:
+      `showMessage` iOS memakai toast overlay non-blocking (`IosToast.kt`,
+      fade 1,8 dtk) untuk konfirmasi seperti "Pesanan disimpan"; alert tetap
+      dipakai untuk pesan yang butuh perhatian ("belum tersedia"). Hitungan
+      posisi (`toastLayout`) diuji headless 3 kasus.
 
 Gate: share struk PNG ke WhatsApp/aktivitas lain; pilih kontak; pilih logo
 galeri/kamera; export JSONL/CSV lalu import ulang dengan hasil sama; semua
