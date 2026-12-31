@@ -1061,7 +1061,7 @@ dan iOS memakai `IosOrdersShell` sebagai composition root manual.
 | --- | --- | --- |
 | Composition root iOS | `android/shared/src/iosMain/.../OrdersShell.ios.kt` | Membuka `MonitorDatabase` sekali, menyusun `RoomOrderRepository`, `RoomCatalogRepository`, `RoomPaymentMethodRepository`, `RoomPurchaseRepository`, `ReportTransferRepository`, dan `IosReportEngine`; DB ditutup saat composition berakhir |
 | Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk sebagai teks lewat `UIActivityViewController`, alert untuk pesan, kontak/logo dijelaskan belum tersedia |
-| Seam berkas iOS | `feature:order/src/iosMain/.../IosOrderTransferFiles.kt` | Impor lewat `UIDocumentPickerViewController` (salin ke `tmp/`, cap 2 GB); ekspor berkas ditolak dengan arahan memakai menu Kirim |
+| Seam berkas iOS | `feature:order/src/iosMain/.../IosOrderTransferFiles.kt` | Impor lewat `UIDocumentPickerViewController` (salin ke `tmp/`, cap 2 GB); ekspor lewat `tmp/` + share sheet (lihat Tahap 4b) |
 | ABI C laporan | `rust-core/report-ffi/src/shim_report.rs`, `include/shopyoo_report.h` | `bounds`, ringkasan dua tab, ringkasan pembelian, saran harga, cancel handle; struct tetap + JSON, aturan tetap di `report-engine` |
 | Adapter Kotlin/Native | `feature:order/src/iosMain/.../IosReportEngine.kt`, `IosReportJson.kt` | `ReportEngine` + `PurchaseEngine` di atas ABI C, DTO JSON eksplisit, pesan gagal sama dengan Android |
 
@@ -1096,7 +1096,68 @@ tetap hidup dan tangkapan layar menunjukkan bar bawah bertema gelap.
   karena Rust tidak pernah memakai ulang handle.
 - Container bersama (Tahap 4 penuh) masih terbuka: Android tetap lewat Hilt dan
   iOS membuka DB di composition.
-- Ekspor berkas (SAF/`UIDocumentPicker`) masih Android-only; iOS mengandalkan
-  menu Kirim lewat Wi-Fi.
+- Ekspor berkas iOS memakai `tmp/` + share sheet, bukan `UIDocumentPicker` mode
+  ekspor: binding Kotlin/Native tidak mengekspos delegate-nya, dan anchor
+  popover iPad belum ada (risiko Tahap 5).
 - Share struk iOS masih teks, bukan PNG; renderer PNG baru ada di Android.
 - Transfer dua perangkat fisik Android↔iOS belum diverifikasi.
+
+## Tahap 4b — Pratinjau dan ekspor berkas iOS (2026-12-31)
+
+"Simpan berkas" di iOS tidak lagi ditolak. Dari UI, pratinjau menghitung dulu
+isinya; setelah itu Rust menulis ke `tmp/` dan iOS menawarkan berkasnya lewat
+share sheet.
+
+### Kenapa arahnya dibalik
+
+Android menyerahkan `ParcelFileDescriptor` dari SAF, sehingga Rust menulis ke
+dokumen yang dipilih kasir. iOS tidak memberi deskriptor apa pun ke proses
+Kotlin/Native, jadi alurnya: shell membuat target dengan `exportPath`,
+`report-ffi` membuat dan memotong berkas itu sendiri, lalu `publish()` membuka
+`UIActivityViewController` untuk berkas yang sudah lengkap. Nama berkas
+di-`toSafeName()` (buang `/` dan `\`, kosong → `data`, maks 80 karakter)
+supaya saran nama dari layar tidak bisa keluar dari `tmp/`. Berkas asli dihapus
+saat share sheet selesai (`completionWithItemsHandler`), karena sheet sudah
+menyalinnya ke tujuan.
+
+### Yang dibangun
+
+| Bagian | File | Isi |
+| --- | --- | --- |
+| ABI pratinjau | `rust-core/report-ffi/include/shopyoo_export.h`, `src/shim.rs` | `shop_yoo_export_preview` + `ShopYooPreviewResult`; `format` di request (`SHOPYOO_FORMAT_JSONL=0`, `SHOPYOO_FORMAT_CSV=1`); snapshot selalu JSONL |
+| Seam ekspor | `domain/Transfer.kt`, `data/ReportTransferRepository.kt` | `TransferEngine.exportToPath` (default gagal) dan `ReportTransferRepository.exportToPath` |
+| Target berkas | `ui/OrderTransferFiles.kt`, `ui/OrderRouteHost.kt` | `OrderExportTarget.exportPath` dan `publish()`; shell memilih path dulu, descriptor tetap jalur Android |
+| Adapter iOS | `iosMain/.../IosTransferEngine.kt`, `IosLanExportWriter.kt`, `ui/IosOrderTransferFiles.kt` | `previewExport` dan `exportToPath` lewat C ABI; pengirim LAN dan "Simpan berkas" memakai penulis yang sama, termasuk pilihan CSV/JSONL |
+
+### Verifikasi
+
+```bash
+cd rust-core
+cargo clippy -p report-ffi --all-targets -- -D warnings
+cargo test -p report-ffi                            # 8 shim_export + 5 shim_import
+
+cd ../android
+./gradlew :feature:order:testDebugUnitTest          # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test      # 272 test, 0 gagal (7 baru)
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+cd ../iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath build/DerivedData                 # 12 test, 0 gagal
+```
+
+Test baru: `IosTransferEngineTest` (pratinjau tidak membuat berkas, CSV punya
+header `id;tanggal;pelanggan;metode_bayar;jumlah_item;total`, JSONL masih
+diawali `meta` dan ditutup `footer`) dan `IosExportTargetTest` (path selalu di
+bawah `tmp/`, separator tidak lolos, nama kosong tetap aman, `open()` tidak
+dipakai). Aplikasi dipasang dan diluncurkan di simulator dengan
+`-shopYooStartScreen Orders`; proses tetap hidup dan tidak ada crash log baru.
+
+### Sisa pekerjaan
+
+- Share sheet belum diuji di iPad (butuh `popoverPresentationController`
+  anchor) — risiko yang sama dengan menu Bagikan lain di iOS.
+- Belum ada verifikasi end-to-end "Simpan berkas lalu impor balik" lewat UI
+  simulator; jalur impor sudah punya test round-trip sendiri.
+- Ekspor CSV tetap tidak bisa diimpor balik; UI harus tetap menyebut JSONL
+  untuk berkas cadangan.
