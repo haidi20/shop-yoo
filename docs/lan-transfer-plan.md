@@ -192,9 +192,9 @@ Aturan NSD:
   lama, impor ditolak dengan pesan "Perbarui aplikasi penerima dulu".
   `MAX_SCHEMA` di `report-engine` saat ini 19 dan tidak berubah oleh fitur ini.
 - Produk katalog dan metode bayar tidak punya `uid`: id-nya `cat_<millis>` /
-  `pay_<millis>` yang dibuat tiap HP. Karena itu impor mencocokkan produk
-  dengan **nama ternormalisasi** (`normalize_catalog_name`: trim, huruf kecil,
-  spasi dirapatkan) ke katalog lokal. Bila cocok, id file ditulis ulang ke id
+  `pay_<millis>` yang dibuat tiap HP. Karena itu impor mencocokkan produk dan
+  metode bayar dengan **nama ternormalisasi** (`normalize_catalog_name`: trim,
+  huruf kecil, spasi dirapatkan) ke baris lokal. Bila cocok, id file ditulis ulang ke id
   lokal sebelum baris dibandingkan LWW, dan `product_id` pada baris pesanan
   serta barang pembelian ikut diarahkan ke id lokal itu. Hasilnya satu rak
   untuk "Es teh" walau kedua HP menambahkannya sendiri, dan tidak ada struk

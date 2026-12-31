@@ -581,6 +581,7 @@ impl ImportSession {
         let store_zone = lookups.store_zone();
         let mut seen = Seen {
             catalog_names: lookups.catalog_by_name(),
+            payment_names: lookups.payment_methods_by_name(),
             ..Seen::default()
         };
         match self.format {
@@ -835,10 +836,23 @@ impl ImportSession {
                     }
                     TransferRow::PaymentMethod(method) => {
                         self.payment_methods = self.payment_methods.saturating_add(1);
+                        // Same reason as the catalog: the id is per-device.
+                        let remapped = seen.payment_remap.resolve(
+                            &seen.payment_names,
+                            &method.id,
+                            &method.name,
+                        );
+                        if let Some(local_id) = remapped.clone() {
+                            method.id = local_id;
+                        }
                         if method.name.chars().count() > MAX_PAYMENT_NAME_CHARS {
                             Err("nama metode bayar maksimal 64 karakter".to_string())
                         } else if !seen.payments.insert(method.id.clone()) {
-                            Err(format!("metode bayar {} muncul dua kali", method.id))
+                            if remapped.is_some() {
+                                Ok(TransferAction::Skip)
+                            } else {
+                                Err(format!("metode bayar {} muncul dua kali", method.id))
+                            }
                         } else if v2 {
                             lookups.sync_entity_action(
                                 "payment_methods",
@@ -1150,7 +1164,10 @@ struct Seen {
     singletons: HashSet<&'static str>,
     /// Normalised catalog names already in the local database.
     catalog_names: HashMap<String, String>,
-    catalog_remap: CatalogRemap,
+    catalog_remap: NameRemap,
+    /// Normalised payment-method names already in the local database.
+    payment_names: HashMap<String, String>,
+    payment_remap: NameRemap,
 }
 
 /// The parent purchase a child line points at, after the LWW decision.
@@ -1161,21 +1178,22 @@ struct PurchaseParent {
     skip: bool,
 }
 
-/// Maps a file's catalog ids to the local id of the same product.
+/// Maps a file's row ids to the local id of the same row, matched by name.
 ///
 /// Two phones that both add "Es teh" store it under different ids
-/// (`cat_<millis>`), so a plain id comparison would insert a second row and
-/// leave two identical products on the shelf. Matching the normalised name
-/// (the same rule the CSV import already uses) makes the second phone update
-/// the existing row instead, and rewrites the order and purchase lines that
-/// point at the file's id so no receipt loses its product.
+/// (`cat_<millis>`), and the same happens to a payment method (`pay_<millis>`),
+/// so a plain id comparison would insert a second row and leave two identical
+/// entries. Matching the normalised name (the same rule the CSV import already
+/// uses) makes the second phone update the existing row instead, and rewrites
+/// the order and purchase lines that point at a remapped product id so no
+/// receipt loses its item.
 #[derive(Default)]
-struct CatalogRemap {
+struct NameRemap {
     /// File id -> local id, applied to every later line of the same file.
     file_to_local: HashMap<String, String>,
 }
 
-impl CatalogRemap {
+impl NameRemap {
     /// Local id for a file row, or `None` when the file id is already unique.
     fn resolve(
         &mut self,
@@ -1908,6 +1926,27 @@ impl<'a> Lookups<'a> {
         let Ok(mut statement) = self
             .connection
             .prepare("SELECT id, name FROM catalog_products ORDER BY position, id")
+        else {
+            return map;
+        };
+        let Ok(mut rows) = statement.query([]) else {
+            return map;
+        };
+        while let Ok(Some(row)) = rows.next() {
+            let (Ok(id), Ok(name)) = (row.get::<_, String>(0), row.get::<_, String>(1)) else {
+                continue;
+            };
+            map.entry(csv::normalize_catalog_name(&name)).or_insert(id);
+        }
+        map
+    }
+
+    /// Payment methods by normalised name, for the same cross-device match.
+    fn payment_methods_by_name(&self) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        let Ok(mut statement) = self
+            .connection
+            .prepare("SELECT id, name FROM payment_methods ORDER BY position, id")
         else {
             return map;
         };

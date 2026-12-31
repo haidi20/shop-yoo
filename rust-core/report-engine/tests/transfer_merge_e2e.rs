@@ -610,6 +610,45 @@ fn a_product_added_on_both_phones_does_not_duplicate() {
     assert_eq!(product_id, "cat_a", "the receipt line follows the local id");
 }
 
+/// A payment method added on two phones merges the same way as a product.
+#[test]
+fn a_payment_method_added_on_both_phones_does_not_duplicate() {
+    let android = Fixture::new("android-pay-dup");
+    let ios = Fixture::new("ios-pay-dup");
+    android
+        .connect()
+        .execute(
+            "INSERT INTO payment_methods (id, name, position, updated_at, updated_by)
+             VALUES ('pay_a', 'QRIS', 1, ?1, 'android-a')",
+            [NOW - 10 * DAY_MS],
+        )
+        .expect("android method");
+    ios.connect()
+        .execute(
+            "INSERT INTO payment_methods (id, name, position, updated_at, updated_by)
+             VALUES ('pay_b', 'qris ', 1, ?1, 'ios-b')",
+            [NOW],
+        )
+        .expect("ios method");
+
+    let (_, insert, _) = import(
+        &android.path(),
+        snapshot(&ios.path(), "ios-b"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+
+    assert_eq!(insert, 0, "the method matched, nothing new is written");
+    let ids: Vec<String> = android
+        .connect()
+        .prepare("SELECT id FROM payment_methods")
+        .expect("prepare")
+        .query_map([], |row| row.get(0))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("collect");
+    assert_eq!(ids, vec!["pay_a".to_string()], "one method, not two");
+}
+
 #[test]
 fn a_round_trip_keeps_both_devices_identical() {
     let android = Fixture::new("android-round");
