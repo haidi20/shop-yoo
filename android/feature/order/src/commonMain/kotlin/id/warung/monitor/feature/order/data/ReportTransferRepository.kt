@@ -18,6 +18,26 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
+/**
+ * The two import calls the receiver needs, without the export surface.
+ *
+ * The LAN receiver only opens a file and previews it; depending on the whole
+ * [ReportTransferRepository] would drag Room's writer into every test and into
+ * the iOS transport. [ReportTransferRepository] implements this.
+ */
+interface TransferImportSource {
+
+    /** Opens a file already in the platform cache; null without an engine. */
+    suspend fun openImport(path: String): ImportSession?
+
+    /** Validates the file against the database; nothing is written. */
+    suspend fun preview(
+        session: ImportSession,
+        dbPath: String,
+        policy: TransferConflictPolicy,
+    ): TransferPreview
+}
+
 /** How an import ended. */
 sealed interface ImportOutcome {
     /** Every batch was written and acknowledged. */
@@ -46,7 +66,7 @@ class ReportTransferRepository(
     private val engine: TransferEngine?,
     private val writer: TransferWriter,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) {
+) : TransferImportSource {
 
     suspend fun previewExport(request: TransferExportRequest): TransferExportPreview? =
         withContext(dispatcher) { engine?.previewExport(request) }
@@ -82,11 +102,10 @@ class ReportTransferRepository(
      * parsing happens in Kotlin. The cache file is deleted by the caller
      * after [closeImport].
      */
-    suspend fun openImport(cachePath: String): ImportSession? =
-        withContext(dispatcher) { engine?.openImport(cachePath) }
+    override suspend fun openImport(path: String): ImportSession? =
+        withContext(dispatcher) { engine?.openImport(path) }
 
-    /** Validates the file against the database; nothing is written. */
-    suspend fun preview(
+    override suspend fun preview(
         session: ImportSession,
         dbPath: String,
         policy: TransferConflictPolicy,

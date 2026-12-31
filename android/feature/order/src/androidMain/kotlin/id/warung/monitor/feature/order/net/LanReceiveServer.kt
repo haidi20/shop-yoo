@@ -1,14 +1,13 @@
 package id.warung.monitor.feature.order.net
 
+import id.warung.monitor.feature.order.data.LanReceiveEnvelope
 import id.warung.monitor.feature.order.data.MAX_IMPORT_BYTES
 import id.warung.monitor.feature.order.data.ReportTransferRepository
-import id.warung.monitor.feature.order.domain.ImportSession
 import id.warung.monitor.feature.order.domain.LanPairingState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
 import id.warung.monitor.feature.order.domain.LanReceiveState
 import id.warung.monitor.feature.order.domain.TransferConflictPolicy
-import id.warung.monitor.feature.order.domain.TransferFailure
 import id.warung.monitor.feature.order.domain.TransferPreview
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -28,12 +27,8 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.yield
-import kotlinx.coroutines.sync.withLock
 
 /**
  * HTTP receiver of the LAN transfer, alive only while the "Terima" screen is
@@ -41,8 +36,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * The server owns no business rule. The body is capped at 2 GiB while it is
  * copied, Rust `report-engine` verifies the footer checksum and computes the
- * preview, and Room writes the approved batches. What lives here is the
- * envelope: pairing, the single-use token, and one pending upload.
+ * preview, and Room writes the approved batches. Pairing, the single-use
+ * token, and the pending upload live in [LanReceiveEnvelope], which is shared
+ * with the iOS receiver; this class only binds sockets and maps HTTP.
  */
 class LanReceiveServer(
     private val repository: ReportTransferRepository,
@@ -54,16 +50,15 @@ class LanReceiveServer(
 ) {
 
     /** A verified upload waiting for the cashier's "Impor". */
-    data class PendingUpload(
-        val preview: TransferPreview,
-        val policy: TransferConflictPolicy,
-        val source: String,
-        val file: File,
-        val session: ImportSession,
-    )
+    typealias PendingUpload = LanReceiveEnvelope.Pending<File>
 
-    private val mutableState = MutableStateFlow<LanReceiveState>(LanReceiveState.Closed)
-    private val lock = Any()
+    private val envelope = LanReceiveEnvelope(
+        repository = repository,
+        dbPath = dbPath,
+        pairing = pairing,
+        pathOf = File::getAbsolutePath,
+        deleteFile = { file -> file.delete() },
+    )
     private val lifecycle = Any()
 
     /**
@@ -74,19 +69,9 @@ class LanReceiveServer(
     private var generation = 0
     private var disposed = false
 
-    /**
-     * Serializes Kotlin-side previews. Rust already guards the session with a
-     * mutex; this gate keeps the publish order matching the tap order, so a
-     * slower earlier preview cannot overwrite a newer policy on the screen.
-     */
-    private val previewGate = Mutex()
-
-    /** Only the most recent re-preview may publish its result. */
-    private var repreviewSeq = 0L
     private var server: EmbeddedServer<*, *>? = null
-    private var pending: PendingUpload? = null
 
-    val state: StateFlow<LanReceiveState> = mutableState.asStateFlow()
+    val state: StateFlow<LanReceiveState> = envelope.state
 
     /** The port actually bound; 0 until [start] finishes. */
     var port: Int = 0
@@ -148,12 +133,7 @@ class LanReceiveServer(
             server = null
             port = 0
         }
-        pairing.close()
-        synchronized(lock) {
-            pending?.let(::releaseLocked)
-            pending = null
-        }
-        mutableState.value = LanReceiveState.Closed
+        envelope.pause()
     }
 
     /** Suspending alias of [pause] for callers already inside a coroutine. */
@@ -169,37 +149,22 @@ class LanReceiveServer(
     }
 
     /** The upload the cashier may import now; null when nothing is waiting. */
-    fun pendingUpload(): PendingUpload? = synchronized(lock) { pending }
+    fun pendingUpload(): PendingUpload? = envelope.pendingUpload()
 
     /** Deletes the cache file and closes the Rust session after an import. */
-    fun release(upload: PendingUpload) = synchronized(lock) {
-        if (pending === upload) pending = null
-        releaseLocked(upload)
-    }
+    fun release(upload: PendingUpload) = envelope.release(upload)
 
     /** Publishes the import tally; the token is spent and cannot upload again. */
-    fun markDone(insert: Int, update: Int, skip: Int, error: Int) = synchronized(lock) {
-        pairing.revoke()
-        mutableState.value = LanReceiveState.Done(insert, update, skip, error)
-    }
+    fun markDone(insert: Int, update: Int, skip: Int, error: Int) =
+        envelope.markDone(insert, update, skip, error)
 
-    fun markFailed(message: String) {
-        mutableState.value = LanReceiveState.Failed(message)
-    }
+    fun markFailed(message: String) = envelope.markFailed(message)
 
     /**
      * The import could not be written; the preview stays on screen with the
      * error so the cashier can retry instead of re-sending the file.
      */
-    fun markImportFailed(message: String) = synchronized(lock) {
-        val upload = pending ?: return@synchronized
-        mutableState.value = LanReceiveState.Ready(
-            preview = upload.preview,
-            policy = upload.policy,
-            source = upload.source,
-            importError = message,
-        )
-    }
+    fun markImportFailed(message: String) = envelope.markImportFailed(message)
 
     /**
      * Recomputes the preview under a new conflict policy.
@@ -208,36 +173,8 @@ class LanReceiveServer(
      * untouched. On failure the pending upload is released and the screen
      * shows the error, because a half-validated session must not be imported.
      */
-    suspend fun repreview(policy: TransferConflictPolicy): TransferPreview? {
-        val sequence = synchronized(lock) { ++repreviewSeq }
-        // A quick second tap must not let the earlier, slower preview
-        // overwrite the newer policy once it finishes.
-        return previewGate.withLock {
-            val upload = synchronized(lock) { pending } ?: return@withLock null
-            if (sequence != synchronized(lock) { repreviewSeq }) return@withLock null
-            val preview = try {
-                repository.preview(upload.session, dbPath, policy)
-            } catch (error: Exception) {
-                release(upload)
-                pairing.revoke()
-                mutableState.value = LanReceiveState.Failed(
-                    error.message ?: "Berkas tidak bisa dibaca",
-                )
-                return@withLock null
-            }
-            val upToDate = synchronized(lock) {
-                val stillCurrent = sequence == repreviewSeq
-                if (stillCurrent && pending === upload) {
-                    pending = upload.copy(preview = preview, policy = policy)
-                }
-                stillCurrent
-            }
-            if (upToDate) {
-                mutableState.value = LanReceiveState.Ready(preview, policy, upload.source)
-            }
-            preview
-        }
-    }
+    suspend fun repreview(policy: TransferConflictPolicy): TransferPreview? =
+        envelope.repreview(policy)
 
     /**
      * Issues a fresh code and resets the attempt counter.
@@ -246,25 +183,7 @@ class LanReceiveServer(
      * code is dropped, otherwise the next sender would be refused `409 busy`
      * with no way to clear it short of leaving the screen.
      */
-    fun newCode(dropPending: Boolean = false) {
-        synchronized(lock) {
-            // Only an explicit "Kode baru"/"Terima lagi" ends the session.
-            // start() re-issuing a code on re-entry must not silently throw
-            // away a file that is still waiting to be imported.
-            if (dropPending) {
-                pending?.let(::releaseLocked)
-                pending = null
-                repreviewSeq += 1
-            }
-        }
-        val snapshot = pairing.issueCode()
-        mutableState.value = LanReceiveState.Waiting(snapshot.code, snapshot.expiresAtMillis)
-    }
-
-    private fun releaseLocked(upload: PendingUpload) {
-        runCatching { upload.session.close() }
-        upload.file.delete()
-    }
+    fun newCode(dropPending: Boolean = false) = envelope.newCode(dropPending)
 
     private fun Application.installRoutes() {
         routing {
@@ -304,7 +223,7 @@ class LanReceiveServer(
                         "Kode sudah kedaluwarsa, ketik kode baru di HP penerima",
                     )
                     LanPairingState.PairResult.Closed -> {
-                        mutableState.value = LanReceiveState.Closed
+                        envelope.close()
                         call.respondError(
                             HttpStatusCode.Forbidden,
                             LanWire.ERROR_LISTENER_CLOSED,
@@ -316,7 +235,7 @@ class LanReceiveServer(
 
             post(LanTransferProtocol.PATH_IMPORT) {
                 if (!authorized(call)) return@post
-                if (synchronized(lock) { pending } != null) {
+                if (envelope.pendingUpload() != null) {
                     call.respondError(
                         HttpStatusCode.Conflict,
                         LanWire.ERROR_BUSY,
@@ -356,20 +275,19 @@ class LanReceiveServer(
                     ?.take(SOURCE_MAX_LENGTH)
                     ?.filterNot { it.isISOControl() }
                     .orEmpty()
-                mutableState.value = LanReceiveState.Uploading
+                envelope.markUploading()
                 val file = File.createTempFile("lan-in-", ".jsonl", cacheDir)
                 val received = copyBody(call, file)
                 if (received == null) {
                     file.delete()
                     pairing.clearUpload()
-                    showWaiting()
+                    envelope.showWaiting()
                     return@post
                 }
                 if (received != length) {
                     file.delete()
                     pairing.clearUpload()
-                    mutableState.value =
-                        LanReceiveState.Failed("Kiriman terputus, ulangi dari HP pengirim")
+                    envelope.markFailed("Kiriman terputus, ulangi dari HP pengirim")
                     call.respondError(
                         HttpStatusCode.BadRequest,
                         LanWire.ERROR_BAD_FILE,
@@ -377,7 +295,7 @@ class LanReceiveServer(
                     )
                     return@post
                 }
-                val failure = openPending(file, policy, source)
+                val failure = envelope.acceptUpload(file, policy, source)
                 if (failure != null) {
                     call.respondError(
                         HttpStatusCode.UnprocessableEntity,
@@ -386,8 +304,7 @@ class LanReceiveServer(
                     )
                     return@post
                 }
-                val preview = synchronized(lock) { pending }?.preview
-                    ?: return@post
+                val preview = envelope.pendingUpload()?.preview ?: return@post
                 call.respondText(
                     text = LanWire.previewJson(LanWire.previewOf(preview)),
                     contentType = ContentType.Application.Json,
@@ -396,7 +313,7 @@ class LanReceiveServer(
 
             get(LanTransferProtocol.PATH_IMPORT_PREVIEW) {
                 if (!authorized(call)) return@get
-                val upload = synchronized(lock) { pending }
+                val upload = envelope.pendingUpload()
                 if (upload == null) {
                     call.respondError(
                         HttpStatusCode.NotFound,
@@ -443,42 +360,9 @@ class LanReceiveServer(
             }
             return copied
         } catch (error: Exception) {
-            mutableState.value = LanReceiveState.Failed("Kiriman terputus, ulangi dari HP pengirim")
+            envelope.markFailed("Kiriman terputus, ulangi dari HP pengirim")
             return null
         }
-    }
-
-    /** Opens the file in Rust and previews it; null on success. */
-    private suspend fun openPending(
-        file: File,
-        policy: TransferConflictPolicy,
-        source: String,
-    ): LanWire.ErrorResponse? {
-        val session = try {
-            repository.openImport(file.absolutePath)
-                ?: throw TransferFailure("Mesin laporan tidak tersedia")
-        } catch (error: Exception) {
-            file.delete()
-            pairing.clearUpload()
-            val message = error.message ?: "Berkas tidak bisa dibaca"
-            mutableState.value = LanReceiveState.Failed(message)
-            return LanWire.ErrorResponse(LanWire.ERROR_BAD_FILE, message)
-        }
-        val preview = try {
-            repository.preview(session, dbPath, policy)
-        } catch (error: Exception) {
-            runCatching { session.close() }
-            file.delete()
-            pairing.clearUpload()
-            val message = error.message ?: "Berkas tidak bisa dibaca"
-            mutableState.value = LanReceiveState.Failed(message)
-            return LanWire.ErrorResponse(LanWire.ERROR_BAD_FILE, message)
-        }
-        synchronized(lock) {
-            pending = PendingUpload(preview, policy, source, file, session)
-        }
-        mutableState.value = LanReceiveState.Ready(preview, policy, source)
-        return null
     }
 
     private suspend fun authorized(call: ApplicationCall): Boolean {
@@ -491,11 +375,6 @@ class LanReceiveServer(
             "Sesi tidak berlaku, pasangkan ulang",
         )
         return false
-    }
-
-    private fun showWaiting() {
-        val snapshot = pairing.snapshot()
-        mutableState.value = LanReceiveState.Waiting(snapshot.code, snapshot.expiresAtMillis)
     }
 
     private companion object {
