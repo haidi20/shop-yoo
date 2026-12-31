@@ -499,8 +499,12 @@ skenario batal/izin ditolak aman.
       dan `IosReportParityTest` (simulator, angka emas yang sama). Fixture
       Kotlin dihasilkan dari SQL yang sama saat build, jadi kedua sisi tidak
       bisa memakai salinan yang berbeda.
-- [ ] Pastikan guard `MIN_SCHEMA`/`MAX_SCHEMA` di `report-engine` tetap
-      sinkron dengan `MonitorDatabase.VERSION`.
+- [x] Pastikan guard `MIN_SCHEMA`/`MAX_SCHEMA` di `report-engine` tetap
+      sinkron dengan `MonitorDatabase.VERSION`. Bukti 2026-12-31:
+      `report-engine/tests/hard.rs::max_schema_matches_the_room_version`
+      membaca `MonitorDatabase.kt` dan membandingkannya dengan `MAX_SCHEMA`
+      (19); test hijau, jadi menaikkan Room tanpa menaikkan `db.rs` gagal di
+      `cargo test`.
 
 Gate: angka laporan Android = iOS untuk fixture yang sama; export/import
 round-trip lulus; build Rust iOS masuk Xcode tanpa error.
