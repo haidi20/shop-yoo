@@ -6,12 +6,21 @@ import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
@@ -27,6 +36,13 @@ import platform.Foundation.create
 import platform.Foundation.runMode
 import platform.Foundation.timeIntervalSince1970
 import platform.darwin.NSObject
+import platform.darwin.freeifaddrs
+import platform.darwin.getifaddrs
+import platform.darwin.ifaddrs
+import platform.darwin.inet_ntop
+import platform.posix.AF_INET
+import platform.posix.INET_ADDRSTRLEN
+import platform.posix.sockaddr_in
 
 /**
  * iOS plumbing of the LAN discovery step, on Bonjour (`NSNetService`).
@@ -76,6 +92,49 @@ class IosLanDiscovery : LanPeerDiscovery {
     fun unadvertise() {
         publishing?.cancel()
         publishing = null
+    }
+
+    /**
+     * The `alamat` half of the manual fallback, or null when no IPv4 is up.
+     *
+     * Interfaces are read locally with `getifaddrs`; nothing is sent. The value
+     * is display-only: Bonjour is what actually finds the receiver, and the
+     * six-digit code still works when the address is hidden or wrong.
+     *
+     * `en0` (Wi-Fi) wins over anything else, so a phone that also has a
+     * cellular or VPN address shows the one the other phone can actually reach.
+     */
+    @OptIn(ExperimentalForeignApi::class)
+    fun localIpv4(): String? = memScoped {
+        val head = alloc<CPointerVar<ifaddrs>>()
+        if (getifaddrs(head.ptr) != 0) return@memScoped null
+        val buffer = allocArray<ByteVar>(INET_ADDRSTRLEN)
+        try {
+            var fallback: String? = null
+            var node = head.value
+            while (node != null) {
+                val info = node.pointed
+                val address = info.ifa_addr
+                val name = info.ifa_name?.toKString().orEmpty()
+                if (address != null && name != "lo0") {
+                    val family = address.pointed.sa_family.toInt()
+                    if (family == DARWIN_AF_INET) {
+                        val ipv4 = address.reinterpret<sockaddr_in>().pointed.sin_addr
+                        val text = inet_ntop(AF_INET, ipv4.ptr, buffer, INET_ADDRSTRLEN.convert())
+                            ?.toKString()
+                            ?.takeIf(LanDiscovery::isIpv4)
+                        if (text != null) {
+                            if (name == "en0") return@memScoped text
+                            if (fallback == null) fallback = text
+                        }
+                    }
+                }
+                node = info.ifa_next
+            }
+            fallback
+        } finally {
+            freeifaddrs(head.value)
+        }
     }
 
     /**
