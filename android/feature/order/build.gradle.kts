@@ -12,8 +12,50 @@ kotlin {
         }
     }
 
-    iosArm64()
-    iosSimulatorArm64()
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        val triple = when (target.name) {
+            "iosArm64" -> "aarch64-apple-ios"
+            "iosSimulatorArm64" -> "aarch64-apple-ios-sim"
+            else -> error("target iOS tanpa padanan Rust: ${target.name}")
+        }
+        val rustRoot = rootProject.layout.projectDirectory.dir("../rust-core")
+        val rustLib = rustRoot.dir("target/$triple/debug")
+        // Kotlin/Native can call the plain C export ABI, but the static
+        // library has to be built for the same architecture first. Only test
+        // binaries link it: the iOS app already links `report-ffi` from Swift,
+        // and two copies of the same symbols would fail the final link.
+        val buildReportFfi = tasks.register<Exec>("buildReportFfi${target.name.replaceFirstChar { it.uppercase() }}") {
+            val cargo = providers.environmentVariable("CARGO").orNull
+                ?: "${System.getProperty("user.home")}/.cargo/bin/cargo"
+            commandLine(
+                cargo,
+                "build",
+                "--manifest-path",
+                rustRoot.file("Cargo.toml").asFile.absolutePath,
+                "-p",
+                "report-ffi",
+                "--target",
+                triple,
+            )
+        }
+        target.compilations.getByName("main").cinterops.create("shopyooExport") {
+            defFile(project.file("src/nativeInterop/cinterop/shopyoo_export.def"))
+            compilerOpts("-I${rustRoot.dir("report-ffi/include").asFile.absolutePath}")
+        }
+        // Only `debugTest`/`releaseTest` end with `Test`; the main framework must
+        // not link a second copy of the Rust symbols.
+        target.binaries.all {
+            if (name.endsWith("Test")) {
+                linkerOpts("-L${rustLib.asFile.absolutePath}", "-lreport_ffi", "-lsqlite3")
+            }
+        }
+        // Test schedulers run after every task they name, so the Rust archive
+        // exists before the linker is invoked. Wiring it onto the link task
+        // itself is not enough: Kotlin/Native runs linking from its own
+        // execution graph, where a plain `dependsOn` is ignored.
+        tasks.matching { it.name == "linkDebugTest${target.name.replaceFirstChar { it.uppercase() }}" }
+            .configureEach { dependsOn(buildReportFfi) }
+    }
 
     sourceSets {
         commonMain.dependencies {

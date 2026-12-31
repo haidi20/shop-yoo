@@ -1,0 +1,10 @@
+# Plain C export ABI of `report-ffi`, used by the Kotlin/Native LAN sender.
+#
+# UniFFI only generates Swift and Kotlin/JVM bindings; the record types it
+# returns travel as `RustBuffer`s that this module cannot decode. The header in
+# `rust-core/report-ffi/include` keeps the boundary to fixed-layout structs.
+# The static library is added as a link option by `build.gradle.kts` for test
+# binaries only, so the iOS app keeps a single copy of Rust (the one Swift
+# already links).
+package = shopyooexport
+headers = shopyoo_export.h
