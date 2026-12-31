@@ -458,8 +458,9 @@ Belum selesai:
 
 - Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
   **belum diverifikasi**; yang terbukti baru loopback satu proses per platform.
-- Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`); belum peer upsert.
-  Berkas v3 dari HP belum bisa dibaca desktop.
+- Desktop tetap pembaca read-only, tetapi sudah menerima `FORMAT_VERSION = 3`
+  (`desktop/src/transfer/mod.rs`), sama dengan JSONL HP; belum peer upsert
+  dan belum ada unggahan dari desktop.
 - Celah LWW mesh 3 perangkat (skew jam, `export_changes(since>0)` memfilter
   `updated_by`, id katalog `cat_<millis>` bukan UUID) belum ditutup.
 
