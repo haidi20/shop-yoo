@@ -1,5 +1,10 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,8 +58,6 @@ import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferLineError
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 /** Scope of an export, i.e. which optional sections are checked. */
@@ -121,8 +124,17 @@ const val JSONL_CHIP_LABEL: String = "JSON Lines (cadangan)"
 /** Explains why the backup is `.jsonl` instead of one `.json` document. */
 const val JSONL_HINT: String = "Satu objek JSON per baris, aman untuk impor ulang"
 
-/** `2026-12-19-0815`, the default export file stamp. */
-val EXPORT_NAME_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")
+/** Export stamp `2026-12-19-0815`, fixed width so the name sorts by time. */
+internal fun exportNameStamp(stamp: LocalDateTime): String = buildString {
+    append(stamp.year.toString().padStart(4, '0'))
+    append('-')
+    append(stamp.month.number.toString().padStart(2, '0'))
+    append('-')
+    append(stamp.day.toString().padStart(2, '0'))
+    append('-')
+    append(stamp.hour.toString().padStart(2, '0'))
+    append(stamp.minute.toString().padStart(2, '0'))
+}
 
 /** MIME type sent to SAF for each export format. */
 fun TransferFormat.mimeType(): String = when (this) {
@@ -133,13 +145,14 @@ fun TransferFormat.mimeType(): String = when (this) {
 /** Default export file name; JSON Lines never uses the plain `.json` suffix. */
 fun defaultExportName(
     format: TransferFormat,
-    stamp: LocalDateTime = LocalDateTime.now(),
+    stamp: LocalDateTime = Clock.System.now()
+        .toLocalDateTime(TimeZone.currentSystemDefault()),
 ): String {
     val extension = when (format) {
         TransferFormat.Csv -> "csv"
         TransferFormat.Jsonl -> "jsonl"
     }
-    return "data-warung-${stamp.format(EXPORT_NAME_STAMP)}.$extension"
+    return "data-warung-${exportNameStamp(stamp)}.$extension"
 }
 
 /** Whether the import button may run with the current preview choice. */
@@ -897,9 +910,9 @@ fun rememberTransferElapsed(running: Boolean): Long {
     var elapsed by remember(running) { mutableStateOf(0L) }
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        val start = System.currentTimeMillis()
+        val start = Clock.System.now().toEpochMilliseconds()
         while (true) {
-            elapsed = System.currentTimeMillis() - start
+            elapsed = Clock.System.now().toEpochMilliseconds() - start
             delay(ELAPSED_TICK_MS)
         }
     }

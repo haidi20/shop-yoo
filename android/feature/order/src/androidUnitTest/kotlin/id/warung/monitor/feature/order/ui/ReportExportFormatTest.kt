@@ -5,12 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 
 /** Export naming, MIME and JSON Lines labelling (J1-J5). */
 class ReportExportFormatTest {
 
-    private val stamp = LocalDateTime.of(2026, 12, 19, 8, 15)
+    private val stamp = LocalDateTime(2026, 12, 19, 8, 15)
 
     @Test
     fun a_json_lines_export_ends_in_jsonl_never_json() {
