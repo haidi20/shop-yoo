@@ -8,8 +8,16 @@ use std::path::Path;
 
 use report_engine as engine;
 
+mod shim;
 mod transfer;
 
+pub use shim::{
+    shop_yoo_export, ShopYooExportRequest, ShopYooExportResult, SHOPYOO_DB_BUSY,
+    SHOPYOO_DB_UNAVAILABLE, SHOPYOO_INTERNAL, SHOPYOO_INVALID_RANGE, SHOPYOO_KIND_PERIOD,
+    SHOPYOO_KIND_SNAPSHOT, SHOPYOO_MALFORMED_ROW, SHOPYOO_OK, SHOPYOO_OUTPUT_UNAVAILABLE,
+    SHOPYOO_PRESET_ALL, SHOPYOO_PRESET_MONTH, SHOPYOO_PRESET_RANGE, SHOPYOO_PRESET_TODAY,
+    SHOPYOO_PRESET_WEEK, SHOPYOO_RANGE_TOO_LONG, SHOPYOO_SCHEMA_UNSUPPORTED,
+};
 pub use transfer::{
     export_changes, open_import_bytes, ChangeExportOptions, ConflictPolicy, ConflictWinner,
     ExportSummary, ImportSession, TransferAction, TransferBatch, TransferCameraProfile,
