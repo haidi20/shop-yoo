@@ -1,0 +1,85 @@
+name: iOS
+
+# Xcode unit tests for the iOS shell and the Rust C ABI behind it. Runs on
+# dispatch and on pull requests that touch the iOS/KMP/Rust-report stack, so a
+# broken bridge is caught before TestFlight.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "iosApp/**"
+      - "android/**"
+      - "rust-core/report-engine/**"
+      - "rust-core/report-ffi/**"
+      - "rust-core/Cargo.*"
+      - "tools/ios-build/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Xcode 27 builds the Swift 6 shell; the hosted macos-15 image can still be
+    # behind, so the job states the requirement instead of silently using an
+    # older SDK.
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      RUST_VERSION: "1.96.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-core/target
+          key: rust-ios-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('rust-core/**/Cargo.lock') }}
+          restore-keys: rust-ios-${{ runner.os }}-${{ env.RUST_VERSION }}-
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -switch /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: iosApp
+        run: xcodegen generate --spec project.yml
+
+      # The project pins a build phase that runs sync-version.sh; a bump of
+      # android/version.properties without the iOS side fails here first.
+      - name: Run iOS tests
+        run: tools/ios-build/ci-test.sh
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcresult
+          path: iosApp/build/ShopYooTests.xcresult
+          if-no-files-found: warn

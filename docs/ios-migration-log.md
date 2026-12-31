@@ -1341,3 +1341,38 @@ cd android
 
 Belum terverifikasi: tampilan popover sebenarnya di perangkat/simulator iPad
 (tidak ada test UI yang menekan tombol share).
+
+## 2026-12-31 — CI iOS dan skrip gate bersama
+
+Tahap 8 butuh CI, dan CI butuh cara yang sama dengan mesin lokal. Satu skrip
+`tools/ios-build/ci-test.sh` memegang urutannya supaya keduanya tidak
+menyimpang:
+
+1. `sync-version.sh --check` — build dengan versi basi berhenti sebelum
+   kompilasi.
+2. Pilih simulator iPhone lewat **UDID** dari `simctl`, bukan nama. Image
+   hosted berganti nama per Xcode ("iPhone 16" → "iPhone 17"); nama yang tidak
+   ada menghasilkan error `xcodebuild` yang terbaca seperti kegagalan build.
+   `IOS_SIMULATOR` bisa menimpa pilihan itu.
+3. `JAVA_HOME` hanya diisi bila belum ada. Sebelumnya build phase di
+   `project.yml` menulis path Homebrew secara hard-coded, yang tidak ada di
+   runner Linux/macOS hosted.
+4. `xcodebuild test` dengan `-resultBundlePath` yang dihapus lebih dulu,
+   karena `xcresult` lama membuat `xcodebuild` menolak mulai.
+
+`.github/workflows/ios.yml` menjalankan skrip itu di `macos-15` pada dispatch
+dan PR yang menyentuh `iosApp/`, `android/`, `rust-core/report-engine/`,
+`rust-core/report-ffi/`, atau `tools/ios-build/`. Cache Cargo memakai kunci
+terpisah (`rust-ios-*`) agar target Apple tidak mencampur cache Android.
+Sertifikat, provisioning profile, dan `archive`/export IPA belum ada; itu
+tetap di butir signing.
+
+### Verifikasi
+
+```bash
+actionlint .github/workflows/ios.yml       # bersih
+tools/ios-build/ci-test.sh                 # 12 test, 0 gagal, TEST SUCCEEDED
+```
+
+Job GitHub Actions sendiri belum pernah jalan (butuh push ke remote yang
+mengaktifkan Actions); yang terbukti baru skrip dan workflow-nya di mesin ini.

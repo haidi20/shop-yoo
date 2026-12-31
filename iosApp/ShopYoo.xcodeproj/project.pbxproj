@@ -190,7 +190,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n    echo \"Skipping Gradle build because OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES\"\n    exit 0\nfi\nexport JAVA_HOME=/opt/homebrew/opt/openjdk@17\nexport PATH=\"$JAVA_HOME/bin:$PATH\"\ncd \"$SRCROOT/../android\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "if [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n    echo \"Skipping Gradle build because OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES\"\n    exit 0\nfi\n# CI sets JAVA_HOME itself; the Homebrew path is only a local fallback\n# for machines that never exported a JDK.\nif [ -z \"${JAVA_HOME:-}\" ] && [ -d /opt/homebrew/opt/openjdk@17 ]; then\n    export JAVA_HOME=/opt/homebrew/opt/openjdk@17\nfi\nexport PATH=\"$JAVA_HOME/bin:$PATH\"\ncd \"$SRCROOT/../android\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
 		};
 		FCCBFFB27DF70D4707EE2A53 /* Build Rust report-ffi */ = {
 			isa = PBXShellScriptBuildPhase;

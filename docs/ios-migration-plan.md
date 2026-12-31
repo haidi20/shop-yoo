@@ -511,20 +511,29 @@ Gate: checklist QA lulus; tidak ada bug P0/P1; test Android dan iOS hijau.
 
 ### Tahap 8 — CI macOS dan kebijakan versi (2–4 hari)
 
-- [ ] Tambah `.github/workflows/ios.yml` (manual dispatch + PR check) di
+- [x] Tambah `.github/workflows/ios.yml` (manual dispatch + PR check) di
       runner macOS dengan Xcode yang mendukung project; bila image hosted
-      belum memuat Xcode 27, pakai self-hosted Mac.
-- [ ] Langkah CI: checkout, JDK 17, Rust 1.96 + target iOS, cache Cargo/
-      Gradle, build `ReportFFI.xcframework`, `xcodebuild` untuk simulator
-      test, lalu `archive`/export IPA saat release.
+      belum memuat Xcode 27, pakai self-hosted Mac. Bukti 2026-12-31: job
+      `test` di `macos-15`, dipicu dispatch dan PR yang menyentuh `iosApp/`,
+      `android/`, `rust-core/report-*`, atau `tools/ios-build/`;
+      `actionlint` bersih.
+- [x] Langkah CI: checkout, JDK 17, Rust 1.96 + target iOS, cache Cargo/
+      Gradle, `xcodegen`, lalu `xcodebuild` untuk simulator test. Bukti
+      2026-12-31: `tools/ios-build/ci-test.sh` memilih simulator iPhone lewat
+      UDID (nama berbeda antar image), menjalankan `sync-version.sh --check`
+      lebih dulu, dan mengunggah `ShopYooTests.xcresult`; dijalankan lokal
+      dengan hasil 12 test, 0 gagal. `archive`/export IPA tetap terbuka
+      (menunggu signing).
 - [ ] Simpan signing iOS di GitHub Secrets: sertifikat `.p12` base64 +
       password, provisioning profile base64, Apple Team ID, dan App Store
       Connect API key. Jangan commit file signing.
-- [ ] Sinkronkan versi: `android/version.properties` menjadi sumber tunggal;
+- [x] Sinkronkan versi: `android/version.properties` menjadi sumber tunggal;
       `CFBundleShortVersionString = versionName`,
       `CFBundleVersion = versionCode` (atau build number monoton yang
       dijamin naik). Setiap build iOS/Android wajib menaikkan keduanya
-      (AGENTS §4 butir 19).
+      (AGENTS §4 butir 19). Bukti 2026-12-31: `tools/ios-build/sync-version.sh`
+      + build phase "Check version parity"; iOS kini `0.2.72 (78)` sama
+      dengan `version.properties`.
 - [ ] Tambahkan langkah cleanup material signing di CI (`if: always()`).
 
 Gate: job Android dan iOS hijau di CI; archive simulator/device berhasil;

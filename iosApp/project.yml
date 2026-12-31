@@ -63,7 +63,11 @@ targets:
               echo "Skipping Gradle build because OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES"
               exit 0
           fi
-          export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+          # CI sets JAVA_HOME itself; the Homebrew path is only a local fallback
+          # for machines that never exported a JDK.
+          if [ -z "${JAVA_HOME:-}" ] && [ -d /opt/homebrew/opt/openjdk@17 ]; then
+              export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+          fi
           export PATH="$JAVA_HOME/bin:$PATH"
           cd "$SRCROOT/../android"
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
