@@ -379,6 +379,22 @@ Sudah selesai:
   read-only dan kegagalan tulis dilaporkan sebagai `OutputUnavailable`.
   `ReportFfiExportTests` menutup snapshot penuh, jendela `sinceMillis`, target
   tak bisa ditulis, dan database hilang.
+- **Ekspor versi Kotlin/Native**: UniFFI hanya menghasilkan binding Swift dan
+  Kotlin JVM, jadi `report-ffi` juga memasang ABI C polos
+  (`shim.rs` + `include/shopyoo_export.h`): satu struct permintaan, satu struct
+  ringkasan, satu kode status. `IosLanExportWriter` memanggilnya lewat cinterop
+  (`src/nativeInterop/cinterop/shopyoo_export.def`), memakai path database
+  Room yang sama, dan mengembalikan `TransferExportResult` yang dipakai
+  `LanExportCache`. Kode status dipetakan ke kalimat Indonesia yang sama
+  dengan `TransferError` Android, jadi pengguna tidak pernah melihat nama
+  error Rust. `shop_yoo_export` menangkap panic dan mengembalikan
+  `SHOPYOO_INTERNAL`, bukan membiarkan unwind menembus Kotlin/Native.
+  Library Rust dibangun per-triple lewat task Gradle
+  `buildReportFfi<Name>` dan hanya di-link ke binary test; aplikasi iOS tetap
+  memakai satu salinan `report-ffi` dari Swift, supaya simbol tidak ganda.
+  `IosLanExportWriterTest` (simulator) menulis snapshot nyata dari Room ke
+  JSONL dan memastikan periode di atas 366 hari menghasilkan pesan
+  "Rentang terlalu panjang, perkecil rentangnya" plus pembersihan `.part`.
 - **Pengirim**: `LanSendController` dan `LanExportCache` pindah ke
   `commonMain`. Perbedaan platform hanya tiga seam:
   `LanPeerDiscovery` (NsdManager vs Bonjour `NSNetService`), `LanExportWriter`
@@ -407,9 +423,8 @@ Sudah selesai:
 
 Belum selesai:
 
-- `LanExportWriter` versi iOS (memanggil `export_changes`) belum ditulis,
-  karena belum ada `TransferEngine` Kotlin/Native yang memetakan `report-ffi`.
 - Layar "Pindahkan data" di iOS belum di-wire ke Compose (Tahap 3-6 migrasi),
-  jadi fitur ini belum bisa dipakai dari UI iOS.
+  jadi fitur ini belum bisa dipakai dari UI iOS walau writer dan server sudah
+  teruji di simulator.
 - Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
   **belum diverifikasi**.

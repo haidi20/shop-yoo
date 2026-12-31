@@ -797,11 +797,56 @@ dibuat/dipotong di Rust; database tetap `SQLITE_OPEN_READ_ONLY`. Ringkasan
    # => TEST SUCCEEDED, 12 test
    ```
 
+## Tahap 2b lanjutan — Ekspor Kotlin/Native lewat ABI C (selesai 2026-12-31)
+
+Pengirim iOS sebelumnya hanya punya seam `LanExportWriter` tanpa implementasi:
+UniFFI 0.32 tidak menghasilkan binding Kotlin/Native, dan `RustBuffer` tidak
+bisa didekode dengan aman dari Kotlin tanpa generator. Jalur yang dipilih
+adalah ABI C polos, bukan generator baru.
+
+### Yang ditambah
+
+- `rust-core/report-ffi/src/shim.rs` + `include/shopyoo_export.h`:
+  `shop_yoo_export(const ShopYooExportRequest*, ShopYooExportResult*) -> int`.
+  String masuk sebagai `const char*`, ringkasan keluar sebagai struct
+  fixed-layout; kode status `SHOPYOO_*` dipetakan dari `TransferError` supaya
+  kedua platform memakai kalimat Indonesia yang sama. Panic ditangkap di batas
+  (`catch_unwind`) dan dilaporkan sebagai `SHOPYOO_INTERNAL`.
+- Test Rust `report-ffi/tests/shim_export.rs`: snapshot, periode dengan batas
+  366 hari, database hilang, target tak bisa ditulis, dan argumen null. Semua
+  memakai DDL Room asli dari skema 19 + `PRAGMA user_version = 19`.
+- `IosLanExportWriter` (`feature/order/src/iosMain`): membangun struct lewat
+  `memScoped`, memanggil `shop_yoo_export`, dan mengembalikan
+  `TransferExportResult`. Writer ini adalah implementasi `LanExportWriter`
+  yang sudah dipakai `LanExportCache` di commonMain.
+- Gradle: cinterop `shopyooExport` per target iOS, task `buildReportFfi<Name>`
+  yang menjalankan `cargo build -p report-ffi --target <triple>`, dan
+  `linkerOpts` ke arsip Rust debug. Arsip hanya di-link ke binary test karena
+  aplikasi iOS sudah menautkan `report-ffi` dari Swift; dua salinan simbol
+  yang sama akan gagal di link aplikasi.
+  `kotlin.mpp.enableCInteropCommonization=true` wajib agar cinterop terlihat
+  dari `iosMain` yang dipakai bersama `iosArm64` dan `iosSimulatorArm64`.
+- `IosLanExportWriterTest`: snapshot nyata dari Room ke JSONL lewat
+  `LanExportCache` (memastikan rename `.part` -> `.jsonl`, ukuran cocok, meta
+  memuat `device_id`, footer ada) dan periode 0..20000 hari yang harus gagal
+  dengan pesan Indonesia serta tidak meninggalkan berkas.
+
+### Verifikasi
+
+```bash
+cd rust-core
+cargo test -p report-ffi        # 16 unit + 5 shim, 0 gagal
+cargo clippy -p report-engine -p report-ffi --all-targets -- -D warnings
+
+cd ../android
+./gradlew :feature:order:iosSimulatorArm64Test   # 255 test, 0 gagal
+./gradlew :feature:order:testDebugUnitTest
+./gradlew :app:lintDebug                          # 0 error
+```
+
 ### Sisa pekerjaan
 
-- `LanPeerDiscovery` iOS (`NWBrowser`) dan `LanExportWriter` iOS yang memanggil
-  `export_changes`; keduanya belum ditulis karena `TransferEngine`
-  Kotlin/Native belum ada.
-- Layar "Pindahkan data" iOS belum di-wire ke Compose.
+- Layar "Pindahkan data" iOS belum di-wire ke Compose, jadi fitur ini belum
+  bisa dipakai dari UI iOS.
 - Transfer dua perangkat fisik (Android↔Android, Android↔iOS) belum diuji.
 
