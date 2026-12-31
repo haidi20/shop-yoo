@@ -1495,3 +1495,24 @@ REPORT_SCALE_ORDERS=2976 cargo test -p report-engine --release --test scale \
 
 Belum terverifikasi: startup aplikasi sampai Home dan laporan setahun di
 perangkat iPhone fisik.
+
+## 2026-12-31 — Privacy manifest iOS
+
+`PrivacyInfo.xcprivacy` sekarang ada dan ikut target aplikasi. Isinya jujur
+untuk build iOS v1: tidak ada tracking, tidak ada tipe data yang dikumpulkan,
+dan tidak ada SDK analytics/crash reporter. Order, katalog, pembelian, dan
+pengaturan hanya tinggal di SQLite perangkat; transfer LAN adalah unggahan
+langsung yang dimulai kasir, bukan pengumpulan otomatis.
+
+Satu kategori API "required reason" dipakai: `UserDefaults` (`CA92.1`) untuk
+id perangkat per-install dan layar terakhir. `FileTimestamp` sengaja tidak
+dicantumkan karena kode produksi tidak membaca timestamp berkas (hanya satu
+assertion ukuran di test).
+
+### Verifikasi
+
+```bash
+plutil -lint iosApp/ShopYoo/PrivacyInfo.xcprivacy    # OK
+grep -c PrivacyInfo.xcprivacy iosApp/ShopYoo.xcodeproj/project.pbxproj  # 4
+tools/ios-build/ci-test.sh                           # 12 test, 0 gagal
+```

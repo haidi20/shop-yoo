@@ -576,8 +576,12 @@ versi Android dan iOS sama; tidak ada secret bocor di log/artifact.
 - [ ] Isi metadata App Store: nama, deskripsi, kategori, screenshot
       (iPhone 6.7"/6.1", iPad bila didukung), kebijakan privasi, dukungan,
       usia, export compliance.
-- [ ] Isi `PrivacyInfo.xcprivacy` dengan jujur (data lokal; tidak ada
-      analytics/tracking; kontak/foto hanya bila dipakai).
+- [x] Isi `PrivacyInfo.xcprivacy` dengan jujur (data lokal; tidak ada
+      analytics/tracking; kontak/foto hanya bila dipakai). Bukti 2026-12-31:
+      `iosApp/ShopYoo/PrivacyInfo.xcprivacy` menyatakan `NSPrivacyTracking =
+      false`, tanpa tipe data terkumpul, dan satu API beralasan
+      (`UserDefaults` `CA92.1` untuk id perangkat + layar terakhir);
+      `plutil -lint` OK dan file ikut target (4 rujukan di `pbxproj`).
 - [ ] Uji build TestFlight di perangkat fisik: order, laporan, share PNG,
       export/import, dark/light, tanggal.
 - [ ] Catat batasan iOS v1 (tanpa CCTV/sync) di catatan rilis.

@@ -12,6 +12,7 @@
 		83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */; };
 		A1A2809D9713DB99FA289CB3 /* ShopYooApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */; };
 		AFE512A750747F64966B18F1 /* report_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */; };
+		D3B7A0B0B1DAFDA3E6C34BBF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E555FBD3187A7B808198FDCC /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,6 +32,7 @@
 		B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = report_ffi.swift; sourceTree = "<group>"; };
 		C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShopYoo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E43AAA62D363BCE28898A48B /* Room19Schema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Room19Schema.swift; sourceTree = "<group>"; };
+		E555FBD3187A7B808198FDCC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopYooApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -38,6 +40,7 @@
 		1328AB46F4D2AF6F6CADE6EC /* ShopYoo */ = {
 			isa = PBXGroup;
 			children = (
+				E555FBD3187A7B808198FDCC /* PrivacyInfo.xcprivacy */,
 				FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */,
 			);
 			path = ShopYoo;
@@ -92,6 +95,7 @@
 				FCCBFFB27DF70D4707EE2A53 /* Build Rust report-ffi */,
 				D2A10DD03CF51FE1386B66DA /* Build Kotlin framework */,
 				F75155BDF608E9EBF7C6E7BC /* Sources */,
+				AD788E5D7200C39EB96EB08C /* Resources */,
 			);
 			buildRules = (
 			);
@@ -152,6 +156,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AD788E5D7200C39EB96EB08C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3B7A0B0B1DAFDA3E6C34BBF /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
 		0BECFDA75F53974A32586155 /* Check version parity */ = {
