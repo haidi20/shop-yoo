@@ -1,5 +1,50 @@
 package id.warung.monitor.feature.order.data
 
+/**
+ * Numbers every receipt renderer draws with.
+ *
+ * Android (`Paint`) and iOS (`UIFont`) both walk the same [wrapLine] and
+ * contact-row helpers, so the sizes live here: a change to the page width or
+ * text size must move both platforms at once instead of drifting apart.
+ */
+internal object ReceiptSpec {
+    /** Image pixels per layout unit. */
+    const val SCALE = 4f
+
+    /** Widest the receipt may get; long lines wrap before this. */
+    const val MAX_WIDTH = 720f
+
+    /** Side margin of the receipt page. */
+    const val PADDING = 20f
+
+    /** Body size of the receipt text, in layout units. */
+    const val TEXT_SIZE = 13f
+
+    /** Store phone/TikTok row; currently the same as the body text. */
+    const val CONTACT_TEXT_SIZE = 13f
+
+    /** Smallest contact size before the row is cut instead of shrunk. */
+    const val MIN_CONTACT_TEXT_SIZE = 9f
+
+    /** Smallest blank space kept between TikTok and the store phone. */
+    const val CONTACT_GAP = 8f
+
+    /** Baseline spacing between two lines. */
+    const val LINE_HEIGHT = 20f
+
+    /** Space above the logo or the first text line. */
+    const val TOP_PADDING = 40f
+
+    /** Space under the descent of the last text line. */
+    const val BOTTOM_PADDING = 40f
+
+    /** Tallest the logo may be drawn, so the text keeps most of the page. */
+    const val MAX_LOGO_HEIGHT = 160f
+
+    /** Space between the logo and the receipt title. */
+    const val LOGO_GAP = 12f
+}
+
 /** Spaces a product name continuation is indented by, so a wrapped name reads as one item. */
 internal const val WRAP_INDENT = "  "
 

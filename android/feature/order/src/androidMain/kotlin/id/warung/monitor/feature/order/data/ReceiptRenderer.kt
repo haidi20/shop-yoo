@@ -229,34 +229,34 @@ class ReceiptRenderer(private val context: Context) {
          * enough pixels for a phone chat width instead of being upscaled
          * (and blurred) by WhatsApp.
          */
-        const val RECEIPT_SCALE = 4f
+        const val RECEIPT_SCALE = ReceiptSpec.SCALE
 
         /** Widest the receipt may get; long lines wrap before this. */
-        const val MAX_RECEIPT_WIDTH = 720
+        const val MAX_RECEIPT_WIDTH = ReceiptSpec.MAX_WIDTH
 
         /** Body size of the receipt text, in bitmap pixels. */
-        const val RECEIPT_TEXT_SIZE = 13f
+        const val RECEIPT_TEXT_SIZE = ReceiptSpec.TEXT_SIZE
 
         /** Store phone/TikTok rows, a step smaller than the body text. */
-        const val STORE_CONTACT_TEXT_SIZE = 13f
+        const val STORE_CONTACT_TEXT_SIZE = ReceiptSpec.CONTACT_TEXT_SIZE
 
         /** Smallest contact size before the row is cut instead of shrunk. */
-        const val MIN_STORE_CONTACT_TEXT_SIZE = 9f
+        const val MIN_STORE_CONTACT_TEXT_SIZE = ReceiptSpec.MIN_CONTACT_TEXT_SIZE
 
         /** Smallest blank space between TikTok and the store phone. */
-        private const val CONTACT_COLUMN_GAP = 8f
+        private const val CONTACT_COLUMN_GAP = ReceiptSpec.CONTACT_GAP
 
         /** Space above the logo or the first text line. */
-        const val TOP_PADDING = 40f
+        const val TOP_PADDING = ReceiptSpec.TOP_PADDING
 
         /** Space under the descent of the last text line. */
-        const val BOTTOM_PADDING = 40f
+        const val BOTTOM_PADDING = ReceiptSpec.BOTTOM_PADDING
 
         /** Tallest the logo may be drawn, so the text keeps most of the page. */
-        const val MAX_LOGO_HEIGHT = 160f
+        const val MAX_LOGO_HEIGHT = ReceiptSpec.MAX_LOGO_HEIGHT
 
         /** Space between the logo and the receipt title. */
-        const val LOGO_GAP = 12f
+        const val LOGO_GAP = ReceiptSpec.LOGO_GAP
 
     }
 }

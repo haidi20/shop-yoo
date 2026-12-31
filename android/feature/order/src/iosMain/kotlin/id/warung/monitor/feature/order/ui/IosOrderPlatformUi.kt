@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.buildOrderText
+import id.warung.monitor.feature.order.data.IosReceiptRenderer
 import id.warung.monitor.feature.order.data.OrderMapper
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.io.buffered
@@ -23,22 +24,22 @@ import platform.UIKit.UIViewController
 /**
  * iOS implementation of the shared order UI seams.
  *
- * The receipt is shared as the same text the Android renderer draws, because
- * the PNG renderer is `androidMain` only and a heavy Core Graphics port was
- * not part of Tahap 3. Everything else that Android does natively (contact
- * picker, logo picker) explains itself through an alert instead of failing
- * silently.
+ * The receipt is shared as a PNG drawn by [IosReceiptRenderer], which walks the
+ * same layout helpers as the Android renderer. When Core Graphics cannot draw
+ * (for example an unreadable logo), the plain text is shared instead of failing
+ * silently, so the customer still receives the invoice. Contact and logo
+ * pickers explain themselves through an alert.
  */
 class IosOrderPlatformUi : OrderPlatformUi {
 
     override fun shareSavedOrder(saved: OrderWithItems, store: StoreSettings) {
-        shareReceipt(buildOrderText(OrderMapper.toReceiptState(saved, store), store))
+        shareReceipt(OrderMapper.toReceiptState(saved, store), store)
     }
 
     override fun shareOrder(
         state: id.warung.monitor.feature.order.domain.CreateOrderUiState,
         store: StoreSettings,
-    ): Boolean = shareReceipt(buildOrderText(state, store))
+    ): Boolean = shareReceipt(state, store)
 
     override fun showMessage(message: String) {
         alert(message)
@@ -78,23 +79,39 @@ class IosOrderPlatformUi : OrderPlatformUi {
     }
 
     /**
-     * Writes the receipt text to `tmp/` and opens the share sheet.
+     * Renders the receipt to PNG in `tmp/` and opens the share sheet.
+     *
+     * A PNG is what the cashier expects in WhatsApp: the customer sees the
+     * receipt layout instead of plain text. If the image cannot be drawn the
+     * text is shared instead, so a rendering bug never blocks an order.
      *
      * @return true when the sheet was presented; false when there is no view
      * controller or the file could not be written, so the form stays open.
      */
     @OptIn(ExperimentalForeignApi::class)
-    private fun shareReceipt(text: String): Boolean {
-        val name = "struk-${NSUUID().UUIDString.take(8)}.txt"
-        val file = Path(NSTemporaryDirectory(), name)
-        val written = runCatching {
-            SystemFileSystem.sink(file).buffered().use { sink ->
-                sink.write(text.encodeToByteArray())
-            }
-        }.isSuccess
-        if (!written) return false
-        val path = file.toString()
+    private fun shareReceipt(
+        state: id.warung.monitor.feature.order.domain.CreateOrderUiState,
+        store: StoreSettings,
+    ): Boolean {
         val controller = topViewController() ?: return false
+        val id = NSUUID().UUIDString.take(8)
+        val png = Path(NSTemporaryDirectory(), "struk-$id.png")
+        val rendered = runCatching { renderer.write(state, store, png.toString()) }
+            .getOrDefault(false)
+        val path = if (rendered) {
+            png.toString()
+        } else {
+            // Fallback keeps the share button working when the logo is
+            // corrupt or Core Graphics refuses; the invoice is still text.
+            val textFile = Path(NSTemporaryDirectory(), "struk-$id.txt")
+            val written = runCatching {
+                SystemFileSystem.sink(textFile).buffered().use { sink ->
+                    sink.write(buildOrderText(state, store).encodeToByteArray())
+                }
+            }.isSuccess
+            if (!written) return false
+            textFile.toString()
+        }
         val sheet = UIActivityViewController(
             activityItems = listOf(NSURL.fileURLWithPath(path)),
             applicationActivities = null,
@@ -106,6 +123,8 @@ class IosOrderPlatformUi : OrderPlatformUi {
         controller.presentViewController(sheet, animated = true, completion = null)
         return true
     }
+
+    private val renderer = IosReceiptRenderer()
 
     /** Simple blocking alert; used for "not available here" messages. */
     private fun alert(message: String) {
