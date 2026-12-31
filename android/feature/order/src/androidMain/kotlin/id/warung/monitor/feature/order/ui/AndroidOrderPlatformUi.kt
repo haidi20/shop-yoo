@@ -1,12 +1,14 @@
 package id.warung.monitor.feature.order.ui
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.data.OrderShareHelper
+import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
 
 /**
@@ -30,4 +32,17 @@ class AndroidOrderPlatformUi(private val context: Context) : OrderPlatformUi {
     @Composable
     override fun rememberLogoPicker(onPicked: (ByteArray) -> Unit): LogoPickerActions =
         rememberLogoPickerActions(onPicked)
+
+    override fun shareOrder(state: CreateOrderUiState, store: StoreSettings): Boolean =
+        OrderShareHelper.shareOrder(context, state, store)
+
+    override fun showMessage(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    @Composable
+    override fun rememberContactPicker(
+        onPicked: (name: String, phone: String) -> Unit,
+        onError: (String) -> Unit,
+    ): () -> Unit = rememberContactPickerAction(onPicked, onError)
 }
