@@ -386,14 +386,15 @@ skema Room 17 mode WAL dan order bertanggal masa depan dibaca Rust), Rust
 - [ ] Pertahankan import `androidx.compose.*`; CMP menyediakan API tersebut di
       `commonMain`—yang berubah hanya plugin/dependensi Gradle, bukan package
       import. Verifikasi API yang belum tersedia di CMP pada spike Tahap 0.
-- [ ] Pindahkan layar order: `HomeOrdersScreen`, `OrdersScreen`,
+- [x] Pindahkan layar order: `HomeOrdersScreen`, `OrdersScreen`,
       `OrderHistoryScreen`, `CatalogScreen`, `StoreSettingsScreen`,
       `PaymentMethodsScreen`, `StoreLogoScreen`, `ReportScreen`,
-      `ReportTransferSheet`, komponen, dan `OrderColors`.
-- [ ] Ganti `Context`/`LocalContext`/`Uri`/`BackHandler`/`Bitmap` di UI
-      bersama dengan parameter/callback platform.
-- [ ] Tangani `ImageBitmap` logo (decode byte) dan `DatePickerDialog` sesuai
-      hasil spike; pertahankan `testTag` yang sudah ada.
+      `ReportTransferSheet`, `PurchasesScreen`, `PurchaseFormScreen`,
+      komponen, dan `OrderColors` (2026-12-31; lihat `ios-migration-log.md`).
+- [x] Ganti `Context`/`LocalContext`/`Uri`/`BackHandler`/`Bitmap` di UI
+      bersama dengan parameter/callback platform (`LocalOrderPlatformUi`).
+- [x] Tangani `ImageBitmap` logo (decode byte) dan `DatePickerDialog` sesuai
+      hasil spike; `testTag` lama dipertahankan.
 - [ ] Pertahankan tampilan gelap default dan mode terang; cek safe area iOS,
       keyboard, dan ukuran teks.
 

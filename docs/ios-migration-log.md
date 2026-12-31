@@ -986,3 +986,65 @@ tetap hidup setelah 10 detik dan tidak menghasilkan laporan crash baru.
   hanya membuktikan kode, bukan radio Wi-Fi dan Bonjour di jaringan nyata.
 - `TransferShell` membuka DB di composition; saat layar order lain masuk,
   container bersama (Tahap 4) harus menggantikannya.
+
+## Tahap 3 — Layar order ke `commonMain` (selesai 2026-12-31)
+
+Semua layar fitur order kini ada di `commonMain`; `androidMain` hanya menyimpan
+shell stateful dan adapter platform. File yang dipindah, satu commit per
+kelompok:
+
+| Kelompok | File |
+| --- | --- |
+| Komponen filter/tanggal | `PeriodFilterRow`, `HistoryFilterRow`, `OrderBottomBar`, `OrderDatePicker`, `PurchaseUiSupport`, `ReportPeriodStateSaver` |
+| Katalog & pembayaran | `CatalogScreen`, `PaymentMethodsScreen` |
+| Beranda & riwayat | `HomeOrdersScreen`, `OrderHistoryScreen` |
+| Pembelian | `PurchasesScreen`, `PurchaseItemPickerSheet`, `ReportLoad`, `StoreSettingsAutosave`, `PurchaseFormScreen` |
+| Logo & pengaturan | `StoreLogoScreen`, `StoreSettingsScreen` |
+| Laporan & transfer | `ReportScreen`, `ReportTransferSheet` |
+| Pesanan | `OrdersScreen` |
+
+`ReportPeriodState`, `rangeTooLong`, dan `toPeriod` dipisah ke
+`ReportPeriodState.kt` karena `PeriodFilterRow` memakainya; jam defaultnya
+sekarang `Clock.System` (bukan `System.currentTimeMillis`).
+
+### Seam platform
+
+Satu `CompositionLocal` (`LocalOrderPlatformUi`, default
+`NoopOrderPlatformUi`) menggantikan `Context`, `BitmapFactory`, `Toast`,
+`BackHandler`, dan Activity Result launcher di UI bersama:
+
+| Anggota | Android | No-op |
+| --- | --- | --- |
+| `decodeLogo` | `LogoImage.decode` + `asImageBitmap` | `null` |
+| `shareSavedOrder` / `shareOrder` | `OrderShareHelper` | tidak berbagi |
+| `showMessage` | `Toast` | diam |
+| `rememberLogoPicker` | galeri + kamera via FileProvider | tombol tidak bereaksi |
+| `rememberContactPicker` | `PickContact` + `READ_CONTACTS` | pesan "isi manual" |
+| `BackHandler` | `androidx.activity.compose.BackHandler` | `Unit` (iOS tanpa tombol fisik) |
+
+`AndroidOrderRoute` tetap di `androidMain` sebagai shell stateful (navigasi,
+SAF export/import, buka-tutup sesi impor, laporan, autosave) dan membungkus
+dirinya dengan provider seam, jadi pemanggil di `MainActivity` tidak berubah.
+Test Robolectric yang memeriksa logo memakai `WithAndroidPlatformUi` supaya
+decode berjalan seperti di perangkat.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test    # 261 test, 0 gagal
+./gradlew :app:testDebugUnitTest                  # 425 test, 0 gagal
+./gradlew :app:lintDebug                          # 0 error, 47 warning versi pin
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+```
+
+### Sisa pekerjaan
+
+- Shell order iOS (`OrderRoute.ios`) belum ada; Tahap 4 (container bersama)
+  harus menyusun database + repository supaya layar bersama bisa dibuka dari
+  iOS tanpa membuka DB di composition.
+- `LanTransferRoute` masih dua salinan (Android/iOS) karena bergantung pada
+  discovery dan cache per platform; layoutnya sudah bersama.
+- Transfer dua perangkat fisik dan verifikasi simulator penuh setelah shell
+  order iOS masuk.
