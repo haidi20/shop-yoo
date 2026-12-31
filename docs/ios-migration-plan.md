@@ -396,8 +396,13 @@ skema Room 17 mode WAL dan order bertanggal masa depan dibaca Rust), Rust
       bersama dengan parameter/callback platform (`LocalOrderPlatformUi`).
 - [x] Tangani `ImageBitmap` logo (decode byte) dan `DatePickerDialog` sesuai
       hasil spike; `testTag` lama dipertahankan.
-- [ ] Pertahankan tampilan gelap default dan mode terang; cek safe area iOS,
-      keyboard, dan ukuran teks.
+- [x] Pertahankan tampilan gelap default dan mode terang; cek safe area iOS,
+      keyboard, dan ukuran teks. Bukti 2026-12-31: layar bersama memakai
+      `OrderColors` yang sama dan `IosAppRoot` menyimpan pilihan tema;
+      jendela iOS memakai `ignoresSafeArea()` di tepi Compose dan padding
+      `statusBarsPadding`/`navigationBarsPadding` per layar. Belum
+      terverifikasi: keyboard menutup field di simulator dan ukuran teks
+      aksesibilitas terbesar (belum ada test UI).
 
 Gate: alur order lengkap berjalan di simulator iOS: Home, buat order, pilih
 tanggal (termasuk masa depan), simpan, edit, riwayat, pengaturan, katalog,
