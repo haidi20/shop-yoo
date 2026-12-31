@@ -1060,7 +1060,7 @@ dan iOS memakai `IosOrdersShell` sebagai composition root manual.
 | Bagian | File | Isi |
 | --- | --- | --- |
 | Composition root iOS | `android/shared/src/iosMain/.../OrdersShell.ios.kt` | Membuka `MonitorDatabase` sekali, menyusun `RoomOrderRepository`, `RoomCatalogRepository`, `RoomPaymentMethodRepository`, `RoomPurchaseRepository`, `ReportTransferRepository`, dan `IosReportEngine`; DB ditutup saat composition berakhir |
-| Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk sebagai teks lewat `UIActivityViewController`, alert untuk pesan, kontak/logo dijelaskan belum tersedia |
+| Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk PNG lewat `UIActivityViewController` (fallback teks), alert untuk pesan, kontak/logo dijelaskan belum tersedia |
 | Seam berkas iOS | `feature:order/src/iosMain/.../IosOrderTransferFiles.kt` | Impor lewat `UIDocumentPickerViewController` (salin ke `tmp/`, cap 2 GB); ekspor lewat `tmp/` + share sheet (lihat Tahap 4b) |
 | ABI C laporan | `rust-core/report-ffi/src/shim_report.rs`, `include/shopyoo_report.h` | `bounds`, ringkasan dua tab, ringkasan pembelian, saran harga, cancel handle; struct tetap + JSON, aturan tetap di `report-engine` |
 | Adapter Kotlin/Native | `feature:order/src/iosMain/.../IosReportEngine.kt`, `IosReportJson.kt` | `ReportEngine` + `PurchaseEngine` di atas ABI C, DTO JSON eksplisit, pesan gagal sama dengan Android |
@@ -1099,7 +1099,6 @@ tetap hidup dan tangkapan layar menunjukkan bar bawah bertema gelap.
 - Ekspor berkas iOS memakai `tmp/` + share sheet, bukan `UIDocumentPicker` mode
   ekspor: binding Kotlin/Native tidak mengekspos delegate-nya, dan anchor
   popover iPad belum ada (risiko Tahap 5).
-- Share struk iOS masih teks, bukan PNG; renderer PNG baru ada di Android.
 - Transfer dua perangkat fisik Android↔iOS belum diverifikasi.
 
 ## Tahap 4b — Pratinjau dan ekspor berkas iOS (2026-12-31)
@@ -1161,3 +1160,60 @@ dipakai). Aplikasi dipasang dan diluncurkan di simulator dengan
   simulator; jalur impor sudah punya test round-trip sendiri.
 - Ekspor CSV tetap tidak bisa diimpor balik; UI harus tetap menyebut JSONL
   untuk berkas cadangan.
+
+## Tahap 4c — Share struk PNG di iOS (2026-12-31)
+
+Struk iOS sekarang dikirim sebagai gambar, bukan teks biasa, sehingga
+pelanggan melihat tata letak yang sama dengan versi Android.
+
+### Yang dibangun
+
+| Bagian | File | Isi |
+| --- | --- | --- |
+| Angka tata letak bersama | `feature:order/src/commonMain/.../data/ReceiptLayout.kt` | `ReceiptSpec`: skala 4x, lebar maksimum 720, ukuran teks, jarak baris, padding, batas logo; renderer Android memakai alias ke objek ini |
+| Renderer iOS | `feature:order/src/iosMain/.../data/IosReceiptRenderer.kt` | `UIGraphicsImageRenderer` + `NSAttributedString`; memakai `receiptWall`, `wrapLine`, `isItemHeading`, `receiptHeight`, `storeContactColumns`, dan `storeContactX` yang sama dengan Android |
+| Seam UI | `feature:order/src/iosMain/.../ui/IosOrderPlatformUi.kt` | `shareSavedOrder`/`shareOrder` menulis `tmp/struk-<id>.png` lalu membuka share sheet; bila render gagal, teks dibagikan agar order tidak terblokir |
+
+Keputusan teknis yang perlu diingat:
+
+- `String as NSString` tidak bisa dipakai di Kotlin/Native (compiler: "cast can
+  never succeed"); teks dibungkus `NSAttributedString.create(string, attributes)`
+  untuk mengukur (`size()`) dan menggambar (`drawAtPoint`), dengan opt-in
+  `BetaInteropApi`.
+- Renderer berjalan pada `scale = 1`, sedangkan ukuran font sudah dikali
+  `ReceiptSpec.SCALE` — jadi satu unit tata letak tetap satu piksel PNG, sama
+  seperti bitmap Android.
+- `receiptHeight` memakai konvensi Android (ascent negatif, descent positif);
+  UIKit memberi `ascender > 0` dan `descender < 0`, jadi keduanya dibalik.
+- Logo hanya digambar bila `showsLogoOnReceipt`; byte rusak diabaikan (halaman
+  tetap dirender), bukan menggagalkan struk.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test    # 279 test, 0 gagal (7 baru)
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+cd ../iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath build/DerivedData                 # 12 test, 0 gagal
+```
+
+`IosReceiptRendererTest` merender di simulator lalu membaca piksel lewat
+`CGBitmapContextCreate`: latar `#F8F8F6`, ada tinta gelap, nama panjang menambah
+tinggi tanpa menambah lebar, logo menambah tinggi dan `showLogo = false`
+mengembalikannya, logo rusak diabaikan, berkas PNG berawalan `89 50`, dan tinta
+tidak menyentuh tepi kanan (tidak terpotong). Aplikasi dipasang dan diluncurkan
+dengan `-shopYooStartScreen Orders`; proses hidup tanpa crash log baru.
+
+### Sisa pekerjaan
+
+- Share sheet belum menutup/menghapus PNG `tmp/` setelah dipakai; iOS membersihkan
+  `tmp/` sendiri, tetapi belum ada bukti file tidak menumpuk selama sesi panjang.
+- Belum ada verifikasi share PNG ke WhatsApp nyata di perangkat fisik; yang
+  terbukti baru render dan share sheet di simulator.
+- Font monospace iOS (`UIFont.monospacedSystemFontOfSize`) bukan font yang sama
+  dengan `Typeface.MONOSPACE` Android; lebar baris bisa berbeda beberapa piksel,
+  walau pembungkusan memakai pengukuran platform masing-masing.

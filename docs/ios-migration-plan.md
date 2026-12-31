@@ -428,19 +428,23 @@ tersimpan setelah relaunch, ikon tampil benar.
 
 ### Tahap 5 — Kapabilitas platform iOS (4–7 hari)
 
-- [ ] Pisahkan layout/word-wrap struk ke `commonMain`; implementasikan
+- [x] Pisahkan layout/word-wrap struk ke `commonMain`; implementasikan
       `ReceiptRenderer` iOS dengan CoreGraphics/`UIGraphicsImageRenderer`
-      (font monospace, logo, warna `#F8F8F6`, lebar yang sama).
-- [ ] Implementasikan share PNG lewat `UIActivityViewController`; pastikan
-      nama file dan MIME benar.
+      (font monospace, logo, warna `#F8F8F6`, lebar yang sama). Bukti:
+      `ReceiptSpec` + `IosReceiptRendererTest` (2026-12-31).
+- [x] Implementasikan share PNG lewat `UIActivityViewController`; pastikan
+      nama file dan MIME benar. Bukti: `IosOrderPlatformUi` menulis
+      `struk-<id>.png` di `tmp/`, fallback teks bila render gagal.
 - [ ] Implementasikan logo picker (PHPicker + UIImagePicker, downscale,
       koreksi orientasi EXIF) dan penyimpanan PNG BLOB.
 - [ ] Implementasikan pemilih kontak (`CNContactPickerViewController`) atau
       fallback input manual; normalisasi nomor ke `62...` sama seperti
       Android.
-- [ ] Implementasikan import/export dokumen (`UIDocumentPickerViewController`
+- [x] Implementasikan import/export dokumen (`UIDocumentPickerViewController`
       + path temp) dan sesuaikan Rust FFI: tambahkan **export berbasis path**
-      atau file handle KMP; Android tetap memakai SAF fd.
+      atau file handle KMP; Android tetap memakai SAF fd. Bukti:
+      `shop_yoo_export_preview` + `exportToPath` (2026-12-31); impor tetap
+      `UIDocumentPickerViewController`, ekspor memakai `tmp/` + share sheet.
 - [ ] Tambahkan `Info.plist` usage description yang benar (Photos/Camera/
       Contacts hanya bila fitur memakainya), permission ditolak harus
       menghasilkan pesan jelas tanpa crash.
