@@ -103,6 +103,12 @@ Format kanonik backup/import/sync adalah JSONL UTF-8 tanpa BOM:
 - `footer` tetap membawa jumlah baris dan SHA-256 semua baris sebelum footer.
 - Incremental sync memakai writer yang sama dengan filter `updated_at` /
   `deleted_at >= kursor perangkat`.
+- Filter itu **hanya mengirim baris yang ditulis perangkat ini**
+  (`updated_by = device_id`). Baris hasil impor dari perangkat lain tidak
+  diteruskan, jadi tidak ada rantai A→B→C: setiap perangkat menarik file
+  perubahan langsung dari folder pemiliknya. Snapshot penuh tetap memuat
+  semua perangkat, sehingga perangkat baru atau yang offline lama tetap
+  konvergen lewat snapshot, bukan lewat relai.
 - Import v2 menentukan aksi per baris terhadap DB read-only:
   - `Insert` untuk kunci baru;
   - `Replace` bila baris file lebih baru (LWW `updated_at`, tie-break
