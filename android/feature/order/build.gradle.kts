@@ -64,6 +64,34 @@ kotlin {
             .configureEach { dependsOn(buildReportFfi) }
     }
 
+    // The parity fixture is one file for both sides: Rust reads it with
+    // `include_str!`, Kotlin/Native gets it as a generated constant so the
+    // simulator does not depend on the checkout path at runtime.
+    val parityFixture = rootProject.layout.projectDirectory.file("../testdata/parity/room19_parity.sql")
+    val generateParityFixture = tasks.register("generateParityFixtureSql") {
+        inputs.file(parityFixture)
+        val outputDir = layout.buildDirectory.dir("generated/parity")
+        outputs.dir(outputDir)
+        doLast {
+            val text = parityFixture.asFile.readText().trim()
+            require(!text.contains("$") && !text.contains("\"\"\"")) {
+                "fixture must stay free of Kotlin templates and raw-string terminators"
+            }
+            val file = outputDir.get().file("ParityFixtureSql.kt").asFile
+            file.parentFile.mkdirs()
+            file.writeText(
+                buildString {
+                    appendLine("package id.warung.monitor.feature.order.data")
+                    appendLine()
+                    appendLine("// Generated from testdata/parity/room19_parity.sql; do not edit.")
+                    appendLine("internal val parityFixtureSql: String = \"\"\"")
+                    appendLine(text)
+                    appendLine("\"\"\"")
+                },
+            )
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:ui"))
@@ -122,7 +150,10 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.cio)
+            // Seeds the shared report parity fixture with raw SQL.
+            implementation(libs.androidx.sqlite.bundled)
         }
+        sourceSets.getByName("iosTest").kotlin.srcDir(generateParityFixture)
     }
 }
 
