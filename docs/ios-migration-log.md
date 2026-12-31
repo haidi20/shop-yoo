@@ -1516,3 +1516,29 @@ plutil -lint iosApp/ShopYoo/PrivacyInfo.xcprivacy    # OK
 grep -c PrivacyInfo.xcprivacy iosApp/ShopYoo.xcodeproj/project.pbxproj  # 4
 tools/ios-build/ci-test.sh                           # 12 test, 0 gagal
 ```
+
+## 2026-12-31 — XCUITest smoke untuk shell order
+
+Test Kotlin sudah menutup logika layar, tetapi tidak ada yang membuktikan
+aplikasi benar-benar **boot** dengan window nyata dan bahwa `testTag` Compose
+sampai ke pohon aksesibilitas UIKit. Target `ShopYooUITests` menjalankan itu:
+
+1. `launchArguments = ["-shopYooStartScreen", "Orders"]` — probe diagnostik
+   dilewati, aplikasi langsung ke Home.
+2. Tunggu `home-screen` (testTag Compose) sampai 30 dtk.
+3. Tekan `nav-create-order`, pastikan `order-charge` atau `order-send` muncul.
+4. Tekan `order-back`, pastikan kembali ke `home-screen`.
+
+Yang sengaja tidak diuji di sini: mengetik nominal, memilih tanggal, menyimpan,
+dan export/import. Langkah-langkah itu sudah dikunci test Robolectric/Kotlin
+dan mengulanginya di XCUITest hanya menambah waktu tanpa cakupan baru.
+
+### Verifikasi
+
+```bash
+cd iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -destination 'id=72338FCA-E997-442C-A4EA-F41A4E907FB8' \
+  -only-testing:ShopYooUITests        # 1 test, 0 gagal (12,4 dtk)
+tools/ios-build/ci-test.sh            # 12 unit + 1 UI, TEST SUCCEEDED
+```

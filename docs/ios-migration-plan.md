@@ -520,8 +520,14 @@ round-trip lulus; build Rust iOS masuk Xcode tanpa error.
       Robolectric/Compose Android.
 - [ ] Tambahkan test iOS simulator untuk migration, domain, report, dan
       receipt layout.
-- [ ] Tambahkan XCUITest smoke: buat order, pilih tanggal (termasuk masa
-      depan), simpan, buka riwayat, buka laporan, export/import.
+- [~] Tambahkan XCUITest smoke: buat order, pilih tanggal (termasuk masa
+      depan), simpan, buka riwayat, buka laporan, export/import. Bukti
+      2026-12-31 (sebagian): `ShopYooUITests/OrderShellSmokeTests` meluncurkan
+      aplikasi langsung ke Home (`-shopYooStartScreen Orders`), menekan
+      "buat pesanan", memastikan form terbuka (tombol "Tagih tanpa katalog"
+      atau "Simpan + Bagikan"), lalu kembali ke Home. Langkah tanggal, simpan,
+      riwayat, laporan, dan export/import belum ada di XCUITest; logikanya
+      sudah diuji di test Kotlin.
 - [ ] Uji manual: mode gelap/terang, WITA/WIB/WIT, format bulan Indonesia,
       teks panjang/wrap, order lama diedit tanpa menggeser tanggal, katalog
       besar, data besar, rotasi/perangkat kecil, offline.

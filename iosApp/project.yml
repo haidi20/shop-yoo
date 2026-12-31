@@ -72,6 +72,21 @@ targets:
           cd "$SRCROOT/../android"
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
 
+  ShopYooUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ShopYooUITests
+    dependencies:
+      - target: ShopYoo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.warung.monitor.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TEST_TARGET_NAME: ShopYoo
+
   ShopYooTests:
     type: bundle.unit-test
     platform: iOS
@@ -104,5 +119,6 @@ schemes:
       config: Debug
       targets:
         - ShopYooTests
+        - ShopYooUITests
     archive:
       config: Release

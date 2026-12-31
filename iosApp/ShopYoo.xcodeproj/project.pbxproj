@@ -10,6 +10,7 @@
 		0C03DCD7AB4DD365C4F2DAF7 /* Room19Schema.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43AAA62D363BCE28898A48B /* Room19Schema.swift */; };
 		747895ECED5651C727F7A25E /* ReportFfiExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2078D5338257CCE9F69B3748 /* ReportFfiExportTests.swift */; };
 		83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */; };
+		96E58F2BB6A9DD9D38008AF4 /* OrderShellSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB7CEA2AEFDD127F156AB8C2 /* OrderShellSmokeTests.swift */; };
 		A1A2809D9713DB99FA289CB3 /* ShopYooApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */; };
 		AFE512A750747F64966B18F1 /* report_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */; };
 		D3B7A0B0B1DAFDA3E6C34BBF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E555FBD3187A7B808198FDCC /* PrivacyInfo.xcprivacy */; };
@@ -23,14 +24,23 @@
 			remoteGlobalIDString = 01870E2BE9454E61EBEDBBD1;
 			remoteInfo = ShopYoo;
 		};
+		D3C18359E9608BC91B51F788 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 253287A9CB55D5D566404167 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 01870E2BE9454E61EBEDBBD1;
+			remoteInfo = ShopYoo;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		2078D5338257CCE9F69B3748 /* ReportFfiExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportFfiExportTests.swift; sourceTree = "<group>"; };
 		3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShopYooTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		46926F32A242AA0F0BD51CA8 /* ShopYooUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShopYooUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportFfiHardTests.swift; sourceTree = "<group>"; };
 		B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = report_ffi.swift; sourceTree = "<group>"; };
 		C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShopYoo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB7CEA2AEFDD127F156AB8C2 /* OrderShellSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderShellSmokeTests.swift; sourceTree = "<group>"; };
 		E43AAA62D363BCE28898A48B /* Room19Schema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Room19Schema.swift; sourceTree = "<group>"; };
 		E555FBD3187A7B808198FDCC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopYooApp.swift; sourceTree = "<group>"; };
@@ -52,6 +62,7 @@
 				21AE7D6585F27175AFCE6788 /* ReportFFI */,
 				1328AB46F4D2AF6F6CADE6EC /* ShopYoo */,
 				4C09EE26C554DEC7CBC75DE8 /* ShopYooTests */,
+				AA580671EB0608E1AE0A09D5 /* ShopYooUITests */,
 				DFB9573FA0699B00E2E50C95 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -75,11 +86,20 @@
 			path = ShopYooTests;
 			sourceTree = "<group>";
 		};
+		AA580671EB0608E1AE0A09D5 /* ShopYooUITests */ = {
+			isa = PBXGroup;
+			children = (
+				CB7CEA2AEFDD127F156AB8C2 /* OrderShellSmokeTests.swift */,
+			);
+			path = ShopYooUITests;
+			sourceTree = "<group>";
+		};
 		DFB9573FA0699B00E2E50C95 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */,
 				3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */,
+				46926F32A242AA0F0BD51CA8 /* ShopYooUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -108,6 +128,24 @@
 			productReference = C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */;
 			productType = "com.apple.product-type.application";
 		};
+		1AAC9369494121917566C905 /* ShopYooUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 49D2E4D3C9A0273078D954C5 /* Build configuration list for PBXNativeTarget "ShopYooUITests" */;
+			buildPhases = (
+				2AA38CD690199DD225CE71D6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AB1722F70F06D021F7CABB64 /* PBXTargetDependency */,
+			);
+			name = ShopYooUITests;
+			packageProductDependencies = (
+			);
+			productName = ShopYooUITests;
+			productReference = 46926F32A242AA0F0BD51CA8 /* ShopYooUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		35A06B1B257D3F13996B8DA7 /* ShopYooTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 075722456543A86B01A219EC /* Build configuration list for PBXNativeTarget "ShopYooTests" */;
@@ -135,6 +173,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					1AAC9369494121917566C905 = {
+						TestTargetID = 01870E2BE9454E61EBEDBBD1;
+					};
 				};
 			};
 			buildConfigurationList = B0ED5A7F4B20BA270DA430C0 /* Build configuration list for PBXProject "ShopYoo" */;
@@ -152,6 +193,7 @@
 			projectRoot = "";
 			targets = (
 				01870E2BE9454E61EBEDBBD1 /* ShopYoo */,
+				1AAC9369494121917566C905 /* ShopYooUITests */,
 				35A06B1B257D3F13996B8DA7 /* ShopYooTests */,
 			);
 		};
@@ -229,6 +271,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		2AA38CD690199DD225CE71D6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				96E58F2BB6A9DD9D38008AF4 /* OrderShellSmokeTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9C00339D9F3296751807E5E4 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -255,6 +305,11 @@
 			isa = PBXTargetDependency;
 			target = 01870E2BE9454E61EBEDBBD1 /* ShopYoo */;
 			targetProxy = 337D7B7CBA8DF93DF45B1724 /* PBXContainerItemProxy */;
+		};
+		AB1722F70F06D021F7CABB64 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 01870E2BE9454E61EBEDBBD1 /* ShopYoo */;
+			targetProxy = D3C18359E9608BC91B51F788 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -476,6 +531,25 @@
 			};
 			name = Debug;
 		};
+		E570D6580120B737B212E717 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.warung.monitor.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ShopYoo;
+			};
+			name = Release;
+		};
 		EAF2877748753CD6D279A088 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -516,6 +590,25 @@
 			};
 			name = Debug;
 		};
+		EC82CA0340FAFE565124E80E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.warung.monitor.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ShopYoo;
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -533,6 +626,15 @@
 			buildConfigurations = (
 				EAF2877748753CD6D279A088 /* Debug */,
 				BBC07923800AE42C89BC5983 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		49D2E4D3C9A0273078D954C5 /* Build configuration list for PBXNativeTarget "ShopYooUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EC82CA0340FAFE565124E80E /* Debug */,
+				E570D6580120B737B212E717 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
