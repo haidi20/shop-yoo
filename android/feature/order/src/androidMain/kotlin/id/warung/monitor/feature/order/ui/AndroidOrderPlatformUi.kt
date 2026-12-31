@@ -41,6 +41,20 @@ class AndroidOrderPlatformUi(private val context: Context) : OrderPlatformUi {
         androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
     }
 
+    @Composable
+    override fun LanTransferRoute(args: LanTransferRouteArgs) {
+        id.warung.monitor.feature.order.ui.LanTransferRoute(
+            repository = args.repository,
+            dbPath = args.dbPath,
+            exportRequest = args.exportRequest,
+            deviceId = args.deviceId,
+            storeName = args.storeName,
+            appVersion = args.appVersion,
+            darkTheme = args.darkTheme,
+            onBack = args.onBack,
+        )
+    }
+
     override fun showMessage(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }

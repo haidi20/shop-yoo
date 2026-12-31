@@ -1,11 +1,18 @@
 package id.warung.monitor.feature.order.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import id.warung.monitor.core.database.OrderWithItems
+import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
+import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.domain.StoreSettings
 
 /**
@@ -66,6 +73,18 @@ interface OrderPlatformUi {
     }
 
     /**
+     * Opens "Pindahkan data", which needs a per-platform discovery stack
+     * (NSD on Android, Bonjour on iOS) and a per-platform cache directory.
+     *
+     * The layout is shared; only the shell differs, so the platform supplies
+     * the whole route here instead of the shared shell branching on a target.
+     */
+    @Composable
+    fun LanTransferRoute(args: LanTransferRouteArgs) {
+        LanTransferUnavailable(args)
+    }
+
+    /**
      * Handles the platform back gesture while enabled.
      *
      * Android routes the system back button here; iOS has no hardware back,
@@ -85,6 +104,38 @@ interface OrderPlatformUi {
     @Composable
     fun rememberLogoPicker(onPicked: (ByteArray) -> Unit): LogoPickerActions =
         LogoPickerActions(pickGallery = {}, takePhoto = {})
+}
+
+/**
+ * Everything the "Pindahkan data" shell needs from the shared order shell.
+ *
+ * A data class instead of eight parameters so the platform route stays a
+ * single call and a new field does not churn every implementation.
+ */
+data class LanTransferRouteArgs(
+    val repository: ReportTransferRepository?,
+    val dbPath: String?,
+    val exportRequest: () -> TransferExportRequest?,
+    val deviceId: suspend () -> String,
+    val storeName: String,
+    val appVersion: String,
+    val darkTheme: Boolean,
+    val onBack: () -> Unit,
+)
+
+/** Shown when a platform has not wired its LAN route yet. */
+@Composable
+private fun LanTransferUnavailable(args: LanTransferRouteArgs) {
+    val colors = if (args.darkTheme) DarkOrderColors else LightOrderColors
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier.fillMaxSize().background(colors.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Pindahkan data belum tersedia di perangkat ini.",
+            color = colors.textSecondary,
+        )
+    }
 }
 
 /** Buttons that open the gallery or the camera for a new store logo. */
