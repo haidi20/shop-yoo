@@ -1627,3 +1627,39 @@ test, `:shared` hard test, XCTest 12 unit + 1 XCUITest, semuanya 0 gagal.
 Belum dijalankan pada sesi ini: `cargo ndk` tiga ABI, `cargo audit`,
 `cargo deny`, `tools/ci/verify.ps1` (skrip Windows), dan lint per modul
 selain `:app`.
+
+## 2026-12-31 — Audit dependensi Rust dan advisory keamanan
+
+`cargo audit` (cargo-audit 0.23.0) dijalankan ulang setelah `serde_json`
+dinaikkan. Hasil bertahap:
+
+| Temuan | Tindakan |
+| --- | --- |
+| `serde_json` 1.0.154 kena RUSTSEC-2026-0650/0649/0659 | Naik ke 1.0.157 (commit `60833b3`) |
+| `openh264-sys2` 0.5.0 kena RUSTSEC-2025-0008 (heap overflow decode) | `openh264` 0.5 → 0.9.10; `decoder.rs` disesuaikan ke API baru |
+| `serde`/`serde_core`/`serde_derive` 1.0.229 yanked | Naik ke 1.0.230 |
+| `pin-project-lite` 0.2.18 yanked | Naik ke 0.2.19 |
+| `chrono` 0.4.46 unmaintained (RUSTSEC-2026-0543) | Ditunda: hanya peringatan, belum ada pengganti tanpa risiko. Dicatat di `docs/rust-scaffold.md` |
+| `chrono-tz` 0.10.4 unmaintained (RUSTSEC-2026-0555) | Sama, ditunda dengan alasan yang sama |
+
+Hasil akhir: `cargo audit` **0 vulnerability**, 2 peringatan *unmaintained*
+(`chrono`, `chrono-tz`). Perubahan API `openh264` 0.9 yang dipakai:
+
+- `Decoder::new()` tidak lagi menerima `OpenH264API`; gunakan `with_api_config`
+  bila butuh API kustom.
+- `YUVSource::dimensions()` menggantikan `width()`/`height()`; lebar/tinggi
+  diambil dari satu panggilan.
+- `EncoderConfig::new()` tanpa dimensi; resolusi mengikuti frame yang di-encode,
+  dan `Encoder::with_config` menjadi `with_api_config`.
+- Konversi RGB uji memakai `RgbSliceU8` (implementasi `RGB8Source`), bukan
+  `read_rgb(&Vec<u8>)`.
+
+Gate setelah perubahan: `cargo fmt --all` bersih,
+`cargo clippy --workspace --all-targets -D warnings` bersih,
+`cargo test --workspace` **591 test lulus, 0 gagal**,
+`cargo test -p stream-engine --features rtsp` 81 test lulus, dan
+`cargo clippy -p stream-engine --all-targets --features rtsp -D warnings` bersih.
+Test dekoder yang menyentuh fixture H.264 bersama tetap lulus, termasuk
+`shared_h264_fixture_decodes_to_rgba_with_expected_colours` dan
+`decoded_h264_is_rgb8_that_the_ai_pipeline_accepts` — jadi penggantian
+dekoder tidak mengubah warna atau ukuran frame.

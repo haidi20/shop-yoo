@@ -54,10 +54,8 @@ impl RustVideoDecoder {
 
     fn ensure_decoder(&mut self) -> Result<&mut O264Decoder, StreamError> {
         if self.decoder.is_none() {
-            let decoder = O264Decoder::new(openh264::OpenH264API::from_source()).map_err(|e| {
-                StreamError::Decode {
-                    detail: format!("openh264 decoder init failed: {e:?}"),
-                }
+            let decoder = O264Decoder::new().map_err(|e| StreamError::Decode {
+                detail: format!("openh264 decoder init failed: {e:?}"),
             })?;
             self.decoder = Some(decoder);
         }
@@ -75,8 +73,8 @@ impl RustVideoDecoder {
         let decoder = self.ensure_decoder()?;
         match decoder.decode(data) {
             Ok(Some(yuv)) => {
-                let width = yuv.width() as u32;
-                let height = yuv.height() as u32;
+                let (width, height) = yuv.dimensions();
+                let (width, height) = (width as u32, height as u32);
                 let pixels = (width as usize) * (height as usize);
                 if to_rgb8 {
                     let mut rgb = vec![0u8; pixels * 3];
@@ -153,7 +151,7 @@ impl RustVideoDecoder {
 mod tests {
     use super::*;
     use openh264::encoder::{Encoder, EncoderConfig};
-    use openh264::formats::YUVBuffer;
+    use openh264::formats::{RgbSliceU8, YUVBuffer};
 
     const SHARED_H264_FIXTURE: &[u8] =
         include_bytes!("../../../contracts/fixtures/media/decoder-160x96.h264");
@@ -161,10 +159,9 @@ mod tests {
     fn encode_solid(width: u32, height: u32, value: u8) -> Vec<u8> {
         let rgb = vec![value; (width * height * 3) as usize];
         let api = openh264::OpenH264API::from_source();
-        let mut encoder =
-            Encoder::with_config(api, EncoderConfig::new(width, height)).expect("encoder");
+        let mut encoder = Encoder::with_api_config(api, EncoderConfig::new()).expect("encoder");
         let mut yuv = YUVBuffer::new(width as usize, height as usize);
-        yuv.read_rgb(&rgb);
+        yuv.read_rgb8(RgbSliceU8::new(&rgb, (width as usize, height as usize)));
         let bitstream = encoder.encode(&yuv).expect("encode").to_vec();
         assert!(!bitstream.is_empty(), "encoder produced no bytes");
         bitstream

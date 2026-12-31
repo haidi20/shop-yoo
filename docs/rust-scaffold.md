@@ -21,6 +21,9 @@ menulis kode, ikuti dokumen ini, bukan draft lama.
 | `url` | 2 | - | Parse URL kamera; kredensial dipisah dari endpoint |
 | `pretty-hex` | `=0.4.2` | - | Pin transitif; 0.4.3 menambah `autoskip` yang tidak diisi `retina` |
 | `ringbuf` | 0.6.0 | - | API berubah dari 0.3; lihat §3 |
+| `openh264` | 0.9 | 1.85 | Dekoder/encoder H.264 di `stream-engine`; 0.9.10 wajib karena `openh264-sys2` 0.5.0 kena RUSTSEC-2025-0008 |
+| `chrono` | 0.4.46 | - | Tanggal/periode laporan; RUSTSEC-2026-0543 menandai *unmaintained* (bukan vuln), migrasi ditunda |
+| `chrono-tz` | 0.10.4 | - | Zona waktu `Asia/Makassar`/WITA. RUSTSEC-2026-0555 juga *unmaintained* |
 | `ort` | 2.0.0-rc.15 | 1.92 | **Belum stabil**; pin exact `=2.0.0-rc.15` |
 | `ndarray` | 0.17 | 1.88 | Tensor input/output |
 | `libc` | 0.2 | - | Hanya Android: `setpriority`/`gettid` untuk worker ORT di nice 10 |
@@ -41,6 +44,11 @@ Aturan versi:
   dependency opsional yang tidak pernah diaktifkan supaya `cargo update` menghormati
   pin. Hapus pin setelah `retina` naik versi.
 - Crate stabil memakai caret (`"1.54"`), dan `Cargo.lock` **di-commit** untuk aplikasi.
+- `openh264` dinaikkan ke `0.9` (dari `0.5`) pada 2026-12-31 karena
+  `openh264-sys2` 0.5.0 kena RUSTSEC-2025-0008 (heap overflow di fungsi decode).
+  API 0.9 berubah: `Decoder::new()` tanpa argumen, `Decoder::with_api_config`,
+  `YUVSource::dimensions()` menggantikan `width()`/`height()`, dan
+  `EncoderConfig::new()` tanpa dimensi (resolusi diambil dari frame).
 - MSRV workspace mengikuti MSRV tertinggi (1.96 dari `retina`); tulis di
   `rust-toolchain.toml`.
 - `stream-engine` memakai `default = []`. Fitur `rtsp` mengaktifkan `futures`,

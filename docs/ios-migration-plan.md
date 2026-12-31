@@ -100,7 +100,7 @@ terisolasi.
 - `report-engine` hanya memakai `chrono`, `chrono-tz`, `rusqlite` (bundled),
   dan `thiserror`; tidak ada dependensi Android.
 - `core-ffi` saat ini juga menarik `ai-engine` (ONNX/`ort`) dan
-  `stream-engine` (`openh264`, opsional `retina`). Untuk iOS order sebaiknya
+  `stream-engine` (`openh264` 0.9, opsional `retina`). Untuk iOS order sebaiknya
   dibuat crate FFI baru yang hanya mengekspor `report-engine`, atau feature
   gate `report` di `core-ffi`, agar binary iOS tidak membawa engine kamera.
 - `desktop/` adalah pembaca laporan Rust/egui (`eframe` + `rusqlite`). Desktop

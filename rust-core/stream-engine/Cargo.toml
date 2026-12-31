@@ -13,7 +13,7 @@ retina = { workspace = true, optional = true }
 pretty-hex = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
-openh264 = "0.5"
+openh264 = "0.9"
 
 [features]
 default = []
