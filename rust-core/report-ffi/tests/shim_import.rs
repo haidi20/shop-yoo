@@ -77,6 +77,7 @@ impl Fixture {
             end_epoch_day: 0,
             kind: SHOPYOO_KIND_SNAPSHOT,
             preset: 0,
+            format: 0,
             has_start: 0,
             has_end: 0,
             include_logo: 0,

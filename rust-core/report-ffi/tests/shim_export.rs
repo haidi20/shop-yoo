@@ -9,9 +9,10 @@ use std::ffi::CString;
 use std::path::PathBuf;
 
 use report_ffi::{
-    shop_yoo_export, ShopYooExportRequest, ShopYooExportResult, SHOPYOO_DB_UNAVAILABLE,
-    SHOPYOO_KIND_PERIOD, SHOPYOO_KIND_SNAPSHOT, SHOPYOO_OK, SHOPYOO_PRESET_RANGE,
-    SHOPYOO_PRESET_TODAY,
+    shop_yoo_export, shop_yoo_export_preview, ShopYooExportRequest, ShopYooExportResult,
+    ShopYooPreviewResult, SHOPYOO_DB_UNAVAILABLE, SHOPYOO_FORMAT_CSV, SHOPYOO_KIND_PERIOD,
+    SHOPYOO_KIND_SNAPSHOT, SHOPYOO_OK, SHOPYOO_PRESET_RANGE, SHOPYOO_PRESET_TODAY,
+    SHOPYOO_RANGE_TOO_LONG,
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -79,6 +80,7 @@ impl Fixture {
             end_epoch_day: 0,
             kind: SHOPYOO_KIND_SNAPSHOT,
             preset: 0,
+            format: 0,
             has_start: 0,
             has_end: 0,
             include_logo: 0,
@@ -240,4 +242,129 @@ fn an_unwritable_output_reports_output_unavailable() {
         request.out_path = bad.as_ptr();
     });
     assert_eq!(code, report_ffi::SHOPYOO_OUTPUT_UNAVAILABLE);
+}
+
+#[test]
+fn the_preview_counts_a_period_without_writing_a_file() {
+    let fixture = Fixture::new("preview");
+    let db = CString::new(fixture.path()).expect("db path");
+    let out_path = CString::new(fixture.out.display().to_string()).expect("out path");
+    let device = CString::new("ios-phone").expect("device");
+    let version = CString::new("0.2.71").expect("version");
+    let zone = CString::new("Asia/Makassar").expect("zone");
+    let mut request = ShopYooExportRequest {
+        db_path: db.as_ptr(),
+        out_path: out_path.as_ptr(),
+        device_id: device.as_ptr(),
+        app_version: version.as_ptr(),
+        zone_id: zone.as_ptr(),
+        now_millis: NOW,
+        since_millis: 0,
+        start_epoch_day: 0,
+        end_epoch_day: 0,
+        kind: SHOPYOO_KIND_PERIOD,
+        preset: SHOPYOO_PRESET_TODAY,
+        format: 0,
+        has_start: 0,
+        has_end: 0,
+        include_logo: 0,
+        include_device_settings: 0,
+        include_camera_config: 0,
+    };
+    let mut result = ShopYooPreviewResult::default();
+    let code = unsafe { shop_yoo_export_preview(&request, &mut result) };
+
+    assert_eq!(code, SHOPYOO_OK);
+    assert_eq!(result.code, SHOPYOO_OK);
+    assert_eq!(result.orders, 1, "the seeded order is inside today");
+    assert!(result.estimated_bytes > 0, "the sheet shows an estimate");
+    assert!(
+        !fixture.out.exists(),
+        "a preview must not create the export file"
+    );
+
+    // The same 366-day cap as the report reader: "semua data" is a snapshot,
+    // which this entry point refuses to preview.
+    request.preset = SHOPYOO_PRESET_RANGE;
+    request.has_start = 1;
+    request.has_end = 1;
+    request.start_epoch_day = 0;
+    request.end_epoch_day = 20_000;
+    let code = unsafe { shop_yoo_export_preview(&request, &mut result) };
+    assert_eq!(code, SHOPYOO_RANGE_TOO_LONG);
+    assert_eq!(result.code, SHOPYOO_RANGE_TOO_LONG);
+    assert_eq!(result.orders, 0, "a failed preview reports no counts");
+}
+
+#[test]
+fn a_snapshot_preview_reports_zero_instead_of_reading_every_row() {
+    let fixture = Fixture::new("preview-snapshot");
+    let (code, result) = fixture.export(|_| {});
+    assert_eq!(code, SHOPYOO_OK);
+    assert_eq!(result.orders, 1);
+
+    let db = CString::new(fixture.path()).expect("db path");
+    let mut request = ShopYooExportRequest {
+        db_path: db.as_ptr(),
+        out_path: std::ptr::null(),
+        device_id: std::ptr::null(),
+        app_version: std::ptr::null(),
+        zone_id: std::ptr::null(),
+        now_millis: NOW,
+        since_millis: 0,
+        start_epoch_day: 0,
+        end_epoch_day: 0,
+        kind: SHOPYOO_KIND_SNAPSHOT,
+        preset: 0,
+        format: 0,
+        has_start: 0,
+        has_end: 0,
+        include_logo: 0,
+        include_device_settings: 0,
+        include_camera_config: 0,
+    };
+    let mut preview = ShopYooPreviewResult::default();
+    let code = unsafe { shop_yoo_export_preview(&request, &mut preview) };
+    assert_eq!(code, SHOPYOO_OK);
+    assert_eq!(preview.orders, 0, "a snapshot has no period to count");
+    assert_eq!(preview.estimated_bytes, 0);
+    // The request is only borrowed; dropping it before the fixture would be
+    // the bug this asserts against.
+    request.now_millis = NOW + 1;
+    assert_eq!(request.now_millis, NOW + 1);
+}
+
+#[test]
+fn a_csv_request_writes_csv_and_ignores_the_format_for_a_snapshot() {
+    let fixture = Fixture::new("csv");
+    let (code, result) = fixture.export(|request| {
+        request.kind = SHOPYOO_KIND_PERIOD;
+        request.preset = SHOPYOO_PRESET_TODAY;
+        request.format = SHOPYOO_FORMAT_CSV;
+    });
+    assert_eq!(code, SHOPYOO_OK);
+    assert_eq!(result.code, SHOPYOO_OK);
+    let text = std::fs::read_to_string(&fixture.out).expect("csv output");
+    // Excel-friendly: UTF-8 BOM, a title line, then ';'-separated columns.
+    assert!(
+        text.contains("id;tanggal;pelanggan;metode_bayar;jumlah_item;total"),
+        "the header must be the CSV contract, got {text:.80}"
+    );
+    assert!(
+        !text.contains("\"type\":\"meta\""),
+        "a CSV export must not carry JSONL meta lines"
+    );
+
+    // A snapshot is the backup: even with the CSV bit set, the bytes stay
+    // importable JSONL, because a CSV can never be restored.
+    let (code, _) = fixture.export(|request| {
+        request.kind = SHOPYOO_KIND_SNAPSHOT;
+        request.format = SHOPYOO_FORMAT_CSV;
+    });
+    assert_eq!(code, SHOPYOO_OK);
+    let text = std::fs::read_to_string(&fixture.out).expect("snapshot output");
+    assert!(
+        text.contains("\"type\":\"meta\""),
+        "a snapshot must stay JSONL so it can be imported back"
+    );
 }

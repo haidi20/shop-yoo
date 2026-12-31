@@ -71,6 +71,11 @@ pub const SHOPYOO_PRESET_RANGE: i32 = 3;
 /// Everything from the epoch; still capped by the report range limit.
 pub const SHOPYOO_PRESET_ALL: i32 = 4;
 
+/// Canonical JSONL, the format a backup can be imported back.
+pub const SHOPYOO_FORMAT_JSONL: i32 = 0;
+/// Human-readable CSV for a spreadsheet; cannot be imported back.
+pub const SHOPYOO_FORMAT_CSV: i32 = 1;
+
 /// One export request. Mirrors `ShopYooExportRequest` in `shopyoo_export.h`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -97,6 +102,8 @@ pub struct ShopYooExportRequest {
     pub kind: i32,
     /// One of `SHOPYOO_PRESET_*`; only read for a period export.
     pub preset: i32,
+    /// One of `SHOPYOO_FORMAT_*`; a snapshot is always JSONL.
+    pub format: i32,
     /// Whether `start_epoch_day` is meaningful.
     pub has_start: i32,
     /// Whether `end_epoch_day` is meaningful.
@@ -203,7 +210,9 @@ fn export(request: &ShopYooExportRequest) -> Result<engine::ExportSummary, Trans
                 db_path,
                 period,
                 hidden_product_ids: Vec::new(),
-                jsonl: true,
+                // A snapshot is the backup: only JSONL can be imported back,
+                // so the format field is ignored there on purpose.
+                jsonl: request.format != SHOPYOO_FORMAT_CSV,
                 include_logo: request.include_logo != 0,
                 include_device_settings: request.include_device_settings != 0,
                 include_camera_config: request.include_camera_config != 0,
@@ -231,6 +240,114 @@ fn export(request: &ShopYooExportRequest) -> Result<engine::ExportSummary, Trans
     };
     std::io::Write::flush(&mut writer).map_err(|_| TransferError::OutputUnavailable)?;
     Ok(summary)
+}
+
+/// Counts of a would-be period export. Mirrors `ShopYooPreviewResult` in the
+/// C header.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShopYooPreviewResult {
+    /// One of `SHOPYOO_*`; every other field is zero unless this is OK.
+    pub code: i32,
+    /// Orders inside the requested period.
+    pub orders: u32,
+    /// Order lines inside the requested period.
+    pub items: u32,
+    /// Distinct catalog products sold in the period.
+    pub products: u32,
+    /// Supplier purchases in the backup.
+    pub purchases: u32,
+    /// Rough JSONL size, for the "perkiraan" line.
+    pub estimated_bytes: u64,
+}
+
+/// Counts what a period export would carry, without writing anything.
+///
+/// Only `SHOPYOO_KIND_PERIOD` is meaningful here: a snapshot has no period to
+/// preview, so it reports [`SHOPYOO_OK`] with zero counts instead of reading
+/// the whole database for a number that will not be shown.
+///
+/// # Safety
+///
+/// `request` must be null or point to a readable [`ShopYooExportRequest`]
+/// whose non-null strings are NUL-terminated UTF-8; `out` must be null or
+/// writable for one [`ShopYooPreviewResult`].
+#[no_mangle]
+pub unsafe extern "C" fn shop_yoo_export_preview(
+    request: *const ShopYooExportRequest,
+    out: *mut ShopYooPreviewResult,
+) -> c_int {
+    let code = catch_unwind(AssertUnwindSafe(|| {
+        if request.is_null() {
+            return SHOPYOO_INTERNAL;
+        }
+        // SAFETY: the caller promises a readable request.
+        let request = unsafe { &*request };
+        let Some(db_path) = read_path(request.db_path) else {
+            return SHOPYOO_DB_UNAVAILABLE;
+        };
+        let preview = if request.kind == SHOPYOO_KIND_PERIOD {
+            let period = ReportPeriod {
+                preset: period_preset(request.preset),
+                start_epoch_day: (request.has_start != 0).then_some(request.start_epoch_day),
+                end_epoch_day: (request.has_end != 0).then_some(request.end_epoch_day),
+                zone_id: read_path(request.zone_id).unwrap_or_default(),
+                now_millis: request.now_millis,
+            };
+            let options = engine::ExportOptions {
+                db_path,
+                period,
+                hidden_product_ids: Vec::new(),
+                jsonl: request.format != SHOPYOO_FORMAT_CSV,
+                include_logo: request.include_logo != 0,
+                include_device_settings: request.include_device_settings != 0,
+                include_camera_config: request.include_camera_config != 0,
+                app_version: read_path(request.app_version).unwrap_or_default(),
+                now_millis: request.now_millis,
+                device_id: read_path(request.device_id).unwrap_or_default(),
+            };
+            match engine::preview_export(&options) {
+                Ok(preview) => preview,
+                // `preview_export` returns the transfer error; the shared
+                // status table already knows every variant.
+                Err(error) => return status_of(&TransferError::from(error)),
+            }
+        } else {
+            engine::ExportPreview::default()
+        };
+        if !out.is_null() {
+            // SAFETY: the caller guarantees `out` is writable.
+            unsafe {
+                *out = ShopYooPreviewResult {
+                    code: SHOPYOO_OK,
+                    orders: preview.orders,
+                    items: preview.items,
+                    products: preview.products,
+                    purchases: preview.purchases,
+                    estimated_bytes: preview.estimated_bytes,
+                };
+            }
+        }
+        SHOPYOO_OK
+    }))
+    .unwrap_or(SHOPYOO_INTERNAL);
+    if !out.is_null() {
+        // SAFETY: the caller guarantees `out` is writable.
+        unsafe {
+            if code == SHOPYOO_OK {
+                (*out).code = code;
+            } else {
+                // A failed preview must not leave the previous counts behind:
+                // a caller that only reads the fields would show stale numbers
+                // for a period the engine refused.
+                *out = ShopYooPreviewResult {
+                    code,
+                    ..ShopYooPreviewResult::default()
+                };
+            }
+        }
+    }
+    code
 }
 
 /// Writes the requested export and fills `out`.

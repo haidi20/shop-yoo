@@ -40,6 +40,11 @@ extern "C" {
 /* Report export of one period, the "hanya periode ini" option. */
 #define SHOPYOO_KIND_PERIOD 1
 
+/* Canonical JSONL, the format a backup can be imported back. */
+#define SHOPYOO_FORMAT_JSONL 0
+/* Human-readable CSV for a spreadsheet; cannot be imported back. */
+#define SHOPYOO_FORMAT_CSV 1
+
 typedef struct ShopYooExportRequest {
     /* Room database file, opened read-only. */
     const char *db_path;
@@ -62,6 +67,8 @@ typedef struct ShopYooExportRequest {
     int32_t kind;
     /* One of SHOPYOO_PRESET_*, only read for KIND_PERIOD. */
     int32_t preset;
+    /* One of SHOPYOO_FORMAT_*; a snapshot is always JSONL. */
+    int32_t format;
     /* Whether start_epoch_day/end_epoch_day are meaningful. */
     int32_t has_start;
     int32_t has_end;
@@ -83,11 +90,33 @@ typedef struct ShopYooExportResult {
     char sha256[65];
 } ShopYooExportResult;
 
+/* Counts of a would-be export. Mirrors `ShopYooPreviewResult` in Rust. */
+typedef struct ShopYooPreviewResult {
+    /* One of SHOPYOO_*; every other field is zero unless this is OK. */
+    int32_t code;
+    /* Orders inside the requested period. */
+    uint32_t orders;
+    /* Order lines inside the requested period. */
+    uint32_t items;
+    /* Distinct catalog products sold in the period. */
+    uint32_t products;
+    /* Supplier purchases in the backup. */
+    uint32_t purchases;
+    /* Rough JSONL size, for the "perkiraan" line. */
+    uint64_t estimated_bytes;
+} ShopYooPreviewResult;
+
 /* Writes the requested export and fills `out`.
  *
  * Returns the same code as `out->code`, so a caller that only checks the
  * return value cannot miss a failure. Never panics across the boundary. */
 int32_t shop_yoo_export(const ShopYooExportRequest *request, ShopYooExportResult *out);
+
+/* Counts what a period export would carry, without writing anything.
+ *
+ * Only `KIND_PERIOD` is meaningful: a snapshot has no period to preview.
+ * Returns the same code stored in `out->code`. */
+int32_t shop_yoo_export_preview(const ShopYooExportRequest *request, ShopYooPreviewResult *out);
 
 #ifdef __cplusplus
 }
