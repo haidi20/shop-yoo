@@ -254,6 +254,43 @@ fn order_v2_file(
     finish_jsonl(payload)
 }
 
+fn device_settings_v2_file(updated_at: i64) -> Vec<u8> {
+    let payload = vec![
+        format!(
+            "{{\"type\":\"meta\",\"format\":\"shop-yoo-data\",\"version\":2,\
+             \"db_schema\":19,\"app_version\":\"test\",\
+             \"exported_at\":\"2026-12-19T12:00:00Z\",\"device_id\":\"android-b\",\
+             \"scope\":[\"device_settings\"]}}"
+        ),
+        format!(
+            "{{\"type\":\"device_settings\",\"row\":{{\"id\":1,\
+             \"inference_fps\":12.0,\"intra_threads\":4,\
+             \"p95_inference_ms\":80,\"updated_at\":{updated_at}}}}}"
+        ),
+    ];
+    finish_jsonl(payload)
+}
+
+fn camera_v2_file(updated_at: i64, device_id: &str) -> Vec<u8> {
+    let payload = vec![
+        format!(
+            "{{\"type\":\"meta\",\"format\":\"shop-yoo-data\",\"version\":2,\
+             \"db_schema\":19,\"app_version\":\"test\",\
+             \"exported_at\":\"2026-12-19T12:00:00Z\",\"device_id\":\"{device_id}\",\
+             \"scope\":[\"camera_profiles\"]}}"
+        ),
+        format!(
+            "{{\"type\":\"camera_profile\",\"row\":{{\"id\":\"cam-1\",\
+             \"label\":\"Kamera 1\",\"source_type\":\"rtsp\",\
+             \"host\":\"192.168.1.10\",\"port\":554,\"stream_path\":\"/live\",\
+             \"username\":\"admin\",\"created_at\":1000,\"updated_at\":{updated_at},\
+             \"last_opened_at\":null,\"monitoring_enabled\":true,\
+             \"device_id\":\"{device_id}\"}}}}"
+        ),
+    ];
+    finish_jsonl(payload)
+}
+
 fn v1_order_file() -> Vec<u8> {
     let payload = vec![
         "{\"type\":\"meta\",\"format\":\"shop-yoo-data\",\"version\":1,\
@@ -565,6 +602,138 @@ fn order_v2_uses_uid_and_rewrites_local_id() {
         }
         other => panic!("unexpected row {other:?}"),
     }
+}
+
+#[test]
+fn device_settings_only_replace_when_the_file_is_newer() {
+    let target = Fixture::new("device-settings-lww");
+    target.seed();
+    target
+        .connect()
+        .execute(
+            "INSERT INTO device_settings VALUES (1, 8.0, 2, 50, 5000)",
+            [],
+        )
+        .expect("seed device settings");
+
+    // `Skip` rows never reach a batch, so the outcome is read from the preview
+    // counts: one Update means the file row replaces the local measurement.
+    let apply = |bytes: Vec<u8>| {
+        let mut session = ImportSession::open(bytes).expect("open");
+        let preview = session
+            .preview(&target.path(), ConflictPolicy::UpdateIfNewer)
+            .expect("preview");
+        assert_eq!(preview.counts.error, 0, "errors: {:?}", preview.errors);
+        while let Some(batch) = session.next_batch(100).expect("batch") {
+            for entry in &batch.entries {
+                if let TransferRow::DeviceSettings(device) = &entry.row {
+                    Connection::open(target.path())
+                        .expect("apply db")
+                        .execute(
+                            "INSERT OR REPLACE INTO device_settings VALUES (?1,?2,?3,?4,?5)",
+                            rusqlite::params![
+                                device.id,
+                                device.inference_fps,
+                                device.intra_threads,
+                                device.p95_inference_ms,
+                                device.updated_at,
+                            ],
+                        )
+                        .expect("upsert device settings");
+                }
+            }
+            session
+                .acknowledge(batch.entries.len() as u32)
+                .expect("ack");
+        }
+        preview.counts
+    };
+
+    let older = apply(device_settings_v2_file(4000));
+    assert_eq!(
+        (older.insert, older.update),
+        (0, 0),
+        "an older tuning row from another phone must not replace what this phone measured"
+    );
+    let equal = apply(device_settings_v2_file(5000));
+    assert_eq!(
+        (equal.insert, equal.update),
+        (0, 0),
+        "equal millis keep the local measurement"
+    );
+    let newer = apply(device_settings_v2_file(6000));
+    assert_eq!((newer.insert, newer.update), (0, 1));
+    let (fps, updated_at): (f64, i64) = Connection::open(target.path())
+        .expect("read db")
+        .query_row(
+            "SELECT inference_fps, updated_at FROM device_settings WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("select device settings");
+    assert_eq!(fps, 12.0);
+    assert_eq!(updated_at, 6000);
+}
+
+#[test]
+fn camera_profiles_tie_break_by_device_at_equal_millis() {
+    let target = Fixture::new("camera-lww");
+    target.seed();
+    target
+        .connect()
+        .execute(
+            "UPDATE camera_profiles SET device_id = 'android-a' WHERE id = 'cam-1'",
+            [],
+        )
+        .expect("stamp camera author");
+    let counts = |bytes: Vec<u8>, policy| {
+        let mut session = ImportSession::open(bytes).expect("open");
+        session
+            .preview(&target.path(), policy)
+            .expect("preview")
+            .counts
+    };
+
+    // The fixture camera is `updated_at = 1000`, written by `android-a`.
+    let older = counts(
+        camera_v2_file(900, "android-z"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+    assert_eq!(
+        (older.insert, older.update),
+        (0, 0),
+        "older camera wins nothing"
+    );
+
+    let tied_but_lower = counts(
+        camera_v2_file(1000, "android-0"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+    assert_eq!(
+        (tied_but_lower.insert, tied_but_lower.update),
+        (0, 0),
+        "equal millis: a lower device id loses the tie-break"
+    );
+
+    let tied_and_higher = counts(
+        camera_v2_file(1000, "android-z"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+    assert_eq!(
+        (tied_and_higher.insert, tied_and_higher.update),
+        (0, 1),
+        "equal millis: a lexicographically larger device id replaces the row"
+    );
+
+    let newer = counts(
+        camera_v2_file(1001, "android-0"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+    assert_eq!(
+        (newer.insert, newer.update),
+        (0, 1),
+        "a newer clock always wins"
+    );
 }
 
 #[test]

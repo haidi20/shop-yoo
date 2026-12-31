@@ -908,17 +908,20 @@ impl ImportSession {
                             )
                         }
                     }
-                    TransferRow::DeviceSettings(_) => {
+                    TransferRow::DeviceSettings(device) => {
                         if !seen.singletons.insert("device") {
                             Err("setelan perangkat muncul dua kali".to_string())
                         } else {
-                            lookups.singleton_action(
-                                "SELECT 1 FROM device_settings WHERE id = 1",
+                            lookups.versioned_singleton_action(
+                                "SELECT updated_at FROM device_settings WHERE id = 1",
+                                device.updated_at,
                                 policy,
                             )
                         }
                     }
-                    TransferRow::CameraProfile(camera) => lookups.camera_action(camera, policy),
+                    TransferRow::CameraProfile(camera) => {
+                        lookups.camera_action(camera, policy, &fallback_device)
+                    }
                     TransferRow::TableRevision(revision) => {
                         lookups.revision_action(revision, policy)
                     }
@@ -1988,6 +1991,32 @@ impl<'a> Lookups<'a> {
         })
     }
 
+    /// Action of a one-row table whose row carries `updated_at` but no author.
+    ///
+    /// `device_settings` has no `updated_by`, so the only ordering it can offer
+    /// is its clock. A file row that is not newer is skipped under
+    /// `UpdateIfNewer`; equal millis do not replace, because the local row was
+    /// measured on this phone. `ReplaceAll` still overwrites after the second
+    /// confirmation.
+    fn versioned_singleton_action(
+        &self,
+        sql: &str,
+        remote_updated_at: i64,
+        policy: ConflictPolicy,
+    ) -> Result<TransferAction, String> {
+        let existing = self.existing(sql, [])?;
+        Ok(match (existing, policy) {
+            (None, _) => TransferAction::Insert,
+            (Some(_), ConflictPolicy::SkipExisting) => TransferAction::Skip,
+            (Some(local_updated_at), ConflictPolicy::UpdateIfNewer)
+                if remote_updated_at <= local_updated_at =>
+            {
+                TransferAction::Skip
+            }
+            (Some(_), _) => TransferAction::Replace,
+        })
+    }
+
     /// Action of a one-row table.
     fn singleton_action(
         &self,
@@ -2358,21 +2387,44 @@ impl<'a> Lookups<'a> {
             .map_err(|error| format!("database tidak bisa dibaca: {error}"))
     }
 
-    /// Cameras compare `updated_at` like orders.
+    /// Cameras compare `(updated_at, device_id)` like the sync tables.
+    ///
+    /// `camera_profiles.device_id` is nullable, so an empty value stands in for
+    /// "unknown author" and the file's meta device id is used instead.
     fn camera_action(
         &self,
         camera: &TransferCameraProfile,
         policy: ConflictPolicy,
+        fallback_device: &str,
     ) -> Result<TransferAction, String> {
-        let existing = self.existing(
-            "SELECT updated_at FROM camera_profiles WHERE id = ?1",
-            rusqlite::params![camera.id],
-        )?;
-        Ok(match (existing, policy) {
+        use rusqlite::OptionalExtension;
+        let existing: Option<(i64, Option<String>)> = self
+            .connection
+            .query_row(
+                "SELECT updated_at, device_id FROM camera_profiles WHERE id = ?1",
+                rusqlite::params![camera.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|error| format!("database tidak bisa dibaca: {error}"))?;
+        let local = existing.as_ref().map(|(updated_at, device)| {
+            let device = device.as_deref().filter(|value| !value.is_empty());
+            incoming_version(
+                *updated_at,
+                device.unwrap_or(fallback_device),
+                fallback_device,
+            )
+        });
+        let remote = incoming_version(
+            camera.updated_at,
+            camera.device_id.as_deref().unwrap_or_default(),
+            fallback_device,
+        );
+        Ok(match (local, policy) {
             (None, _) => TransferAction::Insert,
             (Some(_), ConflictPolicy::SkipExisting) => TransferAction::Skip,
-            (Some(updated_at), ConflictPolicy::UpdateIfNewer)
-                if camera.updated_at <= updated_at =>
+            (Some(local), ConflictPolicy::UpdateIfNewer)
+                if compare_versions(&local, &remote) != Ordering::Less =>
             {
                 TransferAction::Skip
             }
