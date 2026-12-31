@@ -471,9 +471,16 @@ skenario batal/izin ditolak aman.
       versi sekarang memakai ABI C tetap + JSON di `report-ffi` (bukan binding
       Swift) karena Kotlin/Native tidak bisa membaca `RustBuffer` UniFFI.
       Pesan gagal sama dengan Android dan cancel token dihormati (2026-12-31).
-- [ ] Uji paritas: pakai DB fixture yang sama (skema 20) di Android dan iOS,
-      bandingkan hasil `summarizeFromDb`/`summarizeFromDbBounds` (transaksi,
-      produk, total harian) dan hasil export JSONL/CSV.
+- [x] Uji paritas: pakai DB fixture yang sama (skema 19, sesuai
+      `MonitorDatabase.VERSION`) di Android dan iOS, bandingkan hasil
+      `summarizeFromDb`/`summarizeFromDbBounds` (transaksi, produk, total
+      harian) dan hasil export JSONL/CSV. Bukti 2026-12-31:
+      `testdata/parity/room19_parity.sql` di-seed oleh
+      `report-ffi/tests/report_parity.rs` (jalur engine = Android vs C ABI =
+      iOS; angka emas, pembelian, saran harga, dan byte JSONL/CSV identik)
+      dan `IosReportParityTest` (simulator, angka emas yang sama). Fixture
+      Kotlin dihasilkan dari SQL yang sama saat build, jadi kedua sisi tidak
+      bisa memakai salinan yang berbeda.
 - [ ] Pastikan guard `MIN_SCHEMA`/`MAX_SCHEMA` di `report-engine` tetap
       sinkron dengan `MonitorDatabase.VERSION`.
 

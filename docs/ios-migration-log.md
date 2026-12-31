@@ -1273,3 +1273,36 @@ hidup.
   Room sudah ada dari layar bersama, tetapi belum diverifikasi di simulator.
 - Pemilih kontak belum diuji dengan address book nyata (izin dan data
   pengguna); yang terbukti baru pemetaan `CNContact` → nama/nomor.
+
+## 2026-12-31 — Paritas laporan Android vs iOS
+
+Satu fixture SQL (`testdata/parity/room19_parity.sql`) dipakai dua sisi: Rust
+membacanya lewat `include_str!`, modul `feature:order` men-generate konstanta
+Kotlin dari file yang sama saat build, sehingga tidak ada salinan yang bisa
+menyimpang.
+
+- `rust-core/report-ffi/tests/report_parity.rs` (5 test) membuktikan C ABI yang
+  dipakai iOS menghasilkan angka dan byte yang sama dengan jalur engine yang
+  dipakai Android: 3 transaksi/65.000, 3 produk/57.000, pembelian 2/80.000,
+  saran harga `sameSupplier`/`otherSupplier`, ekspor JSONL dan CSV identik
+  byte-per-byte, serta snapshot `export_changes(since = 0)` yang bisa dibuka
+  sesi impor dengan 6 order, 8 baris, dan 3 pembelian.
+- `IosReportParityTest` (4 test) menjalankan `IosReportEngine` di simulator
+  dengan fixture yang sama dan mengunci angka emas, produk tersembunyi yang
+  tidak mengubah tab transaksi, pembelian + saran harga, dan jendela
+  setengah-terbuka di kedua tepi.
+
+Temuan yang sekaligus diperbaiki di test: `epoch_day` untuk 19 Desember 2026
+adalah 20.806 (bukan 20.805), dan kunci baris produk berbentuk `id:<product>`.
+Tidak ada perubahan produksi; kedua hal itu hanya salah hitung di draf test.
+
+### Verifikasi
+
+```bash
+cd rust-core
+cargo clippy -p report-ffi --all-targets -- -D warnings   # bersih
+cargo test -p report-ffi                                  # 41 test, 0 gagal
+cd ../android
+./gradlew :feature:order:testDebugUnitTest                # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test            # 294 test, 0 gagal
+```
