@@ -8,8 +8,14 @@
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-/// Format version this build understands.
-pub const FORMAT_VERSION: u32 = 1;
+/// Newest exchange format this build understands.
+///
+/// v2 added `uid`/`updated_by`, v3 added purchases, tombstones, and the
+/// catalog/payment seeded markers. The desktop only reads orders, so every
+/// version up to this number is accepted; line types it does not know
+/// (`tombstone`, `purchase`, `camera_profile`, ...) are counted in
+/// [`ParsedExport::ignored`] instead of failing the file.
+pub const FORMAT_VERSION: u32 = 3;
 
 /// One failure while reading an exchange file, safe to show in the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,7 +187,7 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
                 if meta.format != "shop-yoo-data" {
                     return Err(TransferError::FormatUnsupported);
                 }
-                if meta.version > FORMAT_VERSION {
+                if meta.version == 0 || meta.version > FORMAT_VERSION {
                     return Err(TransferError::VersionNewer {
                         found: meta.version,
                         max: FORMAT_VERSION,
@@ -282,7 +288,7 @@ mod tests {
 
     fn export(body: &str) -> String {
         let meta = r#"{"type":"meta","format":"shop-yoo-data","version":1,"db_schema":17,"exported_at":"2026-12-19T08:00:00Z"}"#;
-        let content = format!("{meta}\n{body}");
+        let content = format!("{meta}\n{body}\n");
         format!(
             "{content}{{\"type\":\"footer\",\"sha256\":\"{}\"}}\n",
             checksum(&content)
@@ -315,8 +321,89 @@ mod tests {
         );
         assert_eq!(
             parse_export(&text),
-            Err(TransferError::VersionNewer { found: 9, max: 1 })
+            Err(TransferError::VersionNewer {
+                found: 9,
+                max: FORMAT_VERSION
+            })
         );
+    }
+
+    #[test]
+    fn a_version_zero_meta_is_refused() {
+        let meta = r#"{"type":"meta","format":"shop-yoo-data","version":0,"db_schema":17,"exported_at":"x"}"#;
+        let content = format!("{meta}\n");
+        let text = format!(
+            "{content}{{\"type\":\"footer\",\"sha256\":\"{}\"}}\n",
+            checksum(&content)
+        );
+        assert_eq!(
+            parse_export(&text),
+            Err(TransferError::VersionNewer {
+                found: 0,
+                max: FORMAT_VERSION
+            })
+        );
+    }
+
+    /// A v3 file is what every current phone writes; the desktop must read it.
+    #[test]
+    fn a_v3_file_from_the_phone_is_read() {
+        let text = export_v3(&format!("{V3_ORDER}\n{V3_UNKNOWN_LINES}"));
+        let parsed = parse_export(&text).expect("v3 file");
+
+        assert_eq!(parsed.meta.as_ref().unwrap().version, 3);
+        assert_eq!(parsed.orders.len(), 1);
+        assert_eq!(parsed.orders[0].id, 41);
+        assert_eq!(parsed.orders[0].customer_name, "Ani");
+        assert_eq!(parsed.items.len(), 2);
+        assert_eq!(parsed.items[1].order_id, 41);
+        assert_eq!(parsed.items[1].item.qty, 2);
+        // Store and catalog rows are kept as raw JSON for the report views.
+        assert!(parsed.store.is_some());
+        assert_eq!(parsed.catalog.len(), 1);
+        // Purchase, tombstone, and camera rows are counted, not rejected.
+        assert_eq!(parsed.ignored, 3, "ignored lines: {}", parsed.ignored);
+    }
+
+    /// v2 files (uid/updated_by, no purchases) must keep working.
+    #[test]
+    fn a_v2_file_is_still_read() {
+        let meta = r#"{"type":"meta","format":"shop-yoo-data","version":2,"db_schema":18,"exported_at":"x"}"#;
+        let content = format!("{meta}\n{V2_ORDER}\n");
+        let text = format!(
+            "{content}{{\"type\":\"footer\",\"sha256\":\"{}\"}}\n",
+            checksum(&content)
+        );
+        let parsed = parse_export(&text).expect("v2 file");
+        assert_eq!(parsed.orders.len(), 1);
+        assert_eq!(parsed.orders[0].updated_at, 200);
+    }
+
+    const V2_ORDER: &str = r#"{"type":"order","row":{"id":7,"uid":"uid-7","customer_name":"Budi","customer_phone":"","date_text":"1 Des 2026","mode":"Bayar di tempat","payment_method":"QRIS","instructions":"","discount_idr":"0","shipping_idr":"0","tax_percent":"0","custom_charge_amount":"0","custom_charge_desc":"","grand_total":45000,"created_at":150,"updated_at":200,"device_id":"android-a"},"items":[]}"#;
+
+    const V3_ORDER: &str = r#"{"type":"order","row":{"id":41,"uid":"0f1e2d3c","customer_name":"Ani","customer_phone":"","date_text":"31 Des 2026","mode":"Bayar di tempat","payment_method":"Tunai","instructions":"","discount_idr":"0","shipping_idr":"0","tax_percent":"0","custom_charge_amount":"0","custom_charge_desc":"","grand_total":90000,"created_at":1000,"updated_at":2000,"device_id":"android-b"},"items":[{"id":101,"product_id":"p1","name":"Pempek bulat","subtitle":null,"price":80000,"qty":1,"badge_label":"","position":0},{"id":102,"product_id":"p2","name":"Pemsoy","subtitle":null,"price":5000,"qty":2,"badge_label":"","position":1}]}"#;
+
+    /// Rows a v3 file carries that the desktop deliberately does not model.
+    const V3_UNKNOWN_LINES: &str = concat!(
+        r#"{"type":"store","row":{"id":1,"name":"Cemilin Pempek","phone":"","show_phone":true,"show_tiktok":false,"time_zone":"Asia/Makassar","logo":null,"show_logo":false,"updated_at":900,"device_id":"android-b"}}"#,
+        "\n",
+        r#"{"type":"catalog","row":{"id":"p1","name":"Pempek bulat","price":80000,"updated_at":900,"device_id":"android-b"}}"#,
+        "\n",
+        r#"{"type":"purchase","row":{"id":1,"uid":"pu-1","supplier":"Pasar","total":50000,"created_at":900,"updated_at":900,"device_id":"android-b"},"items":[]}"#,
+        "\n",
+        r#"{"type":"tombstone","table":"catalog_products","key":"p9","deleted_at":950,"device_id":"android-b"}"#,
+        "\n",
+        r#"{"type":"camera_profile","row":{"id":"cam1","label":"CCTV"}}"#,
+    );
+
+    /// Builds a v3 file: the real meta shape plus a footer.
+    fn export_v3(body: &str) -> String {
+        let meta = r#"{"type":"meta","format":"shop-yoo-data","version":3,"db_schema":19,"app_version":"0.2.71","exported_at":"2026-12-31T02:00:00Z","device_id":"android-b","scope":["orders","purchases","catalog","payment_methods","store_settings","logo","camera_profiles","table_config"]}"#;
+        let content = format!("{meta}\n{body}\n");
+        format!(
+            "{content}{{\"type\":\"footer\",\"lines\":6,\"sha256\":\"{}\"}}\n",
+            checksum(&content)
+        )
     }
 
     #[test]
