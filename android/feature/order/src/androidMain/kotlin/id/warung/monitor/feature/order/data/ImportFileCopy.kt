@@ -3,9 +3,6 @@ package id.warung.monitor.feature.order.data
 import java.io.File
 import java.io.InputStream
 
-/** Import size cap, mirroring `report-engine::transfer::MAX_IMPORT_BYTES`. */
-const val MAX_IMPORT_BYTES: Long = 2L * 1024L * 1024L * 1024L
-
 /** Raised when a picked document exceeds [MAX_IMPORT_BYTES]. */
 class ImportFileTooLarge : Exception("File terlalu besar (maksimal 2 GB)")
 

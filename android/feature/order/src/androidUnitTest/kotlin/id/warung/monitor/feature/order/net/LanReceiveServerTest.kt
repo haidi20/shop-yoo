@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.net
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.warung.monitor.core.database.MonitorDatabase
+import id.warung.monitor.feature.order.data.LanReceiveCacheFile
 import id.warung.monitor.feature.order.data.MAX_IMPORT_BYTES
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.TransferWriter
@@ -151,9 +152,15 @@ class LanReceiveServerTest {
         dbPath = "/data/monitor.db",
         pairing = pairing(),
         hello = { LanWire.Hello(name = "Warung A", model = "SM-A176B", appVersion = "0.2.71") },
-        cacheDir = temp.root,
+        cacheDir = temp.root.absolutePath,
         host = "127.0.0.1",
     )
+
+    private fun readCacheFile(file: LanReceiveCacheFile): String =
+        java.io.File(file.path.toString()).readText()
+
+    private fun cacheFileExists(file: LanReceiveCacheFile): Boolean =
+        java.io.File(file.path.toString()).exists()
 
     private fun currentCode(server: LanReceiveServer): String =
         (server.state.value as LanReceiveState.Waiting).code
@@ -228,7 +235,7 @@ class LanReceiveServerTest {
             )
             assertEquals(TransferConflictPolicy.UpdateIfNewer, engine.previewPolicy)
             val pending = assertNotNull(server.pendingUpload())
-            assertEquals(VALID_PAYLOAD, pending.file.readText())
+            assertEquals(VALID_PAYLOAD, readCacheFile(pending.file))
             assertEquals(VALID_PAYLOAD.length.toLong(), File(engine.openedPath!!).length())
             assertTrue(server.state.value is LanReceiveState.Ready)
 
@@ -487,7 +494,7 @@ class LanReceiveServerTest {
             server.newCode(dropPending = true)
 
             assertNull(server.pendingUpload())
-            assertTrue(!pending.file.exists())
+            assertTrue(!cacheFileExists(pending.file))
             assertTrue(server.state.value is LanReceiveState.Waiting)
 
             // A fresh pairing may upload again: no leftover 409 busy.
@@ -512,7 +519,7 @@ class LanReceiveServerTest {
             server.start()
 
             assertEquals(pending, server.pendingUpload())
-            assertTrue(pending.file.exists())
+            assertTrue(cacheFileExists(pending.file))
         } finally {
             server.stop()
         }
@@ -533,7 +540,7 @@ class LanReceiveServerTest {
             assertEquals("Gagal menyimpan data", ready.importError)
             assertEquals(pending.preview.counts, ready.preview.counts)
             assertEquals(pending, server.pendingUpload())
-            assertTrue(pending.file.exists())
+            assertTrue(cacheFileExists(pending.file))
         } finally {
             server.stop()
         }
@@ -582,7 +589,7 @@ class LanReceiveServerTest {
             val token = pairForToken(port, currentCode(server))
             assertEquals(HttpStatusCode.OK, upload(port, token, VALID_PAYLOAD).status)
             val pending = assertNotNull(server.pendingUpload())
-            assertTrue(pending.file.exists())
+            assertTrue(cacheFileExists(pending.file))
 
             val preview = server.repreview(TransferConflictPolicy.ReplaceAll)
 
@@ -591,7 +598,7 @@ class LanReceiveServerTest {
             assertEquals(TransferConflictPolicy.ReplaceAll, server.pendingUpload()?.policy)
             val ready = server.state.value as LanReceiveState.Ready
             assertEquals(TransferConflictPolicy.ReplaceAll, ready.policy)
-            assertTrue(pending.file.exists())
+            assertTrue(cacheFileExists(pending.file))
         } finally {
             server.stop()
         }
@@ -639,7 +646,7 @@ class LanReceiveServerTest {
         server.stop()
 
         assertNull(server.pendingUpload())
-        assertTrue(!pending.file.exists())
+        assertTrue(!cacheFileExists(pending.file))
         assertEquals(LanReceiveState.Closed, server.state.value)
     }
 

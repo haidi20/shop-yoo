@@ -1,8 +1,11 @@
 package id.warung.monitor.feature.order.net
 
+import id.warung.monitor.feature.order.data.LanReceiveCacheFile
+import id.warung.monitor.feature.order.data.LanReceiveCacheFiles
 import id.warung.monitor.feature.order.data.LanReceiveEnvelope
 import id.warung.monitor.feature.order.data.MAX_IMPORT_BYTES
 import id.warung.monitor.feature.order.data.ReportTransferRepository
+import id.warung.monitor.feature.order.domain.LanListenerLock
 import id.warung.monitor.feature.order.domain.LanPairingState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
@@ -25,10 +28,11 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
-import java.io.ByteArrayOutputStream
-import java.io.File
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.yield
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 
 /**
  * HTTP receiver of the LAN transfer, alive only while the "Terima" screen is
@@ -45,21 +49,31 @@ class LanReceiveServer(
     private val dbPath: String,
     private val pairing: LanPairingState,
     private val hello: () -> LanWire.Hello,
-    private val cacheDir: File,
+    /**
+     * Where the uploaded body is copied. Android passes its cache directory;
+     * iOS passes the app support directory Room already uses.
+     */
+    cacheDir: String,
     private val host: String = "0.0.0.0",
 ) {
 
     /** A verified upload waiting for the cashier's "Impor". */
-    typealias PendingUpload = LanReceiveEnvelope.Pending<File>
+    typealias PendingUpload = LanReceiveEnvelope.Pending<LanReceiveCacheFile>
 
+    private val cache = LanReceiveCacheFiles(Path(cacheDir))
     private val envelope = LanReceiveEnvelope(
         repository = repository,
         dbPath = dbPath,
         pairing = pairing,
-        pathOf = File::getAbsolutePath,
-        deleteFile = { file -> file.delete() },
+        pathOf = { file -> file.path.toString() },
+        deleteFile = cache::delete,
     )
-    private val lifecycle = Any()
+    /**
+     * Guards [generation], [disposed], [server], and [port]. A platform lock
+     * instead of `synchronized` because Kotlin/Native has no monitor, and
+     * `start()`/`pause()` race from the UI and the bind coroutine.
+     */
+    private val lifecycle = LanListenerLock()
 
     /**
      * Bumped by every [pause]/[shutdown]. [start] captures it before binding
@@ -89,19 +103,23 @@ class LanReceiveServer(
      * the bind was in flight; that listener is stopped, never published.
      */
     suspend fun start(): Int {
-        val generationAtStart = synchronized(lifecycle) {
-            if (disposed) return 0
-            if (server != null) {
-                newCode()
-                return port
-            }
-            generation
+        var disposedAlready = false
+        val existing: Int? = lifecycle.withLock {
+            disposedAlready = disposed
+            if (server != null) port else null
         }
+        if (disposedAlready) return 0
+        // Re-entry keeps the bound port and only issues a new code.
+        if (existing != null) {
+            newCode()
+            return existing
+        }
+        val generationAtStart = lifecycle.withLock { generation }
         // Bind outside the critical section: `resolvedConnectors()` suspends.
         val created = embeddedServer(CIO, host = host, port = 0) { installRoutes() }
         created.start(wait = false)
         val bound = created.engine.resolvedConnectors().first().port
-        val adopted = synchronized(lifecycle) {
+        val adopted = lifecycle.withLock {
             if (generation == generationAtStart && server == null && !disposed) {
                 server = created
                 port = bound
@@ -127,7 +145,7 @@ class LanReceiveServer(
      * a visible code with no listener behind it.
      */
     fun pause() {
-        synchronized(lifecycle) {
+        lifecycle.withLock {
             generation += 1
             server?.engine?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
             server = null
@@ -276,16 +294,16 @@ class LanReceiveServer(
                     ?.filterNot { it.isISOControl() }
                     .orEmpty()
                 envelope.markUploading()
-                val file = File.createTempFile("lan-in-", ".jsonl", cacheDir)
+                val file = cache.create()
                 val received = copyBody(call, file)
                 if (received == null) {
-                    file.delete()
+                    cache.delete(file)
                     pairing.clearUpload()
                     envelope.showWaiting()
                     return@post
                 }
                 if (received != length) {
-                    file.delete()
+                    cache.delete(file)
                     pairing.clearUpload()
                     envelope.markFailed("Kiriman terputus, ulangi dari HP pengirim")
                     call.respondError(
@@ -331,12 +349,12 @@ class LanReceiveServer(
     }
 
     /** Copies the body with the same 2 GiB cap the file-import path uses. */
-    private suspend fun copyBody(call: ApplicationCall, file: File): Long? {
+    private suspend fun copyBody(call: ApplicationCall, file: LanReceiveCacheFile): Long? {
         var copied = 0L
         val buffer = ByteArray(COPY_BUFFER)
         try {
             val channel = call.receiveChannel()
-            file.outputStream().use { output ->
+            SystemFileSystem.sink(file.path).buffered().use { output ->
                 while (true) {
                     val read = channel.readAvailable(buffer, 0, buffer.size)
                     if (read < 0) break
@@ -400,7 +418,8 @@ private suspend fun ApplicationCall.respondError(
 /** Reads at most [limit] bytes as UTF-8; null when the body is longer. */
 private suspend fun ByteReadChannel.readBodyString(limit: Int): String? {
     val buffer = ByteArray(256)
-    val out = ByteArrayOutputStream()
+    val out = StringBuilder()
+    var total = 0
     while (true) {
         val read = readAvailable(buffer, 0, buffer.size)
         if (read < 0) break
@@ -408,8 +427,9 @@ private suspend fun ByteReadChannel.readBodyString(limit: Int): String? {
             yield()
             continue
         }
-        if (out.size() + read > limit) return null
-        out.write(buffer, 0, read)
+        total += read
+        if (total > limit) return null
+        out.append(buffer.decodeToString(0, read))
     }
-    return out.toString(Charsets.UTF_8.name())
+    return out.toString()
 }

@@ -126,7 +126,7 @@ class LanSendControllerTest {
             newToken = { "token-0" },
         ),
         hello = { LanWire.Hello(name = "Warung B", model = "SM-A176B", appVersion = "0.2.71") },
-        cacheDir = temp.root,
+        cacheDir = temp.root.absolutePath,
         host = "127.0.0.1",
     )
 

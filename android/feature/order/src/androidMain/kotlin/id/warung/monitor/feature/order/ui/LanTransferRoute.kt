@@ -113,7 +113,7 @@ fun LanTransferRoute(
                         appVersion = appVersion,
                     )
                 },
-                cacheDir = context.cacheDir,
+                cacheDir = context.cacheDir.absolutePath,
             )
         }
     }
