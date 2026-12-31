@@ -29,8 +29,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: id.warung.monitor
         PRODUCT_NAME: ShopYoo
         INFOPLIST_FILE: ShopYoo/Info.plist
-        MARKETING_VERSION: "0.2.22"
-        CURRENT_PROJECT_VERSION: "28"
+        MARKETING_VERSION: "0.2.72"
+        CURRENT_PROJECT_VERSION: "78"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
@@ -48,6 +48,10 @@ targets:
           - -lreport_ffi
           - -lsqlite3
     preBuildScripts:
+      - name: Check version parity
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/../tools/ios-build/sync-version.sh" --check
       - name: Build Rust report-ffi
         basedOnDependencyAnalysis: false
         script: |

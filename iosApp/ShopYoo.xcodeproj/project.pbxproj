@@ -88,6 +88,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 42B8AC887E58F6838E69FDF8 /* Build configuration list for PBXNativeTarget "ShopYoo" */;
 			buildPhases = (
+				0BECFDA75F53974A32586155 /* Check version parity */,
 				FCCBFFB27DF70D4707EE2A53 /* Build Rust report-ffi */,
 				D2A10DD03CF51FE1386B66DA /* Build Kotlin framework */,
 				F75155BDF608E9EBF7C6E7BC /* Sources */,
@@ -153,6 +154,25 @@
 /* End PBXProject section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		0BECFDA75F53974A32586155 /* Check version parity */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check version parity";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/../tools/ios-build/sync-version.sh\" --check\n";
+		};
 		D2A10DD03CF51FE1386B66DA /* Build Kotlin framework */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -342,7 +362,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 78;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -358,7 +378,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/build/ReportFFI/lib",
 				);
-				MARKETING_VERSION = 0.2.22;
+				MARKETING_VERSION = 0.2.72;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -446,7 +466,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 78;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -462,7 +482,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/build/ReportFFI/lib",
 				);
-				MARKETING_VERSION = 0.2.22;
+				MARKETING_VERSION = 0.2.72;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",

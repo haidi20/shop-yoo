@@ -421,7 +421,12 @@ pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
       launch screen.
 - [ ] Buat `Assets.xcassets/AppIcon.appiconset` 1024×1024 opaque; cek tidak
       ada alpha/transparansi.
-- [ ] Samakan sumber versi dengan `android/version.properties` (lihat §7).
+- [x] Samakan sumber versi dengan `android/version.properties` (lihat §7).
+      Bukti 2026-12-31: `tools/ios-build/sync-version.sh` menyalin
+      `versionName`/`versionCode` ke `iosApp/project.yml` lalu me-regenerate
+      proyek lewat `xcodegen` (fallback menulis `pbxproj` bila `xcodegen`
+      tidak ada); `--check` dipasang sebagai build phase "Check version
+      parity", jadi build dengan versi basi gagal sebelum kompilasi.
 
 Gate: aplikasi iOS terbuka di simulator, semua layar bisa dinavigasi, data
 tersimpan setelah relaunch, ikon tampil benar.
@@ -571,6 +576,11 @@ Kebijakan versi: setiap build APK/AAB **dan** build iOS wajib menaikkan versi
 keduanya (AGENTS §4 butir 19). Build iOS tidak boleh mempertahankan
 `CFBundleVersion` dari build sebelumnya; Apple juga menolak upload dengan
 build number yang sudah dipakai.
+
+Alurnya: `android/version.properties` adalah satu-satunya sumber. Setelah
+Gradle menaikkannya, jalankan `tools/ios-build/sync-version.sh` (atau biarkan
+build phase "Check version parity" menolak build sampai skrip dijalankan).
+`--check` cocok untuk CI karena keluar dengan kode 1 tanpa menulis apa pun.
 
 ## 8. Risiko dan mitigasi
 
