@@ -570,7 +570,14 @@ round-trip lulus; build Rust iOS masuk Xcode tanpa error.
       order. Host `report-engine` pada data setara: 0,01 dtk, 358 ribu
       order/dtk, puncak 0,36 MB. Angka simulator bukan patokan perangkat;
       yang dijaga test: laporan setahun < 30 dtk (menangkap FFI per baris).
-- [ ] Regression penuh gate Android.
+- [x] Regression penuh gate Android. Bukti 2026-12-31 (lokal, setelah
+      container dan pemindahan test): `:app:testDebugUnitTest` 425,
+      `:core:database:testDebugUnitTest` 88, `:feature:order:testDebugUnitTest`
+      517 — semuanya 0 gagal; `:app:lintDebug` **0 error, 47 warning** (semua
+      versi dependensi yang sengaja dipin); `:app:assembleDebug` menghasilkan
+      APK. Rust: `cargo fmt --check` bersih,
+      `clippy -p report-engine -p report-ffi --all-targets -D warnings`
+      bersih, `cargo test -p report-engine -p report-ffi` 101 test lulus.
 
 Gate: checklist QA lulus; tidak ada bug P0/P1; test Android dan iOS hijau.
 

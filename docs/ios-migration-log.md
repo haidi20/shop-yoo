@@ -1604,3 +1604,26 @@ cd android
 ./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
 ./gradlew :feature:order:iosSimulatorArm64Test    # 347 test, 0 gagal (45 baru)
 ```
+
+## 2026-12-31 — Regression penuh Android dan Rust
+
+Setelah container bersama dan pemindahan test ke `commonTest`, gate Android
+dan Rust dijalankan ulang dari awal, bukan hanya modul yang berubah.
+
+| Gate | Hasil |
+| --- | --- |
+| `:app:testDebugUnitTest` | 425 test, 0 gagal |
+| `:core:database:testDebugUnitTest` | 88 test, 0 gagal |
+| `:feature:order:testDebugUnitTest` | 517 test, 0 gagal |
+| `:app:lintDebug` | 0 error, 47 warning (versi dependensi yang dipin) |
+| `:app:assembleDebug` | BUILD SUCCESSFUL, versi 0.2.73 (79) |
+| `cargo fmt --all -- --check` | bersih |
+| `cargo clippy -p report-engine -p report-ffi --all-targets -D warnings` | bersih |
+| `cargo test -p report-engine -p report-ffi` | 101 test, 0 gagal |
+
+Simulator iOS pada commit ini: `:feature:order:iosSimulatorArm64Test` 347
+test, `:shared` hard test, XCTest 12 unit + 1 XCUITest, semuanya 0 gagal.
+
+Belum dijalankan pada sesi ini: `cargo ndk` tiga ABI, `cargo audit`,
+`cargo deny`, `tools/ci/verify.ps1` (skrip Windows), dan lint per modul
+selain `:app`.
