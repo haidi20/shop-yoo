@@ -1663,3 +1663,16 @@ Test dekoder yang menyentuh fixture H.264 bersama tetap lulus, termasuk
 `shared_h264_fixture_decodes_to_rgba_with_expected_colours` dan
 `decoded_h264_is_rgb8_that_the_ai_pipeline_accepts` — jadi penggantian
 dekoder tidak mengubah warna atau ukuran frame.
+
+Cross-compile Android diverifikasi dengan NDK 28.2.13676358 (API 26) untuk
+`arm64-v8a`, `armeabi-v7a`, dan `x86_64`:
+
+- `cargo ndk ... build -p report-ffi --release` → tiga `libreport_ffi.a`.
+- `cargo ndk ... build -p core-ffi --release` → tiga `libcore_ffi.so`
+  (5,6 MB / 4,4 MB / 5,8 MB). Ini juga membuktikan `openh264` 0.9 yang
+  membangun sumber C ikut ter-cross-compile ke ketiga ABI, termasuk
+  `x86_64` — sebelumnya `openh264-sys2` 0.5 belum pernah diuji dengan NDK
+  baru.
+
+Sisa gate yang belum dijalankan di mesin macOS ini: `cargo deny check`
+(`cargo-deny` belum terpasang) dan `tools/ci/verify.ps1` (skrip Windows).

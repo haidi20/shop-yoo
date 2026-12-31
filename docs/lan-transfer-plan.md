@@ -461,8 +461,25 @@ Belum selesai:
 - Desktop tetap pembaca read-only, tetapi sudah menerima `FORMAT_VERSION = 3`
   (`desktop/src/transfer/mod.rs`), sama dengan JSONL HP; belum peer upsert
   dan belum ada unggahan dari desktop.
-- Celah LWW mesh 3 perangkat (skew jam, `export_changes(since>0)` memfilter
-  `updated_by`, id katalog `cat_<millis>` bukan UUID) belum ditutup.
+- Celah LWW mesh 3 perangkat yang masih terbuka:
+  - **Skew jam** diterima sebagai risiko: LWW memakai jam dinding perangkat,
+    jadi HP yang jamnya lebih maju selalu menang. Belum ada koreksi offset;
+    risiko ini perlu bukti lapangan sebelum aturan LWW diubah.
+  - `export_changes(since > 0)` menyaring `updated_by = device_id`. Ini
+    **bukan bug**: sinkronisasi Drive memakai log per-perangkat
+    (`ShopYoo/Sync/<device_id>/<seq>.jsonl`), jadi setiap perangkat hanya
+    mengunggah baris yang ia tulis sendiri dan baris hasil impor tetap
+    diunggah oleh perangkat asalnya. Konsekuensinya relai berantai A→B→C
+    lewat jalur inkremental tidak didukung; konvergensi bergantung pada
+    snapshot (`since = 0`) yang membawa semua perangkat.
+  - Id katalog `cat_<millis>` dan metode bayar `pay_<millis>` tetap dipakai
+    sebagai kunci baris, tetapi duplikat lintas perangkat sudah dicegah lewat
+    pencocokan nama ternormalisasi (`NameRemap`) dan terbukti oleh
+    `a_product_added_on_both_phones_does_not_duplicate` serta
+    `a_payment_method_added_on_both_phones_does_not_duplicate`. Mengganti id
+    menjadi UUID justru tidak menyelesaikan kasus "produk sama dibuat di dua
+    HP", karena UUID tidak deterministik. Batas yang tersisa hanya
+    penghapusan produk berdasarkan nama (lihat §9).
 
 Layar order/katalog/laporan sudah pindah ke `commonMain` sejak Tahap 3
 (2026-12-31), jadi iOS kini menjalankan alur order penuh, bukan hanya
