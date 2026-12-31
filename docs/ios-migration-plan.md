@@ -544,8 +544,13 @@ round-trip lulus; build Rust iOS masuk Xcode tanpa error.
       `androidUnitTest` karena butuh `Context` dan Compose test rule.
       `ReportLoadTest`, `OrderPagerTest`, dan `DateTimeMigrationDifferentialTest`
       belum dipindah: masih memakai `org.junit`.
-- [ ] Tambahkan test iOS simulator untuk migration, domain, report, dan
-      receipt layout.
+- [x] Tambahkan test iOS simulator untuk migration, domain, report, dan
+      receipt layout. Bukti 2026-12-31: migration —
+      `MonitorDatabaseIosTest` (Room v1 → v19, data bertahan, WAL);
+      domain — 20 file `commonTest` (termasuk enam yang baru dipindah dari
+      `androidUnitTest`); report — `IosReportEngineTest`,
+      `IosReportParityTest`, `IosReportPerformanceTest`; receipt —
+      `IosReceiptRendererTest` + `ReceiptWrapTest` (layout dipakai bersama).
 - [~] Tambahkan XCUITest smoke: buat order, pilih tanggal (termasuk masa
       depan), simpan, buka riwayat, buka laporan, export/import. Bukti
       2026-12-31 (sebagian): `ShopYooUITests/OrderShellSmokeTests` meluncurkan
