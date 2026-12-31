@@ -637,6 +637,40 @@ fn batch_price_lookup_matches_the_single_lookup_for_every_pair() {
 }
 
 #[test]
+fn summarize_purchases_all_preset_covers_every_purchase() {
+    // The purchase summary has no 366-day cap: `All` starts at 1970 so the
+    // Pembelian screen can show the whole history instead of failing with
+    // `RangeTooLong` like the report and period export do.
+    let fixture = Fixture::new("all-preset");
+    let connection = fixture.create(SCHEMA);
+    insert_purchase(
+        &connection,
+        1,
+        "Toko Lama",
+        "toko-lama",
+        NOW - 900 * DAY_MS,
+        50_000,
+        50_000,
+    );
+    insert_purchase(
+        &connection,
+        2,
+        "Toko Sinar",
+        "toko-sinar",
+        NOW - 3_600_000,
+        100_000,
+        100_000,
+    );
+    drop(connection);
+
+    let report = summarize_purchases_from_db(&fixture.path, &period(ReportPreset::All, "UTC"))
+        .expect("all-time summary must not hit the report range cap");
+    assert_eq!(report.purchase_count, 2);
+    assert_eq!(report.total_spend, 150_000);
+    assert_eq!(report.outstanding, 0);
+}
+
+#[test]
 fn batch_price_lookup_returns_an_empty_vector_without_requests() {
     let fixture = Fixture::new("batch-empty");
     fixture.create(SCHEMA);
