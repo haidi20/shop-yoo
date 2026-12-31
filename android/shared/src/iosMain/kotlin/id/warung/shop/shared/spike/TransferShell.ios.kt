@@ -16,7 +16,11 @@ import id.warung.monitor.feature.order.data.IosDeviceId
 import id.warung.monitor.feature.order.data.IosTransferEngine
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.TransferWriter
+import id.warung.monitor.feature.order.domain.ReportPeriod
+import id.warung.monitor.feature.order.domain.ReportPreset
+import id.warung.monitor.feature.order.domain.TransferExportRequest
 import id.warung.monitor.feature.order.ui.LanTransferRoute
+import kotlin.time.Clock
 import platform.Foundation.NSBundle
 
 /**
@@ -89,12 +93,27 @@ private fun TransferShell(onBack: () -> Unit) {
         onDispose { database.close() }
     }
 
+    // The standalone transfer screen has no period filter, so it sends the
+    // whole database by default; "hanya periode ini" then means today in the
+    // store's zone, exactly what the screen shows above the switch.
+    val zoneId = settings?.timeZone ?: "Asia/Makassar"
     LanTransferRoute(
         repository = repository,
         dbPath = dbPath,
+        exportRequest = {
+            TransferExportRequest(
+                dbPath = dbPath,
+                period = ReportPeriod(
+                    preset = ReportPreset.Today,
+                    zoneId = zoneId,
+                    nowMillis = Clock.System.now().toEpochMilliseconds(),
+                ),
+                appVersion = appVersion(),
+                nowMillis = Clock.System.now().toEpochMilliseconds(),
+            )
+        },
         deviceId = { deviceId.current() },
         storeName = settings?.name.orEmpty(),
-        zoneId = settings?.timeZone ?: "Asia/Makassar",
         appVersion = appVersion(),
         onBack = onBack,
     )
