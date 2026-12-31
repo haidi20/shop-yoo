@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -37,12 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +54,6 @@ import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.domain.HistoryFilter
 import id.warung.monitor.feature.order.domain.formatIdr
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
-import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.StoreSettings
 import kotlinx.coroutines.flow.flowOf
 import kotlin.time.Instant
@@ -76,18 +75,18 @@ fun OrderHistoryScreen(
     darkTheme: Boolean = true,
     timeZone: TimeZoneSetting = TimeZoneSetting.DEFAULT,
     store: StoreSettings = StoreSettings(),
-    now: () -> Long = { System.currentTimeMillis() },
+    now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    val context = LocalContext.current
+    val platform = LocalOrderPlatformUi.current
     val scope = rememberCoroutineScope()
     val pager = remember(repository) { repository?.let { OrderPager(it, scope) } }
     val pageFlow = remember(pager) { pager?.state ?: flowOf(OrderPageState()) }
-    val page by pageFlow.collectAsStateWithLifecycle(initialValue = OrderPageState())
+    val page by pageFlow.collectAsState(initial = OrderPageState())
     var pendingDelete by remember { mutableStateOf<OrderWithItems?>(null) }
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.Today) }
     var pickedDate by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -209,7 +208,7 @@ fun OrderHistoryScreen(
                         )
                         IconButton(
                             onClick = {
-                                OrderShareHelper.shareSavedOrder(context, saved, store)
+                                platform.shareSavedOrder(saved, store)
                             },
                             modifier = Modifier.testTag("history-share-${saved.order.id}"),
                         ) {

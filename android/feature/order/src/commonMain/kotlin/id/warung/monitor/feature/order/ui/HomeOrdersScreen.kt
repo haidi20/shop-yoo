@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,15 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,11 +56,9 @@ import androidx.compose.ui.unit.sp
 import id.warung.monitor.core.database.OrderRevision
 import id.warung.monitor.core.database.OrderTotals
 import id.warung.monitor.core.database.OrderWithItems
-import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.data.OrderPageState
 import id.warung.monitor.feature.order.data.OrderPager
 import id.warung.monitor.feature.order.data.OrderRepository
-import id.warung.monitor.feature.order.data.OrderShareHelper
 import id.warung.monitor.feature.order.domain.DailySales
 import id.warung.monitor.feature.order.domain.HomeStats
 import id.warung.monitor.feature.order.domain.HistoryFilter
@@ -89,7 +86,7 @@ fun HomeOrdersScreen(
     revision: OrderRevision = OrderRevision(0, 0),
     store: StoreSettings = StoreSettings(),
     darkTheme: Boolean = true,
-    now: () -> Long = { System.currentTimeMillis() },
+    now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     onOpenOrder: (Long) -> Unit,
     onOpenLogo: () -> Unit = {},
     onOpenPurchases: () -> Unit = {},
@@ -97,15 +94,15 @@ fun HomeOrdersScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    val context = LocalContext.current
+    val platform = LocalOrderPlatformUi.current
     val scope = rememberCoroutineScope()
     val pager = remember(repository) { repository?.let { OrderPager(it, scope) } }
     val pageFlow = remember(pager) { pager?.state ?: flowOf(OrderPageState()) }
-    val page by pageFlow.collectAsStateWithLifecycle(initialValue = OrderPageState())
+    val page by pageFlow.collectAsState(initial = OrderPageState())
     val totalsFlow = remember(repository) {
         repository?.observeTotals() ?: flowOf(OrderTotals())
     }
-    val totals by totalsFlow.collectAsStateWithLifecycle(initialValue = OrderTotals())
+    val totals by totalsFlow.collectAsState(initial = OrderTotals())
     val zone = store.timeZone.zone
     val nowMillis = now()
     val today = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(zone).date
@@ -119,7 +116,7 @@ fun HomeOrdersScreen(
     val chartFlow = remember(repository, chartStart, chartEnd) {
         repository?.observeChart(chartStart, chartEnd) ?: flowOf(emptyList())
     }
-    val chart by chartFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val chart by chartFlow.collectAsState(initial = emptyList())
     val statsNow = remember(zone, today) {
         today.atStartOfDayIn(zone).toEpochMilliseconds()
     }
@@ -316,7 +313,7 @@ fun HomeOrdersScreen(
                     colors = colors,
                     saved = saved,
                     onClick = { onOpenOrder(saved.order.id) },
-                    onShare = { OrderShareHelper.shareSavedOrder(context, saved, store) },
+                    onShare = { platform.shareSavedOrder(saved, store) },
                 )
                 HorizontalDivider(color = colors.divider, thickness = 1.dp)
             }
@@ -364,7 +361,8 @@ private fun StoreLogoAvatar(
     store: StoreSettings,
     onClick: () -> Unit,
 ) {
-    val logo = remember(store.logo) { LogoImage.decode(store.logo) }
+    val platform = LocalOrderPlatformUi.current
+    val logo = remember(store.logo, platform) { store.logo?.let(platform::decodeLogo) }
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -376,7 +374,7 @@ private fun StoreLogoAvatar(
     ) {
         if (logo != null) {
             Image(
-                bitmap = logo.asImageBitmap(),
+                bitmap = logo,
                 contentDescription = "Logo toko",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

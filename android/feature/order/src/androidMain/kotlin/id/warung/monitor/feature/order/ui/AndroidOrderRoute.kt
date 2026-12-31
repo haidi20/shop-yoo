@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,53 @@ private enum class OrderDestination {
 }
 
 /**
+ * Entry point of the order feature on Android.
+ *
+ * The shared screens reach platform services (logo decoding and the receipt
+ * share sheet) through [LocalOrderPlatformUi]; this wrapper is the only place
+ * that binds the Android implementation, so the inner host stays a plain
+ * composable of state and navigation.
+ */
+@Composable
+fun AndroidOrderRoute(
+    repository: OrderRepository? = null,
+    catalogRepository: CatalogRepository? = null,
+    paymentMethodRepository: PaymentMethodRepository? = null,
+    purchaseRepository: PurchaseRepository? = null,
+    purchaseAnalyticsRepository: PurchaseAnalyticsRepository? = null,
+    reportRepository: ReportRepository? = null,
+    reportDbPath: String? = null,
+    transferRepository: ReportTransferRepository? = null,
+    deviceId: suspend () -> String = { "" },
+    appVersion: String = "",
+    darkTheme: Boolean = true,
+    onToggleTheme: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val platform = remember(context) { AndroidOrderPlatformUi(context) }
+    CompositionLocalProvider(LocalOrderPlatformUi provides platform) {
+        AndroidOrderRouteHost(
+            repository = repository,
+            catalogRepository = catalogRepository,
+            paymentMethodRepository = paymentMethodRepository,
+            purchaseRepository = purchaseRepository,
+            purchaseAnalyticsRepository = purchaseAnalyticsRepository,
+            reportRepository = reportRepository,
+            reportDbPath = reportDbPath,
+            transferRepository = transferRepository,
+            deviceId = deviceId,
+            appVersion = appVersion,
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
+            onOpenBackup = onOpenBackup,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
  * Main shell after the MVP pivot: no login, no PIN, straight to Home.
  *
  * Home shows totals, the daily chart and saved orders. The center `+` of the
@@ -94,7 +142,7 @@ private enum class OrderDestination {
  * the sample catalog is seeded, in production it starts empty.
  */
 @Composable
-fun AndroidOrderRoute(
+private fun AndroidOrderRouteHost(
     repository: OrderRepository? = null,
     catalogRepository: CatalogRepository? = null,
     paymentMethodRepository: PaymentMethodRepository? = null,
