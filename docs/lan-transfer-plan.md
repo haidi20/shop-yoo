@@ -456,9 +456,13 @@ Sudah selesai:
 
 Belum selesai:
 
-- Layar order/katalog/laporan lain belum pindah ke `commonMain` (Tahap 3),
-  jadi dari iOS baru "Pindahkan data" yang bisa dipakai; membuat order di iOS
-  belum ada.
 - Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
-  **belum diverifikasi**.
+  **belum diverifikasi**; yang terbukti baru loopback satu proses per platform.
 - Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`); belum peer upsert.
+  Berkas v3 dari HP belum bisa dibaca desktop.
+- Celah LWW mesh 3 perangkat (skew jam, `export_changes(since>0)` memfilter
+  `updated_by`, id katalog `cat_<millis>` bukan UUID) belum ditutup.
+
+Layar order/katalog/laporan sudah pindah ke `commonMain` sejak Tahap 3
+(2026-12-31), jadi iOS kini menjalankan alur order penuh, bukan hanya
+"Pindahkan data"; catatan lama di butir ini sudah tidak berlaku.
