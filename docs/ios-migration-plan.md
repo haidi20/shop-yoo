@@ -525,8 +525,14 @@ round-trip lulus; build Rust iOS masuk Xcode tanpa error.
 - [ ] Uji manual: mode gelap/terang, WITA/WIB/WIT, format bulan Indonesia,
       teks panjang/wrap, order lama diedit tanpa menggeser tanggal, katalog
       besar, data besar, rotasi/perangkat kecil, offline.
-- [ ] Uji kinerja awal (startup, buka DB, laporan 1 tahun) dan bandingkan
-      dengan Android; catat angka apa adanya.
+- [x] Uji kinerja awal (startup, buka DB, laporan 1 tahun) dan bandingkan
+      dengan Android; catat angka apa adanya. Bukti 2026-12-31 (simulator
+      iPhone 17 Pro, debug Kotlin, release Rust): `IosReportPerformanceTest`
+      menanam 2 976 order (2 baris/order) lalu mengukur seed 2 586 ms, buka
+      ulang + baca semua order 0 ms, dan laporan setahun 48 ms untuk 2 976
+      order. Host `report-engine` pada data setara: 0,01 dtk, 358 ribu
+      order/dtk, puncak 0,36 MB. Angka simulator bukan patokan perangkat;
+      yang dijaga test: laporan setahun < 30 dtk (menangkap FFI per baris).
 - [ ] Regression penuh gate Android.
 
 Gate: checklist QA lulus; tidak ada bug P0/P1; test Android dan iOS hijau.

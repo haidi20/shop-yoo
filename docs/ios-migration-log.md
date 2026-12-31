@@ -1453,3 +1453,45 @@ tools/ios-build/build-report-ffi.sh      # staticlib simulator
 tools/ios-build/generate-bindings.sh     # "Binding Swift diperbarui"
 git diff iosApp/Generated/ReportFFI/     # hanya dua komentar
 ```
+
+## 2026-12-31 — Kinerja awal laporan setahun di iOS
+
+Tahap 7 meminta angka, bukan perkiraan. `IosReportPerformanceTest` menanam
+2 976 order (12 bulan × 31 hari × 8 order, dua baris per order) lewat Room,
+menutup database, membukanya lagi, lalu meminta laporan satu tahun melalui
+`IosReportEngine` (C ABI → `report-engine`).
+
+Hasil di simulator iPhone 17 Pro (Kotlin debug, Rust release):
+
+| Ukuran | Angka |
+| --- | --- |
+| Seed 2 976 order | 2 586 ms |
+| Buka ulang + baca semua order | 0 ms |
+| Laporan setahun (2 976 order) | 48 ms |
+| Order terpindai | 2 976, 2 produk |
+
+Pembanding host pada data setara (`report-engine` scale harness, release):
+0,01 dtk, 358 378 order/dtk, puncak heap 0,36 MB. Selisih besar itu wajar:
+simulator menjalankan Kotlin debug dan satu panggilan FFI, host hanya Rust
+release. Keduanya sepakat bahwa laporan setahun bukan beban berat.
+
+Test tidak mengunci angka simulator (CPU meja kerja ≠ iPhone). Yang dijaga:
+jumlah order/produk harus benar dan laporan setahun selesai di bawah 30 dtk,
+supaya regresi "satu panggilan FFI per baris" langsung gagal.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:iosSimulatorArm64Test \
+  --tests 'id.warung.monitor.feature.order.data.IosReportPerformanceTest'
+# SHOPYOO_IOS_PERF orders=2976 seed_ms=2586 open_ms=0 report_ms=48 scanned=2976
+
+cd ../rust-core
+REPORT_SCALE_ORDERS=2976 cargo test -p report-engine --release --test scale \
+  real_database_run_stays_under_budget -- --ignored --nocapture --test-threads=1
+# real-db: orders=2976 pages=6 wall_s=0.01 peak_mb=0.36
+```
+
+Belum terverifikasi: startup aplikasi sampai Home dan laporan setahun di
+perangkat iPhone fisik.
