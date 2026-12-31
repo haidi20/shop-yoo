@@ -17,6 +17,16 @@ version = 2
 # pulled in only by `uniffi_bindgen` behind the host-only `cli` feature, so it
 # is absent here and never linked into the Android library. `cargo audit`
 # checks the host graph too; its ignore lives in `.cargo/audit.toml`.
+#
+# `chrono`/`chrono-tz` are marked *unmaintained* (RUSTSEC-2026-0543/0555), not
+# vulnerable: there is no safe upgrade and no CVE. They carry the calendar and
+# WITA/WIB/WIT period math that every report and receipt depends on, so a
+# swap to `jiff` is tracked as its own task with differential tests, not done
+# as a drive-by during the iOS migration. Remove these ignores when that lands.
+ignore = [
+  "RUSTSEC-2026-0543",
+  "RUSTSEC-2026-0555",
+]
 
 [licenses]
 version = 2
