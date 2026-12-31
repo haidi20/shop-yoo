@@ -827,6 +827,214 @@ public func FfiConverterTypeImportSession_lower(_ value: ImportSession) -> UInt6
 
 
 /**
+ * Options for writing a change file or whole-database snapshot.
+ */
+public struct ChangeExportOptions: Equatable, Hashable {
+    /**
+     * Room database file, opened read-only.
+     */
+    public var dbPath: String
+    /**
+     * Device writing the file.
+     */
+    public var deviceId: String
+    /**
+     * Include rows at or after this UTC epoch millis; `0` means everything.
+     */
+    public var sinceMillis: Int64
+    /**
+     * App version written in the meta line.
+     */
+    public var appVersion: String
+    /**
+     * Clock of the meta line, UTC epoch millis.
+     */
+    public var nowMillis: Int64
+    /**
+     * Include the store logo bytes.
+     */
+    public var includeLogo: Bool
+    /**
+     * Include camera profiles and table revisions.
+     */
+    public var includeCameraConfig: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Room database file, opened read-only.
+         */dbPath: String, 
+        /**
+         * Device writing the file.
+         */deviceId: String, 
+        /**
+         * Include rows at or after this UTC epoch millis; `0` means everything.
+         */sinceMillis: Int64, 
+        /**
+         * App version written in the meta line.
+         */appVersion: String, 
+        /**
+         * Clock of the meta line, UTC epoch millis.
+         */nowMillis: Int64, 
+        /**
+         * Include the store logo bytes.
+         */includeLogo: Bool, 
+        /**
+         * Include camera profiles and table revisions.
+         */includeCameraConfig: Bool) {
+        self.dbPath = dbPath
+        self.deviceId = deviceId
+        self.sinceMillis = sinceMillis
+        self.appVersion = appVersion
+        self.nowMillis = nowMillis
+        self.includeLogo = includeLogo
+        self.includeCameraConfig = includeCameraConfig
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChangeExportOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChangeExportOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChangeExportOptions {
+        return
+            try ChangeExportOptions(
+                dbPath: FfiConverterString.read(from: &buf), 
+                deviceId: FfiConverterString.read(from: &buf), 
+                sinceMillis: FfiConverterInt64.read(from: &buf), 
+                appVersion: FfiConverterString.read(from: &buf), 
+                nowMillis: FfiConverterInt64.read(from: &buf), 
+                includeLogo: FfiConverterBool.read(from: &buf), 
+                includeCameraConfig: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChangeExportOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.dbPath, into: &buf)
+        FfiConverterString.write(value.deviceId, into: &buf)
+        FfiConverterInt64.write(value.sinceMillis, into: &buf)
+        FfiConverterString.write(value.appVersion, into: &buf)
+        FfiConverterInt64.write(value.nowMillis, into: &buf)
+        FfiConverterBool.write(value.includeLogo, into: &buf)
+        FfiConverterBool.write(value.includeCameraConfig, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChangeExportOptions_lift(_ buf: RustBuffer) throws -> ChangeExportOptions {
+    return try FfiConverterTypeChangeExportOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChangeExportOptions_lower(_ value: ChangeExportOptions) -> RustBuffer {
+    return FfiConverterTypeChangeExportOptions.lower(value)
+}
+
+
+/**
+ * Result of writing an export.
+ */
+public struct ExportSummary: Equatable, Hashable {
+    /**
+     * Bytes written.
+     */
+    public var bytes: UInt64
+    /**
+     * Lines written.
+     */
+    public var lines: UInt32
+    /**
+     * Orders written.
+     */
+    public var orders: UInt32
+    /**
+     * SHA-256 hex of the payload before the footer.
+     */
+    public var sha256: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Bytes written.
+         */bytes: UInt64, 
+        /**
+         * Lines written.
+         */lines: UInt32, 
+        /**
+         * Orders written.
+         */orders: UInt32, 
+        /**
+         * SHA-256 hex of the payload before the footer.
+         */sha256: String) {
+        self.bytes = bytes
+        self.lines = lines
+        self.orders = orders
+        self.sha256 = sha256
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExportSummary: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExportSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExportSummary {
+        return
+            try ExportSummary(
+                bytes: FfiConverterUInt64.read(from: &buf), 
+                lines: FfiConverterUInt32.read(from: &buf), 
+                orders: FfiConverterUInt32.read(from: &buf), 
+                sha256: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExportSummary, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.bytes, into: &buf)
+        FfiConverterUInt32.write(value.lines, into: &buf)
+        FfiConverterUInt32.write(value.orders, into: &buf)
+        FfiConverterString.write(value.sha256, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExportSummary_lift(_ buf: RustBuffer) throws -> ExportSummary {
+    return try FfiConverterTypeExportSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExportSummary_lower(_ value: ExportSummary) -> RustBuffer {
+    return FfiConverterTypeExportSummary.lower(value)
+}
+
+
+/**
  * Summary of orders found by the report engine in the Room database file.
  */
 public struct ReportDbSummary: Equatable, Hashable {
@@ -4630,6 +4838,22 @@ public func reportFfiProbe(zoneId: String)throws  -> String  {
 })
 }
 /**
+ * Writes a change file (or a full snapshot when `since_millis == 0`) into
+ * `out_path`, creating or truncating it.
+ *
+ * iOS has no file-descriptor plumbing into UniFFI, so the path is handed to
+ * Rust and the file is written here. The database is only ever read.
+ */
+public func exportChanges(options: ChangeExportOptions, outPath: String)throws  -> ExportSummary  {
+    return try  FfiConverterTypeExportSummary_lift(try rustCallWithError(FfiConverterTypeTransferError_lift) {
+        uniffiCallStatus in
+    uniffi_report_ffi_fn_func_export_changes(
+        FfiConverterTypeChangeExportOptions_lower(options),
+        FfiConverterString.lower(outPath),uniffiCallStatus
+    )
+})
+}
+/**
  * Opens and verifies an in-memory backup or change file.
  */
 public func openImportBytes(bytes: Data)throws  -> ImportSession  {
@@ -4660,6 +4884,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_report_ffi_checksum_func_report_ffi_probe() != 26767) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_report_ffi_checksum_func_export_changes() != 61186) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_report_ffi_checksum_func_open_import_bytes() != 5859) {

@@ -1566,6 +1566,7 @@ version = "0.1.0"
 dependencies = [
  "report-engine",
  "rusqlite",
+ "serde_json",
  "thiserror",
  "uniffi",
 ]

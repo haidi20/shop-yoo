@@ -692,6 +692,81 @@ impl ImportSession {
     }
 }
 
+/// Result of writing an export.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ExportSummary {
+    /// Bytes written.
+    pub bytes: u64,
+    /// Lines written.
+    pub lines: u32,
+    /// Orders written.
+    pub orders: u32,
+    /// SHA-256 hex of the payload before the footer.
+    pub sha256: String,
+}
+
+/// Options for writing a change file or whole-database snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangeExportOptions {
+    /// Room database file, opened read-only.
+    pub db_path: String,
+    /// Device writing the file.
+    pub device_id: String,
+    /// Include rows at or after this UTC epoch millis; `0` means everything.
+    pub since_millis: i64,
+    /// App version written in the meta line.
+    pub app_version: String,
+    /// Clock of the meta line, UTC epoch millis.
+    pub now_millis: i64,
+    /// Include the store logo bytes.
+    pub include_logo: bool,
+    /// Include camera profiles and table revisions.
+    pub include_camera_config: bool,
+}
+
+impl From<engine::ExportSummary> for ExportSummary {
+    fn from(summary: engine::ExportSummary) -> Self {
+        Self {
+            bytes: summary.bytes,
+            lines: summary.lines,
+            orders: summary.orders,
+            sha256: summary.sha256,
+        }
+    }
+}
+
+/// Writes a change file (or a full snapshot when `since_millis == 0`) into
+/// `out_path`, creating or truncating it.
+///
+/// iOS has no file-descriptor plumbing into UniFFI, so the path is handed to
+/// Rust and the file is written here. The database is only ever read.
+#[uniffi::export]
+pub fn export_changes(
+    options: ChangeExportOptions,
+    out_path: String,
+) -> Result<ExportSummary, TransferError> {
+    guard(|| {
+        let file =
+            std::fs::File::create(&out_path).map_err(|_| TransferError::OutputUnavailable)?;
+        let mut writer = std::io::BufWriter::new(file);
+        let summary = engine::export_changes(
+            &engine::ChangeExportOptions {
+                db_path: options.db_path,
+                device_id: options.device_id,
+                since_millis: options.since_millis.max(0),
+                app_version: options.app_version,
+                now_millis: options.now_millis,
+                include_logo: options.include_logo,
+                include_camera_config: options.include_camera_config,
+            },
+            &mut writer,
+            &report_engine::CancelToken::new(),
+        )?;
+        std::io::Write::flush(&mut writer).map_err(|_| TransferError::OutputUnavailable)?;
+        Ok(summary.into())
+    })
+}
+
 /// Opens and verifies an in-memory backup or change file.
 #[uniffi::export]
 pub fn open_import_bytes(bytes: Vec<u8>) -> Result<std::sync::Arc<ImportSession>, TransferError> {

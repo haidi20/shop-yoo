@@ -288,6 +288,11 @@ RustBuffer uniffi_report_ffi_fn_func_report_db_summary(RustBuffer db_path, int64
 RustBuffer uniffi_report_ffi_fn_func_report_ffi_probe(RustBuffer zone_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_EXPORT_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_EXPORT_CHANGES
+RustBuffer uniffi_report_ffi_fn_func_export_changes(RustBuffer options, RustBuffer out_path, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_OPEN_IMPORT_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_FN_FUNC_OPEN_IMPORT_BYTES
 uint64_t uniffi_report_ffi_fn_func_open_import_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
@@ -562,6 +567,12 @@ uint16_t uniffi_report_ffi_checksum_func_report_db_summary(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_FFI_PROBE
 #define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_REPORT_FFI_PROBE
 uint16_t uniffi_report_ffi_checksum_func_report_ffi_probe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_EXPORT_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_REPORT_FFI_CHECKSUM_FUNC_EXPORT_CHANGES
+uint16_t uniffi_report_ffi_checksum_func_export_changes(void
     
 );
 #endif

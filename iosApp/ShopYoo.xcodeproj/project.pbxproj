@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0C03DCD7AB4DD365C4F2DAF7 /* Room19Schema.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43AAA62D363BCE28898A48B /* Room19Schema.swift */; };
+		747895ECED5651C727F7A25E /* ReportFfiExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2078D5338257CCE9F69B3748 /* ReportFfiExportTests.swift */; };
 		83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */; };
 		A1A2809D9713DB99FA289CB3 /* ShopYooApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */; };
 		AFE512A750747F64966B18F1 /* report_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */; };
@@ -23,10 +25,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2078D5338257CCE9F69B3748 /* ReportFfiExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportFfiExportTests.swift; sourceTree = "<group>"; };
 		3B765F7241A45FC16E8F00B3 /* ShopYooTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ShopYooTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportFfiHardTests.swift; sourceTree = "<group>"; };
 		B888F40AEEC8CF0AB3802CBD /* report_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = report_ffi.swift; sourceTree = "<group>"; };
 		C863B9DECFD9F6E172FA38E1 /* ShopYoo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShopYoo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E43AAA62D363BCE28898A48B /* Room19Schema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Room19Schema.swift; sourceTree = "<group>"; };
 		FCF669386DDFA9BBD2280CF5 /* ShopYooApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopYooApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -61,7 +65,9 @@
 		4C09EE26C554DEC7CBC75DE8 /* ShopYooTests */ = {
 			isa = PBXGroup;
 			children = (
+				2078D5338257CCE9F69B3748 /* ReportFfiExportTests.swift */,
 				A6531E1FB3ED75BDFBCF8868 /* ReportFfiHardTests.swift */,
+				E43AAA62D363BCE28898A48B /* Room19Schema.swift */,
 			);
 			path = ShopYooTests;
 			sourceTree = "<group>";
@@ -192,7 +198,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				747895ECED5651C727F7A25E /* ReportFfiExportTests.swift in Sources */,
 				83A44E9C4ECF352E59116988 /* ReportFfiHardTests.swift in Sources */,
+				0C03DCD7AB4DD365C4F2DAF7 /* Room19Schema.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -11,12 +11,13 @@ use report_engine as engine;
 mod transfer;
 
 pub use transfer::{
-    open_import_bytes, ConflictPolicy, ConflictWinner, ImportSession, TransferAction,
-    TransferBatch, TransferCameraProfile, TransferCatalogMeta, TransferCatalogProduct,
-    TransferConflict, TransferCounts, TransferDeviceSettings, TransferEntry, TransferError,
-    TransferLineError, TransferOrder, TransferOrderItem, TransferPaymentMethod,
-    TransferPaymentMethodMeta, TransferPreview, TransferPurchase, TransferPurchaseItem,
-    TransferRow, TransferStoreSettings, TransferSummary, TransferTableRevision, TransferTombstone,
+    export_changes, open_import_bytes, ChangeExportOptions, ConflictPolicy, ConflictWinner,
+    ExportSummary, ImportSession, TransferAction, TransferBatch, TransferCameraProfile,
+    TransferCatalogMeta, TransferCatalogProduct, TransferConflict, TransferCounts,
+    TransferDeviceSettings, TransferEntry, TransferError, TransferLineError, TransferOrder,
+    TransferOrderItem, TransferPaymentMethod, TransferPaymentMethodMeta, TransferPreview,
+    TransferPurchase, TransferPurchaseItem, TransferRow, TransferStoreSettings, TransferSummary,
+    TransferTableRevision, TransferTombstone,
 };
 
 uniffi::setup_scaffolding!();
@@ -480,5 +481,202 @@ mod tests {
         )
         .expect_err("negative qty");
         assert_eq!(error, ReportFfiError::MalformedRow);
+    }
+
+    /// The full Room 19 schema as the APK ships it.
+    ///
+    /// Read from the exported Room JSON so the export tests cannot drift from
+    /// the real columns; `export_changes` touches store, catalog, payment,
+    /// purchase, camera, revision, and tombstone tables, and a fixture that
+    /// lacks one of them reports `DatabaseUnavailable` instead of failing
+    /// loudly.
+    fn room19_ddl() -> &'static str {
+        use std::sync::OnceLock;
+        static DDL: OnceLock<String> = OnceLock::new();
+        DDL.get_or_init(|| {
+            let schema: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../android/core/database/schemas/id.warung.monitor.core.database.MonitorDatabase/19.json"
+            ))
+            .expect("Room schema JSON");
+            let entities = schema["database"]["entities"]
+                .as_array()
+                .expect("Room entities");
+            let mut statements = Vec::new();
+            for entity in entities {
+                let table = entity["tableName"].as_str().expect("tableName");
+                statements.push(
+                    entity["createSql"]
+                        .as_str()
+                        .expect("createSql")
+                        .replace("${TABLE_NAME}", table),
+                );
+                for index in entity
+                    .get("indices")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    statements.push(
+                        index["createSql"]
+                            .as_str()
+                            .expect("index createSql")
+                            .replace("${TABLE_NAME}", table),
+                    );
+                }
+            }
+            statements.join(";\n")
+        })
+    }
+
+    /// Writes one order the way Room 19 does.
+    fn insert_room19_order(connection: &Connection, uid: &str, created_at: i64, total: i64) {
+        connection
+            .execute(
+                "INSERT INTO orders (uid, customer_name, customer_phone, date_text, mode,
+                 payment_method, instructions, discount_percent, shipping_idr, tax_percent,
+                 custom_charge_amount, custom_charge_desc, grand_total, created_at, updated_at,
+                 updated_by) VALUES (?1, ?2, '', '', 'CatalogOrder', 'Tunai', '', '', '', '', '',
+                 '', ?3, ?4, ?4, 'phone-a')",
+                rusqlite::params![uid, format!("Pelanggan {uid}"), total, created_at],
+            )
+            .expect("insert order");
+        let id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO order_items (order_id, product_id, name, subtitle, price, qty,
+                 badge_label, position) VALUES (?1, 'p1', 'Pempek bulat', NULL, 15000, 1, 'PB', 0)",
+                rusqlite::params![id],
+            )
+            .expect("insert item");
+    }
+
+    /// Room 19 schema with no rows, standing in for a brand new phone.
+    fn fixture_with_room19_empty(name: &str) -> Fixture {
+        let path =
+            std::env::temp_dir().join(format!("report-ffi-{name}-{}.sqlite", std::process::id()));
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+        let connection = Connection::open(&path).expect("open fixture");
+        connection
+            .execute_batch("PRAGMA journal_mode = WAL;")
+            .expect("wal");
+        connection.execute_batch(room19_ddl()).expect("room 19 ddl");
+        connection
+            .pragma_update(None, "user_version", 19)
+            .expect("user_version");
+        drop(connection);
+        Fixture { path }
+    }
+
+    fn fixture_with_room19(name: &str) -> Fixture {
+        let path =
+            std::env::temp_dir().join(format!("report-ffi-{name}-{}.sqlite", std::process::id()));
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+        let connection = Connection::open(&path).expect("open fixture");
+        connection
+            .execute_batch("PRAGMA journal_mode = WAL;")
+            .expect("wal");
+        connection.execute_batch(room19_ddl()).expect("room 19 ddl");
+        connection
+            .pragma_update(None, "user_version", 19)
+            .expect("user_version");
+        insert_room19_order(&connection, "order-1", 1_797_600_000_000, 15_000);
+        drop(connection);
+        Fixture { path }
+    }
+
+    fn export_options(db_path: String, since_millis: i64) -> super::ChangeExportOptions {
+        super::ChangeExportOptions {
+            db_path,
+            device_id: "phone-a".to_string(),
+            since_millis,
+            app_version: "0.2.71".to_string(),
+            now_millis: 1_797_600_000_000,
+            include_logo: false,
+            include_camera_config: false,
+        }
+    }
+
+    #[test]
+    fn export_writes_a_backup_that_previews_into_an_empty_phone() {
+        let source = fixture_with_room19("export-source");
+        let receiver = fixture_with_room19_empty("export-receiver");
+        let out = std::env::temp_dir().join(format!(
+            "report-ffi-export-round-{}.jsonl",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&out);
+
+        let summary =
+            super::export_changes(export_options(source.path(), 0), out.display().to_string())
+                .expect("export");
+
+        assert!(summary.bytes > 0);
+        assert_eq!(summary.orders, 1);
+        assert_eq!(summary.lines, summary.lines.max(2), "meta plus the order");
+        assert!(!summary.sha256.is_empty(), "the footer checksum is filled");
+
+        let bytes = std::fs::read(&out).expect("read export");
+        let session = open_import_bytes(bytes).expect("own export is a valid backup");
+        let preview = session
+            .preview(receiver.path(), ConflictPolicy::UpdateIfNewer)
+            .expect("preview against the empty phone");
+        assert!(preview.errors.is_empty(), "errors: {:?}", preview.errors);
+        assert_eq!(preview.orders, 1);
+        assert_eq!(preview.counts.insert, 1, "the empty phone has no such uid");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn a_change_export_since_a_checkpoint_leaves_older_rows_out() {
+        let source = fixture_with_room19("export-incremental");
+        let out = std::env::temp_dir().join(format!(
+            "report-ffi-export-since-{}.jsonl",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&out);
+
+        // The fixture order is at 1_797_600_000_000; a checkpoint after it
+        // must not carry that order in the change file.
+        let summary = super::export_changes(
+            export_options(source.path(), 1_797_600_000_001),
+            out.display().to_string(),
+        )
+        .expect("export");
+
+        assert_eq!(
+            summary.orders, 0,
+            "older rows stay out of an incremental file"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn export_refuses_an_unwritable_target_without_partial_success() {
+        let fixture = fixture_with_room19("export-bad-target");
+        let error = super::export_changes(
+            export_options(fixture.path(), 0),
+            "/proc/definitely/not/writable.jsonl".to_string(),
+        )
+        .expect_err("unwritable");
+        assert_eq!(error, TransferError::OutputUnavailable);
+    }
+
+    #[test]
+    fn export_of_a_missing_database_is_reported_not_written() {
+        let out = std::env::temp_dir().join(format!(
+            "report-ffi-export-missing-{}.jsonl",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&out);
+        let error = super::export_changes(
+            export_options("/nonexistent/monitor.db".to_string(), 0),
+            out.display().to_string(),
+        )
+        .expect_err("missing db");
+        assert_eq!(error, TransferError::DatabaseUnavailable);
     }
 }
