@@ -1097,8 +1097,9 @@ tetap hidup dan tangkapan layar menunjukkan bar bawah bertema gelap.
 - Container bersama (Tahap 4 penuh) masih terbuka: Android tetap lewat Hilt dan
   iOS membuka DB di composition.
 - Ekspor berkas iOS memakai `tmp/` + share sheet, bukan `UIDocumentPicker` mode
-  ekspor: binding Kotlin/Native tidak mengekspos delegate-nya, dan anchor
-  popover iPad belum ada (risiko Tahap 5).
+  ekspor: binding Kotlin/Native tidak mengekspos delegate-nya. Anchor popover
+  iPad sudah ada (lihat "Anchor popover iPad"), tetapi presentasi nyata di
+  perangkat iPad belum dicoba.
 - Transfer dua perangkat fisik Android↔iOS belum diverifikasi.
 
 ## Tahap 4b — Pratinjau dan ekspor berkas iOS (2026-12-31)
@@ -1306,3 +1307,37 @@ cd ../android
 ./gradlew :feature:order:testDebugUnitTest                # 517 test, 0 gagal
 ./gradlew :feature:order:iosSimulatorArm64Test            # 294 test, 0 gagal
 ```
+
+## 2026-12-31 — Anchor popover iPad untuk share sheet
+
+iPad sudah masuk `TARGETED_DEVICE_FAMILY`, dan di sana `UIActivityViewController`
+tampil sebagai popover. Popover tanpa `sourceView`/`sourceRect` bukan bubble
+kosong: UIKit melempar pengecualian saat presentasi. Komentar lama yang
+menyebut binding Kotlin/Native tidak punya `popoverPresentationController`
+ternyata salah; `klib dump-metadata` menunjukkan `sourceView`, `sourceRect`,
+dan `permittedArrowDirections` semuanya tersedia.
+
+| Bagian | File | Isi |
+| --- | --- | --- |
+| Helper anchor | `feature:order/src/iosMain/.../ui/IosPopover.kt` | `anchorPopover` mengisi `sourceView`, `sourceRect` titik tengah view (lebar/tinggi 0), dan `permittedArrowDirections = Any`; `UIViewController.anchorSheet` memakai `view` milik controller; `presentSheet` menganchor lalu memanggil `presentViewController` |
+| Pemakai | `ui/IosOrderPlatformUi.kt`, `ui/IosOrderTransferFiles.kt` | Share struk PNG dan share berkas ekspor sama-sama lewat `presentSheet`, jadi keduanya aman di iPad |
+| Test | `feature:order/src/iosTest/.../ui/IosPopoverTest.kt` | 2 test: rect dan arah panah setelah `anchorPopover`, serta `anchorSheet` memakai view controller |
+
+`anchorSheet` dipisah dari `presentSheet` supaya test berhenti sebelum
+presentasi: `presentViewController` butuh window aktif dan membuat proses test
+simulator mati dengan `EXC_BAD_ACCESS`. Yang diuji karena itu semua field yang
+dibaca UIKit, bukan presentasinya.
+
+Test juga menemukan bahwa `assertSame` tidak bisa dipakai untuk objek ObjC:
+dua pembungkus Kotlin berbeda bisa menunjuk pointer ObjC yang sama. Perbandingan
+identitas memakai `objcPtr()`.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:iosSimulatorArm64Test   # 296 test, 0 gagal (2 baru)
+```
+
+Belum terverifikasi: tampilan popover sebenarnya di perangkat/simulator iPad
+(tidak ada test UI yang menekan tombol share).

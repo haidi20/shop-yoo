@@ -89,9 +89,9 @@ internal class IosExportTarget(private val suggestedName: String) : OrderExportT
         // `tmp/` original can go once the sheet closes; otherwise every export
         // would stay on disk until iOS reclaims the cache.
         sheet.completionWithItemsHandler = { _, _, _, _ -> remove() }
-        // The Kotlin/Native UIKit bindings expose no popover anchor; an iPad
-        // would need one before this ships on that form factor.
-        controller.presentViewController(sheet, animated = true, completion = null)
+        // Anchored so the same sheet also opens on iPad, where an unanchored
+        // popover is a runtime exception.
+        controller.presentSheet(sheet)
     }
 
     /** Deletes the finished export; a missing file is not an error. */

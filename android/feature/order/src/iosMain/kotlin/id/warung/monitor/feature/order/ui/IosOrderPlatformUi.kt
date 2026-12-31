@@ -112,11 +112,9 @@ class IosOrderPlatformUi : OrderPlatformUi {
             activityItems = listOf(NSURL.fileURLWithPath(path)),
             applicationActivities = null,
         )
-        // The Kotlin/Native UIKit bindings expose neither
-        // `popoverPresentationController` nor `valueForKey`, and an iPhone
-        // (the only target verified so far) presents this sheet modally. The
-        // iPad anchor stays on the Tahap 5 list until a device can test it.
-        controller.presentViewController(sheet, animated = true, completion = null)
+        // iPad presents this sheet as a popover and throws without an anchor;
+        // `presentSheet` supplies one when the popover controller exists.
+        controller.presentSheet(sheet)
         return true
     }
 
