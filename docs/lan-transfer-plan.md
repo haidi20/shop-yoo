@@ -209,7 +209,11 @@ Aturan NSD:
   untuk "Es teh" walau kedua HP menambahkannya sendiri, dan tidak ada struk
   yang kehilangan produknya. Konsekuensi yang diterima: dua produk dengan nama
   sama tetapi harga/satuan berbeda dianggap satu produk, dan harga yang
-  `updated_at`-nya lebih baru yang menang.
+  `updated_at`-nya lebih baru yang menang. Batas yang diketahui: bila
+  pengirim **menghapus** produk, yang terkirim hanya tombstone ber-id milik
+  pengirim, jadi produk bernama sama dengan id lokal tidak ikut terhapus di
+  penerima; kasir perlu menghapusnya manual. Menghapus berdasarkan nama saja
+  ditolak karena rawan menghapus produk lain yang bernama sama.
 
 ## 9. Keamanan dan risiko
 
