@@ -422,13 +422,21 @@ pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
 - [x] Tambahkan `iosMain/MainViewController.kt`:
       `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`
       (sudah ada sejak Tahap 0–2; shell-nya kini `IosAppRoot`).
-- [ ] Buat `iosApp/ShopYoo.xcodeproj` dengan `App.swift`
+- [x] Buat `iosApp/ShopYoo.xcodeproj` dengan `App.swift`
       (`UIViewControllerRepresentable`), `Info.plist`, dan build phase yang
       memanggil `./gradlew :feature:order:embedAndSignAppleFrameworkForXcode`
-      (atau task framework yang disepakati).
-- [ ] Atur deployment target iOS (pilih dan catat setelah verifikasi CMP;
+      (atau task framework yang disepakati). Bukti 2026-12-31: proyek
+      di-generate `xcodegen` dari `iosApp/project.yml`; `ShopYooApp.swift`
+      memakai `ComposeView: UIViewControllerRepresentable`; build phase
+      memanggil `:shared:embedAndSignAppleFrameworkForXcode` dan
+      `tools/ios-build/build-report-ffi.sh`.
+- [x] Atur deployment target iOS (pilih dan catat setelah verifikasi CMP;
       jangan mengarang minimum), bundle id, orientasi, nama aplikasi, dan
-      launch screen.
+      launch screen. Bukti 2026-12-31: minimum **iOS 16.0** (dipilih karena
+      CMP 1.11 menargetkan 15+ dan simulator yang diuji 26.5; belum diuji di
+      iOS 16 fisik), bundle id `id.warung.monitor`, nama tampilan "Invois",
+      orientasi portrait+landscape (iPad juga upside-down), dan
+      `UILaunchScreen` kosong.
 - [ ] Buat `Assets.xcassets/AppIcon.appiconset` 1024×1024 opaque; cek tidak
       ada alpha/transparansi.
 - [x] Samakan sumber versi dengan `android/version.properties` (lihat §7).
