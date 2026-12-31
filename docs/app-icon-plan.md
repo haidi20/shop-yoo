@@ -14,3 +14,20 @@
 - Mipmap legacy 48..192 juga dibuat opaque dari latar blur + logo tajam, bukan `convert("RGB")` yang mengubah sudut transparan menjadi hitam.
 - Background adaptive diubah ke `#1A97D0` (warna tepi logo) agar fallback apa pun tidak lagi memunculkan `#0B0B0B`.
 - Skrip `tools/icon/make_icons.py` menerapkan aturan yang sama untuk build ikon berikutnya.
+
+## Ikon iOS (2026-12-31)
+
+- `make_icons.py` mendapat flag `--ios-icon <path>` yang menulis PNG 1024x1024
+  **RGB tanpa kanal alpha** ke `Assets.xcassets/AppIcon.appiconset`. App Store
+  menolak ikon dengan transparansi, jadi latar memakai `opaque_layer` yang sama
+  dengan ikon legacy Android: latar blur penuh + logo tajam di tengah
+  (799 px pada kanvas 1024 px, rasio `LEGACY_LOGO_RATIO` 0,78).
+- Verifikasi geometri tanpa menulis berkas: `opaque_layer` pada kanvas 1024
+  menghasilkan `mode=RGB`, `has_alpha=False`, `size=(1024, 1024)`, dan setiap
+  piksel opak (sudut dan tengah bukan transparan).
+- **Belum dijalankan end-to-end**: sumber logo terbesar di repo hanya 256 px
+  (`desktop/assets/icon.png`; foreground Android 432 px). Menaikkan 256 → 1024
+  akan mengaburkan logo, jadi ikon 1024 belum dibuat. Artefak ini menunggu
+  artwork sumber ≥1024 px dari pemilik produk; sampai itu ada,
+  `Assets.xcassets/AppIcon.appiconset` belum dibuat dan target iOS memakai ikon
+  default Xcode.

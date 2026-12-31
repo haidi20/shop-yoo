@@ -21,6 +21,7 @@ ADAPTIVE_CANVAS = 432
 ADAPTIVE_SAFE_RADIUS = 132
 ADAPTIVE_CONTENT_MARGIN = 4
 LEGACY_LOGO_RATIO = 0.78
+IOS_ICON_SIZE = 1024
 
 
 def flat_bounds(values, tolerance=10):
@@ -117,6 +118,10 @@ def main():
     parser.add_argument("source")
     parser.add_argument("--android-res", required=True)
     parser.add_argument("--desktop-icon", required=True)
+    parser.add_argument(
+        "--ios-icon",
+        help="AppIcon 1024x1024 opaque PNG (Assets.xcassets/AppIcon.appiconset)",
+    )
     args = parser.parse_args()
 
     img = Image.open(args.source).convert("RGBA")
@@ -147,6 +152,14 @@ def main():
     target = f"{args.android_res}/drawable-nodpi/ic_launcher_foreground.png"
     opaque_layer(logo, ADAPTIVE_CANVAS, crisp_size, fill).save(target, optimize=True)
     print("wrote", target, "crisp", crisp_size)
+
+    if args.ios_icon:
+        # App Store icons may not carry an alpha channel: a 1024px opaque
+        # square is all Apple reads, so the same full-bleed backdrop is used
+        # instead of a transparent image with rounded corners.
+        opaque_layer(logo, IOS_ICON_SIZE, round(IOS_ICON_SIZE * LEGACY_LOGO_RATIO), fill) \
+            .save(args.ios_icon, optimize=True)
+        print("wrote", args.ios_icon)
 
 
 if __name__ == "__main__":
