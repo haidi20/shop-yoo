@@ -49,6 +49,11 @@ internal fun Phase0SpikeScreen(
      * screen yet, so the probe stays usable on its own.
      */
     onOpenTransfer: (() -> Unit)? = null,
+    /**
+     * Opens the shared order shell (Home, form, history, settings, report).
+     * Null on a platform that has not wired it yet.
+     */
+    onOpenOrders: (() -> Unit)? = null,
 ) {
     var databaseStatus by remember { mutableStateOf("Menjalankan probe Room...") }
     var note by rememberSaveable { mutableStateOf("") }
@@ -112,6 +117,15 @@ internal fun Phase0SpikeScreen(
                         modifier = Modifier.testTag("open-lan-transfer"),
                     ) {
                         Text("Pindahkan data")
+                    }
+                }
+                if (onOpenOrders != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenOrders,
+                        modifier = Modifier.testTag("open-orders"),
+                    ) {
+                        Text("Buka Invois")
                     }
                 }
                 Text("Tanggal terpilih: ${selectedDateMillis ?: "belum ada"}")

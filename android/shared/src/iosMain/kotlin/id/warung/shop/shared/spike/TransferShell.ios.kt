@@ -20,24 +20,45 @@ import id.warung.monitor.feature.order.ui.LanTransferRoute
 import platform.Foundation.NSBundle
 
 /**
- * Root of the iOS shell: the Phase 0 probe, plus the real "Pindahkan data"
- * screen once the cashier taps into it.
+ * Root of the iOS shell: the Phase 0 probe plus the two real entry points.
  *
- * Only the "Pindahkan data" screen is wired so far; the rest of the order UI
- * still has to move to `commonMain` (ios-migration-plan Tahap 3). Opening the
- * transfer screen here is enough to run a real send or receive on a device.
+ * "Buka Invois" opens the shared order shell (the whole MVP flow, Tahap 3);
+ * "Pindahkan data" opens the transfer screen on its own so a send or receive
+ * can be tested without walking through Settings. The probe stays first
+ * because it keeps the Rust/Room status visible on a fresh install.
  */
 @Composable
 fun IosAppRoot(rustStatus: String) {
-    var showTransfer by rememberSaveable { mutableStateOf(false) }
-    if (showTransfer) {
-        TransferShell(onBack = { showTransfer = false })
-    } else {
-        Phase0SpikeScreen(
+    // QA/demo seam: `simctl launch ... -shopYooStartScreen Orders` lands on
+    // a given screen without walking the probe, so an install check can prove
+    // the order shell composes. Without the default it starts at the probe.
+    var screen by rememberSaveable { mutableStateOf(startScreen()) }
+    when (IosScreen.valueOf(screen)) {
+        IosScreen.Probe -> Phase0SpikeScreen(
             rustStatus = rustStatus,
-            onOpenTransfer = { showTransfer = true },
+            onOpenTransfer = { screen = IosScreen.Transfer.name },
+            onOpenOrders = { screen = IosScreen.Orders.name },
         )
+        IosScreen.Transfer -> TransferShell(onBack = { screen = IosScreen.Probe.name })
+        // The order shell has no exit: it is the real app, and the probe is
+        // only a first-run status page.
+        IosScreen.Orders -> IosOrdersShell(darkTheme = true)
     }
+}
+
+/** Screens the iOS shell can show; saved by name so a relaunch keeps the last one. */
+private enum class IosScreen {
+    Probe,
+    Transfer,
+    Orders,
+}
+
+/** Initial screen from `-shopYooStartScreen`, falling back to the probe. */
+private fun startScreen(): String {
+    val requested = platform.Foundation.NSUserDefaults.standardUserDefaults
+        .stringForKey("shopYooStartScreen")
+    return IosScreen.entries.firstOrNull { it.name == requested }?.name
+        ?: IosScreen.Probe.name
 }
 
 /**
