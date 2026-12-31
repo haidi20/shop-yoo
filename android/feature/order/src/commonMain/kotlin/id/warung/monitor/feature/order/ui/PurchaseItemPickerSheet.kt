@@ -1,5 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.TimeSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -135,8 +137,9 @@ internal fun PurchaseItemPickerSheet(
     LaunchedEffect(priceRequests, supplierKey) {
         for (first in priceRequests) {
             val batch = mutableListOf(first)
-            val deadline = System.nanoTime() + PRICE_BATCH_WINDOW_MS * 1_000_000L
-            while (batch.size < PRICE_BATCH_MIN_ROWS && System.nanoTime() < deadline) {
+            val window = (PRICE_BATCH_WINDOW_MS * 1_000_000L).nanoseconds
+            val deadline = TimeSource.Monotonic.markNow() + window
+            while (batch.size < PRICE_BATCH_MIN_ROWS && deadline.hasNotPassedNow()) {
                 delay(16L)
                 while (true) {
                     val next = priceRequests.tryReceive().getOrNull() ?: break

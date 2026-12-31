@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +73,7 @@ fun PurchasesScreen(
     reportError: String? = null,
     loadError: String? = null,
     timeZone: TimeZone = TimeZone.of("Asia/Makassar"),
-    nowMillis: Long = System.currentTimeMillis(),
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
     savedTick: Int = 0,
     darkTheme: Boolean = true,
     onBack: () -> Unit = {},
