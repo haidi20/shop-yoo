@@ -326,6 +326,11 @@ Pilihan transaksi:
   tidak dipakai sebagai identitas lintas perangkat.
 - LWW: `(updated_at, device_id)`; tombstone yang lebih baru menghapus baris,
   baris yang lebih baru mengalahkan tombstone lama.
+- `device_settings` tidak punya kolom penulis, jadi hanya `updated_at` yang
+  dibandingkan; baris dengan milidetik sama tetap milik HP ini (hasil ukur
+  perangkat ini tidak diganti oleh kiriman lain).
+- `camera_profiles` memakai `(updated_at, device_id)` dengan `device_id` hasil
+  ekspor; kolom yang kosong/NULL jatuh ke `device_id` baris `meta`.
 - Idempotent: mengimpor file yang sama dua kali tidak mengubah apa pun.
 - Order yang sudah ada dan file lebih lama -> `skip` (default).
 - `REPLACE_ALL` hanya untuk DB kosong atau setelah konfirmasi `GANTI`.
