@@ -693,7 +693,8 @@ perangkat ADB lain.
 - Berkas diverifikasi di Rust `report-engine` (footer `lines` + sha256) sebelum
   pratinjau; Kotlin tidak menghitung hash ulang. Kasir memilih kebijakan
   konflik, melihat jumlah baru/diubah/dilewati/ditolak, lalu menekan "Impor".
-  "Ganti semua" meminta konfirmasi kedua karena menghapus baris lokal.
+  Kebijakan timpa meminta konfirmasi kedua karena menimpa baris lokal yang
+  lebih baru; baris yang tidak ada di kiriman tetap, tidak dihapus.
 - `android:usesCleartextTraffic="true"` dipakai karena tujuan transfer adalah
   alamat privat sembarang di LAN; TLS + pinning ditunda (lihat §9 rencana).
 

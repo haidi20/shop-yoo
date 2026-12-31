@@ -315,7 +315,8 @@ dijalankan**. Lihat §14.
 - Fase 5: `LanTransferScreen.kt` (stateless, tab Kirim/Terima) + `LanTransferRoute`
   (memiliki pengirim & penerima selama layar terbuka) + `LanSendController`
   (ekspor ke cache lalu stream `LocalFileContent` dari disk) + `LanSendState`.
-  Kebijakan konflik dengan pratinjau ulang, konfirmasi kedua "Ganti semua",
+  Kebijakan konflik dengan pratinjau ulang, konfirmasi kedua untuk kebijakan
+  timpa (`ReplaceAll`),
   tombol kirim/batal/ulang. `LanTransferScreenTest` + `LanSendStateTest` +
   round-trip `LanSendControllerTest` di loopback.
 - Fase 6: test host tertutup di sisi penerima: kode salah/kedaluwarsa/token

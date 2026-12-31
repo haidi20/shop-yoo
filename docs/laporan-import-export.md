@@ -120,7 +120,7 @@ Aturan:
 5. **Kebijakan konflik** (satu pilihan untuk semua):
    - `Lewati yang sudah ada` (default)
    - `Perbarui bila file lebih baru` (bandingkan `updated_at`)
-   - `Ganti semua` - wajib ketik `GANTI`, hanya untuk restore ke DB kosong.
+   - `Timpa dengan isi file` (dulu `Timpa dengan isi file`) - wajib ketik konfirmasi, hanya untuk restore. Menimpa baris yang ada di file tanpa melihat tanggal; baris lokal yang tidak ada di file **tidak** dihapus.
 6. Konfirmasi -> progress (baris diproses / total, tombol `Batalkan`).
 7. Hasil: `Berhasil`, `Dibatalkan (sebagian sudah tersimpan)`, atau
    `Gagal - tidak ada perubahan pada file rusak/checksum salah`.
@@ -314,7 +314,7 @@ Pilihan transaksi:
 - Batch per 10.000 baris, masing-masing transaksi Room sendiri. Karena
   upsert bersifat idempotent, pembatalan meninggalkan prefix yang konsisten
   dan import ulang file yang sama melanjutkan tanpa dobel.
-- Mode `Ganti semua` dijalankan dalam **satu** transaksi (berlaku hanya untuk
+- Mode `Timpa dengan isi file` dijalankan dalam **satu** transaksi (berlaku hanya untuk
   database kosong/restore yang disahkan), sehingga batal = rollback penuh.
 
 ## 8. Identitas dan aturan upsert
@@ -438,7 +438,7 @@ Sudah dikerjakan:
   `ImportSession` (open/preview/nextBatch/acknowledge/summary).
 - Kotlin: `Transfer.kt` (domain), `TransferWriter` (upsert Room per batch;
   order mempertahankan id file, item mendapat id baru), `ReportTransferRepository`
-  (state machine + mode satu transaksi untuk `Ganti semua`),
+  (state machine + mode satu transaksi untuk `Timpa dengan isi file`),
   `RustTransferEngine`, sheet export/import di menu overflow Laporan, SAF
   `CreateDocument`/`OpenDocument`.
 
@@ -463,7 +463,7 @@ API 34, RAM 2 GB - bukan 4 GB):
   `payment_method`, `order`, dan `footer` ber-checksum; checksum footer
   dicocokkan ulang secara eksternal dan sama.
 - Import JSONL lewat SAF `OpenDocument`: preview `0 baru · 0 diperbarui ·
-  14 dilewati · 0 error`, lalu ganti kebijakan ke `Ganti semua` dengan
+  14 dilewati · 0 error`, lalu ganti kebijakan ke `Timpa dengan isi file` dengan
   konfirmasi `GANTI`: preview `0 baru · 14 diperbarui`, import selesai
   `0 baru · 14 diperbarui · 0 dilewati · 0 error`, dan laporan tetap
   `Rp 50.000` setelahnya.
