@@ -1,6 +1,7 @@
 # Rencana lengkap build iOS shop-yoo (Invois)
 
-Status: **Tahap 1 selesai (fondasi KMP dan domain bersama)**, 2026-12-27. Bukti
+Status: **Tahap 3 selesai dan Tahap 4 sebagian** (shell order iOS + engine
+laporan), 2026-12-31. Bukti
 pelaksanaan dan versi terpin ada di
 [`ios-migration-log.md`](ios-migration-log.md). Dokumen ini menggantikan
 rencana iOS awal (commit `6129a56`) dan disesuaikan dengan kondisi repo saat
@@ -405,9 +406,12 @@ pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
 ### Tahap 4 — Xcode shell, entry point, DI, dan ikon (2–4 hari)
 
 - [ ] Buat `AppContainer` manual di `commonMain` yang menyusun database, DAO,
-      repository, `ReportEngine`, dan `TransferEngine`.
-- [ ] Tambahkan `iosMain/MainViewController.kt`:
-      `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`.
+      repository, `ReportEngine`, dan `TransferEngine`. (Sebagian: iOS sudah
+      menyusun semuanya di `IosOrdersShell`, tetapi container belum dibagi
+      dengan Android.)
+- [x] Tambahkan `iosMain/MainViewController.kt`:
+      `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`
+      (sudah ada sejak Tahap 0–2; shell-nya kini `IosAppRoot`).
 - [ ] Buat `iosApp/ShopYoo.xcodeproj` dengan `App.swift`
       (`UIViewControllerRepresentable`), `Info.plist`, dan build phase yang
       memanggil `./gradlew :feature:order:embedAndSignAppleFrameworkForXcode`
@@ -456,10 +460,11 @@ skenario batal/izin ditolak aman.
       `ReportFFI.xcframework` (`xcodebuild -create-xcframework`).
 - [ ] Generate binding Swift dengan `uniffi-bindgen` 0.32.2, masukkan ke
       target Xcode, dan hubungkan framework ke `iosApp`.
-- [ ] Implementasikan `ReportEngine`/`TransferEngine` iOS di `iosMain`
-      memakai binding Swift; teruskan error sebagai pesan Indonesia yang
-      sama, dan hormati cancel token.
-- [ ] Uji paritas: pakai DB fixture yang sama (skema 17) di Android dan iOS,
+- [x] Implementasikan `ReportEngine`/`TransferEngine` iOS di `iosMain`;
+      versi sekarang memakai ABI C tetap + JSON di `report-ffi` (bukan binding
+      Swift) karena Kotlin/Native tidak bisa membaca `RustBuffer` UniFFI.
+      Pesan gagal sama dengan Android dan cancel token dihormati (2026-12-31).
+- [ ] Uji paritas: pakai DB fixture yang sama (skema 20) di Android dan iOS,
       bandingkan hasil `summarizeFromDb`/`summarizeFromDbBounds` (transaksi,
       produk, total harian) dan hasil export JSONL/CSV.
 - [ ] Pastikan guard `MIN_SCHEMA`/`MAX_SCHEMA` di `report-engine` tetap

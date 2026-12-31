@@ -1048,3 +1048,55 @@ cd android
   discovery dan cache per platform; layoutnya sudah bersama.
 - Transfer dua perangkat fisik dan verifikasi simulator penuh setelah shell
   order iOS masuk.
+
+## Tahap 4 (sebagian) — Shell order iOS dan engine laporan (2026-12-31)
+
+Shell iOS kini membuka seluruh alur order, bukan hanya transfer. Container
+bersama (Tahap 4 penuh) belum dibuat: Hilt Android tetap jadi root Android,
+dan iOS memakai `IosOrdersShell` sebagai composition root manual.
+
+### Yang dibangun
+
+| Bagian | File | Isi |
+| --- | --- | --- |
+| Composition root iOS | `android/shared/src/iosMain/.../OrdersShell.ios.kt` | Membuka `MonitorDatabase` sekali, menyusun `RoomOrderRepository`, `RoomCatalogRepository`, `RoomPaymentMethodRepository`, `RoomPurchaseRepository`, `ReportTransferRepository`, dan `IosReportEngine`; DB ditutup saat composition berakhir |
+| Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk sebagai teks lewat `UIActivityViewController`, alert untuk pesan, kontak/logo dijelaskan belum tersedia |
+| Seam berkas iOS | `feature:order/src/iosMain/.../IosOrderTransferFiles.kt` | Impor lewat `UIDocumentPickerViewController` (salin ke `tmp/`, cap 2 GB); ekspor berkas ditolak dengan arahan memakai menu Kirim |
+| ABI C laporan | `rust-core/report-ffi/src/shim_report.rs`, `include/shopyoo_report.h` | `bounds`, ringkasan dua tab, ringkasan pembelian, saran harga, cancel handle; struct tetap + JSON, aturan tetap di `report-engine` |
+| Adapter Kotlin/Native | `feature:order/src/iosMain/.../IosReportEngine.kt`, `IosReportJson.kt` | `ReportEngine` + `PurchaseEngine` di atas ABI C, DTO JSON eksplisit, pesan gagal sama dengan Android |
+
+Entry iOS: `-shopYooStartScreen Orders` (atau tombol "Buka Invois" di probe)
+langsung membuka layar order; ini seam QA untuk cek instalasi tanpa menelusuri
+probe.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test    # 265 test, 0 gagal (4 baru)
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+cd ../iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath build/DerivedData              # 12 test, 0 gagal
+```
+
+`IosReportEngineTest` menjalankan Room nyata: dua tab hanya menghitung order
+di dalam jendela, produk tersembunyi mengosongkan tab Produk tanpa mengubah
+Transaksi, pembatalan menghasilkan `ReportCancelled` (bukan periode kosong),
+rentang >366 hari ditolak, dan ringkasan pembelian + saran harga membaca
+tabel pembelian. Aplikasi dipasang dan diluncurkan dengan layar order; proses
+tetap hidup dan tangkapan layar menunjukkan bar bawah bertema gelap.
+
+### Sisa pekerjaan
+
+- Meja `ReportEngine` iOS belum memakai cancel handle dari UI: `ReportRepository`
+  mengabaikan `ReportCancelHandle.free()` setelah satu kali baca, yang aman
+  karena Rust tidak pernah memakai ulang handle.
+- Container bersama (Tahap 4 penuh) masih terbuka: Android tetap lewat Hilt dan
+  iOS membuka DB di composition.
+- Ekspor berkas (SAF/`UIDocumentPicker`) masih Android-only; iOS mengandalkan
+  menu Kirim lewat Wi-Fi.
+- Share struk iOS masih teks, bukan PNG; renderer PNG baru ada di Android.
+- Transfer dua perangkat fisik Android↔iOS belum diverifikasi.
