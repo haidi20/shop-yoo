@@ -1404,3 +1404,30 @@ cd android
 
 Belum terverifikasi: tampilan toast di perangkat/simulator (tidak ada test UI
 yang memicu `showMessage`); yang terbukti baru hitungan layout dan kompilasi.
+
+## 2026-12-31 — ReportFFI.xcframework untuk device dan simulator
+
+Build harian menautkan `libreport_ffi.a` dari build phase dengan `SDK_NAME`,
+yang cepat tetapi hanya punya satu slice. Archive dan distribusi butuh satu
+artefak berisi dua slice, jadi
+`tools/ios-build/build-report-ffi-xcframework.sh` membangun
+`aarch64-apple-ios` + `aarch64-apple-ios-sim`, menyiapkan header dan module
+map, lalu memanggil `xcodebuild -create-xcframework`.
+
+Hasil: `iosApp/build/ReportFFI/ReportFFI.xcframework` berisi `ios-arm64` dan
+`ios-arm64-simulator`, masing-masing dengan `libreport_ffi.a`, header, dan
+`module.modulemap` (nama modul tetap `report_ffiFFI`, sama dengan yang
+di-import binding Swift). Direktori `build/` di-`.gitignore`, jadi artefaknya
+tidak ikut commit; CI menghasilkan ulang.
+
+### Verifikasi
+
+```bash
+tools/ios-build/build-report-ffi-xcframework.sh   # kedua slice selesai
+find iosApp/build/ReportFFI/ReportFFI.xcframework -maxdepth 1 -mindepth 1 -type d
+#   /ios-arm64-simulator
+#   /ios-arm64
+```
+
+Belum terverifikasi: `archive`/export IPA memakai xcframework ini (menunggu
+signing).

@@ -471,9 +471,13 @@ skenario batal/izin ditolak aman.
 - [ ] Buat crate baru `rust-core/report-ffi` yang hanya mengekspor
       `report-engine` lewat UniFFI (tanpa `ai-engine`, `stream-engine`,
       `spatial-engine`). Alternatif: feature `report` di `core-ffi`.
-- [ ] Build staticlib untuk `aarch64-apple-ios` (device) dan
+- [x] Build staticlib untuk `aarch64-apple-ios` (device) dan
       `aarch64-apple-ios-sim` (simulator), lalu gabungkan menjadi
-      `ReportFFI.xcframework` (`xcodebuild -create-xcframework`).
+      `ReportFFI.xcframework` (`xcodebuild -create-xcframework`). Bukti
+      2026-12-31: `tools/ios-build/build-report-ffi-xcframework.sh` menghasilkan
+      `iosApp/build/ReportFFI/ReportFFI.xcframework` dengan slice `ios-arm64`
+      dan `ios-arm64-simulator`; aplikasi tetap menautkan staticlib lewat build
+      phase, xcframework dipakai untuk archive/distribusi.
 - [ ] Generate binding Swift dengan `uniffi-bindgen` 0.32.2, masukkan ke
       target Xcode, dan hubungkan framework ke `iosApp`.
 - [x] Implementasikan `ReportEngine`/`TransferEngine` iOS di `iosMain`;
