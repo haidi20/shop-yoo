@@ -1674,5 +1674,27 @@ Cross-compile Android diverifikasi dengan NDK 28.2.13676358 (API 26) untuk
   `x86_64` — sebelumnya `openh264-sys2` 0.5 belum pernah diuji dengan NDK
   baru.
 
-Sisa gate yang belum dijalankan di mesin macOS ini: `cargo deny check`
-(`cargo-deny` belum terpasang) dan `tools/ci/verify.ps1` (skrip Windows).
+`cargo-deny` 0.22.3 dipasang (binary rilis resmi, checksum SHA-256 cocok) dan
+`cargo deny check` dijalankan untuk kedua workspace:
+
+| Workspace | advisories | bans | licenses | sources |
+| --- | --- | --- | --- | --- |
+| `rust-core/` | ok (setelah ignore terdokumentasi) | ok | ok | ok |
+| `contracts/` | ok | ok | ok | ok |
+
+`rust-core/deny.toml` mendapat dua ignore dengan alasan tertulis:
+RUSTSEC-2026-0543 (`chrono`) dan RUSTSEC-2026-0555 (`chrono-tz`) berstatus
+*unmaintained*, bukan vulnerability, dan tidak punya upgrade aman. Keduanya
+memikul matematika kalender serta zona WITA/WIB/WIT yang dipakai semua laporan
+dan struk; penggantian ke `jiff` dicatat sebagai tugas tersendiri dengan
+differential test, bukan dikerjakan sambil lalu saat migrasi iOS.
+
+`contracts/` ternyata punya `Cargo.lock` sendiri yang masih memegang
+`serde_json` 1.0.154 (tiga advisory yang sama) dan `serde` 1.0.229 yang
+yanked. Keduanya dinaikkan ke 1.0.157 / 1.0.230; setelah itu
+`cargo audit` di `contracts/` bersih (`exit 0`) dan `cargo deny check` ok.
+Gate `contracts/`: `cargo fmt --check` bersih, `cargo clippy --all-targets -D
+warnings` bersih, `cargo test` **28 test lulus**.
+
+Sisa gate yang belum dijalankan di mesin macOS ini hanya
+`tools/ci/verify.ps1` (skrip Windows).
