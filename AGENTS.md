@@ -229,6 +229,30 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     memuat WIP lain), lalu push ke branch aktif. Jangan commit hanya bila gate belum
     hijau, perubahan belum lengkap, atau pengguna menyatakan "jangan commit"/"jangan
     push" pada giliran itu; laporkan apa yang tertunda beserta alasannya.
+
+    Tipe commit yang diakui (pilih tepat satu, huruf awal kapital):
+
+    | Tipe | Dipakai saat | Contoh |
+    | --- | --- | --- |
+    | `Feat` | Kemampuan baru yang dirasakan pengguna | Daftar yang tadinya hanya tampil ditambah kotak cari |
+    | `Fix` | Perilaku yang seharusnya jalan tetapi salah | Pencarian mengembalikan hasil basi |
+    | `Refactor` | Struktur atau berkas dipindah/dirapikan, perilaku sama | Layar order pindah ke `commonMain` |
+    | `Perf` | Kecepatan atau biaya turun, perilaku sama | Lookup harga jadi satu batch |
+    | `Test` | Hanya menambah atau memperbaiki test | Test impor merge menggantikan replace |
+    | `Docs` | Dokumentasi, ADR, catatan status | Tabel tipe commit ini |
+    | `Build` | Skrip build, dependensi, konfigurasi Gradle/Cargo | Regenerasi binding Swift report-ffi |
+    | `CI` | Pipeline otomatis | Job gate baru di workflow |
+    | `Style` | Kosmetik tanpa perubahan perilaku | Rapikan indentasi, ubah teks label |
+    | `Chore` | Perawatan rilis dan kebersihan | Simpan versi 77, buang kode mati |
+    | `Security` | Pengerasan keamanan | Batasi akses berkas ekspor |
+
+    Aturan pemilihan: ada kemampuan baru -> `Feat`; tidak ada yang baru tetapi ada
+    yang salah -> `Fix`; tidak ada yang baru dan tidak ada yang salah -> pilih
+    `Refactor`, `Perf`, `Test`, `Docs`, `Build`, `CI`, `Style`, atau `Chore`. Satu
+    commit memuat satu tipe; pekerjaan campuran dipecah per tipe. Tipe di luar tabel
+    (mis. `[Fitur]`, `[Wip]`) tidak dipakai. Commit lama berformat `type: deskripsi`
+    adalah riwayat dan tidak perlu ditulis ulang.
+
 12. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
     pernah menyetel `shell` ke `bash`/WSL. Repo ini tidak punya skrip `.sh`, dan semua
     tool (cargo, cargo-ndk, python, adb, gradlew.bat) berjalan native di Windows. Bila
