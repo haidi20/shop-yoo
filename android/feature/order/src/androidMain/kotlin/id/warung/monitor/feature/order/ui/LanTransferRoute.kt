@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.warung.monitor.feature.order.data.FdLanExportWriter
 import id.warung.monitor.feature.order.data.ImportOutcome
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.domain.LanPairingState
@@ -72,9 +73,10 @@ fun LanTransferRoute(
         repository?.let {
             LanSendController(
                 repository = it,
-                cacheDir = context.cacheDir,
+                cacheDir = kotlinx.io.files.Path(context.cacheDir.absolutePath),
                 exportRequest = exportRequest,
                 deviceId = deviceId,
+                exportWriter = FdLanExportWriter(it),
             )
         }
     }

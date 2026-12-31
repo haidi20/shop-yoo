@@ -2,8 +2,10 @@ package id.warung.monitor.feature.order.net
 
 import id.warung.monitor.feature.order.data.LanExportCache
 import id.warung.monitor.feature.order.data.LanExportFile
+import id.warung.monitor.feature.order.data.LanExportWriter
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.domain.LanDiscovery
+import id.warung.monitor.feature.order.domain.LanPeerDiscovery
 import id.warung.monitor.feature.order.domain.LanSendState
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import id.warung.monitor.feature.order.domain.LanWire
@@ -16,9 +18,6 @@ import id.warung.monitor.feature.order.domain.toUserMessage
 import id.warung.monitor.feature.order.domain.withCodeInput
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.content.LocalFileContent
-import io.ktor.client.plugins.BodyProgress
-import io.ktor.client.plugins.onUpload
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -26,10 +25,11 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 
 /**
  * Sender half of the LAN transfer: find a receiver, pair, export, upload.
@@ -38,10 +38,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * technical message of a Rust or Ktor error never reaches the screen. The
  * exported file is deleted as soon as the upload ends (success or not), so a
  * backup of the whole warung never lingers in the cache.
+ *
+ * The class is common code: Android and iOS differ only in how a peer is
+ * discovered ([LanPeerDiscovery]), how the export reaches Rust
+ * ([LanExportWriter]), and which Ktor engine runs ([lanSendHttpClient]).
  */
 class LanSendController(
     private val repository: ReportTransferRepository,
-    private val cacheDir: File,
+    private val cacheDir: Path,
     private val exportRequest: () -> TransferExportRequest?,
     /**
      * Stable per-install id, stamped on every exported row.
@@ -51,19 +55,19 @@ class LanSendController(
      * win on one phone and lose on the other.
      */
     private val deviceId: suspend () -> String,
-    private val client: HttpClient = defaultClient(),
-    /** Test seam: opens the cache file the export writes to. */
-    private val exportCache: (File) -> LanExportCache = { LanExportCache(it) },
+    exportWriter: LanExportWriter,
+    private val client: HttpClient = lanSendHttpClient(),
 ) {
 
     private val mutableState = MutableStateFlow<LanSendState>(LanSendState.Idle())
     val state: StateFlow<LanSendState> = mutableState.asStateFlow()
 
+    private val exportCache = LanExportCache(cacheDir, exportWriter)
     private var cancelHandle: TransferCancelHandle? = null
     private var prepared: LanExportFile? = null
 
-    /** Scans NSD and publishes each peer as it resolves. */
-    suspend fun discover(discovery: AndroidLanDiscovery) {
+    /** Scans the LAN and publishes each peer as it resolves. */
+    suspend fun discover(discovery: LanPeerDiscovery) {
         val current = mutableState.value
         mutableState.value = LanSendState.Idle(searching = true)
         val peers = try {
@@ -76,9 +80,9 @@ class LanSendController(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            // NSD can fail below the API layer (dead system service, multicast
-            // refused). Treat it as "not found" so the manual address stays
-            // usable instead of crashing the composition.
+            // Discovery can fail below the API layer (dead system service,
+            // multicast refused). Treat it as "not found" so the manual
+            // address stays usable instead of crashing the composition.
             emptyList()
         }
         mutableState.value = if (peers.isEmpty()) {
@@ -163,7 +167,7 @@ class LanSendController(
         cancelHandle = handle
         mutableState.value = LanSendState.Exporting(peer)
         val export = try {
-            exportCache(cacheDir).prepare(repository, source, handle)
+            exportCache.prepare(source, handle)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             // "Batal" cancels the job; that is not an export failure and must
             // leave the coroutine cancelled instead of painting an error.
@@ -224,40 +228,45 @@ class LanSendController(
     }
 
     private suspend fun upload(peer: LanDiscovery.Peer, token: String, export: LanExportFile) {
-        val total = export.file.length()
+        val total = SystemFileSystem.metadataOrNull(export.path)?.size ?: 0L
         mutableState.value = LanSendState.Uploading(
             peer = peer,
-            fileName = export.file.name,
+            fileName = export.name,
             sent = 0,
             total = total,
         )
         // The file is streamed from disk, never loaded into memory: a full
-        // warung backup may be hundreds of megabytes.
+        // warung backup may be hundreds of megabytes. Progress comes from the
+        // body writer itself instead of Ktor's upload plugin, so the same code
+        // reports bytes on JVM and on Kotlin/Native.
+        val body = PathUploadContent(
+            path = export.path,
+            byteCount = total,
+            onProgress = { sent ->
+                mutableState.value = LanSendState.Uploading(
+                    peer = peer,
+                    fileName = export.name,
+                    sent = sent,
+                    total = total,
+                )
+            },
+        )
         val response = client.post(
             "http://${peer.host}:${peer.port}${LanTransferProtocol.PATH_IMPORT}",
         ) {
             header(LanTransferProtocol.HEADER_AUTHORIZATION, "Bearer $token")
             header(LanTransferProtocol.HEADER_POLICY, LanTransferProtocol.DEFAULT_POLICY_HEADER)
             header(LanTransferProtocol.HEADER_SOURCE, SOURCE_LABEL)
-            header(io.ktor.http.HttpHeaders.ContentLength, total.toString())
-            setBody(LocalFileContent(export.file, ContentType.parse(LanTransferProtocol.MEDIA_TYPE)))
-            onUpload { sent, uploadTotal ->
-                mutableState.value = LanSendState.Uploading(
-                    peer = peer,
-                    fileName = export.file.name,
-                    sent = sent,
-                    total = uploadTotal ?: total,
-                )
-            }
+            setBody(body)
         }
-        val body = response.bodyAsText()
+        val text = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            val message = LanWire.readStringField(body, "message")
+            val message = LanWire.readStringField(text, "message")
                 ?: "HP penerima menolak berkas (${response.status.value})"
             mutableState.value = LanSendState.Failed(peer, message)
             return
         }
-        val preview = PreviewFields.parse(body)
+        val preview = PreviewFields.parse(text)
         mutableState.value = LanSendState.Done(
             peer = peer,
             bytes = export.result.bytes,
@@ -271,7 +280,7 @@ class LanSendController(
 
     private fun connectionMessage(error: Exception): String =
         "Tidak bisa menghubungi HP penerima. Pastikan satu Wi-Fi dan AP isolation " +
-            "di router tidak memblokir. (${error.javaClass.simpleName})"
+            "di router tidak memblokir. (${error::class.simpleName})"
 
     /** Thrown when the receiver answered "wrong/expired code"; message is for the screen. */
     private class PairRefused(override val message: String) : Exception(message)
@@ -295,17 +304,28 @@ class LanSendController(
         }
     }
 
-    companion object {
-        private const val SOURCE_LABEL = "kirim"
-
-        fun defaultClient(): HttpClient = HttpClient(io.ktor.client.engine.okhttp.OkHttp) {
-            expectSuccess = false
-            install(BodyProgress)
-            install(HttpTimeout) {
-                requestTimeoutMillis = 15 * 60 * 1000
-                connectTimeoutMillis = 15_000
-                socketTimeoutMillis = 15 * 60 * 1000
-            }
-        }
+    private companion object {
+        const val SOURCE_LABEL = "kirim"
     }
 }
+
+/** Timeouts shared by both engines; a full backlog can take minutes. */
+internal object LanSendTimeouts {
+    /** Upload of a whole warung backup, including slow shop Wi-Fi. */
+    const val REQUEST_MILLIS: Long = 15 * 60 * 1000L
+
+    /** Fail fast when the receiver is not on this network. */
+    const val CONNECT_MILLIS: Long = 15_000L
+
+    /** The receiver reads the body as it arrives; long pauses are stalls. */
+    const val SOCKET_MILLIS: Long = 15 * 60 * 1000L
+}
+
+/**
+ * Creates the sender's HTTP client for the current platform.
+ *
+ * Android uses OkHttp, iOS uses CIO. Both keep `expectSuccess = false` so a
+ * refusal reaches the state machine instead of throwing before the body is
+ * read, and both apply [LanSendTimeouts].
+ */
+internal expect fun lanSendHttpClient(): io.ktor.client.HttpClient

@@ -7,6 +7,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import id.warung.monitor.feature.order.domain.LanDiscovery
+import id.warung.monitor.feature.order.domain.LanPeerDiscovery
 import id.warung.monitor.feature.order.domain.LanTransferProtocol
 import java.net.Inet4Address
 import java.util.concurrent.ConcurrentHashMap
@@ -25,7 +26,7 @@ import kotlinx.coroutines.withContext
  * [LanDiscovery]; this class performs the calls and maps failures to "not
  * found", never to an exception, because a blocked mDNS is a normal state.
  */
-class AndroidLanDiscovery(private val context: Context) {
+class AndroidLanDiscovery(private val context: Context) : LanPeerDiscovery {
 
     private val nsd: NsdManager? =
         runCatching { context.getSystemService(NsdManager::class.java) }.getOrNull()
@@ -104,9 +105,9 @@ class AndroidLanDiscovery(private val context: Context) {
      * aside and resolved sequentially on a single background thread. A failed
      * resolve drops that row; a blocked multicast yields an empty list.
      */
-    suspend fun discover(
-        timeoutMillis: Long = DEFAULT_DISCOVERY_MILLIS,
-        onPeer: (LanDiscovery.Peer) -> Unit = {},
+    override suspend fun discover(
+        timeoutMillis: Long,
+        onPeer: (LanDiscovery.Peer) -> Unit,
     ): List<LanDiscovery.Peer> = withContext(Dispatchers.IO) {
         val manager = nsd ?: return@withContext emptyList()
         val found = ConcurrentHashMap<String, LanDiscovery.Peer>()
@@ -223,9 +224,6 @@ class AndroidLanDiscovery(private val context: Context) {
     }.getOrNull()
 
     companion object {
-        /** Long enough for one mDNS query round on a slow router. */
-        const val DEFAULT_DISCOVERY_MILLIS: Long = 8_000L
-
         private const val RESOLVE_TIMEOUT_MILLIS = 2_000L
         private const val MULTICAST_LOCK_TAG = "shop-yoo-lan-transfer"
 

@@ -4,7 +4,7 @@ import android.os.ParcelFileDescriptor
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import id.warung.monitor.core.database.MonitorDatabase
-import id.warung.monitor.feature.order.data.LanExportCache
+import id.warung.monitor.feature.order.data.FdLanExportWriter
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.domain.ImportSession
@@ -27,6 +27,7 @@ import id.warung.monitor.feature.order.domain.TransferFormat
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
 import java.io.File
+import kotlinx.io.files.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -132,23 +133,22 @@ class LanSendControllerTest {
 
     private fun sender(engine: StubEngine, outDir: File = temp.newFolder("out")) =
         LanSendController(
-        repository = repository(engine),
-        cacheDir = outDir,
-        exportRequest = {
-            TransferExportRequest(
-                dbPath = "/data/monitor.db",
-                period = ReportPeriod(
-                    preset = ReportPreset.Today,
-                    zoneId = "Asia/Makassar",
+            repository = repository(engine),
+            cacheDir = Path(outDir.absolutePath),
+            exportRequest = {
+                TransferExportRequest(
+                    dbPath = "/data/monitor.db",
+                    period = ReportPeriod(
+                        preset = ReportPreset.Today,
+                        zoneId = "Asia/Makassar",
+                        nowMillis = 1_797_681_600_000,
+                    ),
+                    appVersion = "0.2.71",
                     nowMillis = 1_797_681_600_000,
-                ),
-                appVersion = "0.2.71",
-                nowMillis = 1_797_681_600_000,
-            )
-        },
-        deviceId = { "android-test" },
-        exportCache = { dir ->
-            LanExportCache(dir) { file ->
+                )
+            },
+            deviceId = { "android-test" },
+            exportWriter = FdLanExportWriter(repository(engine)) { file ->
                 engine.openedFile = file
                 ParcelFileDescriptor.open(
                     file,
@@ -156,9 +156,8 @@ class LanSendControllerTest {
                         ParcelFileDescriptor.MODE_READ_WRITE or
                         ParcelFileDescriptor.MODE_TRUNCATE,
                 )
-            }
-        },
-    )
+            },
+        )
 
     private val payload = "{\"type\":\"meta\",\"format\":\"shop-yoo-data\"}\n".toByteArray()
 

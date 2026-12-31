@@ -23,6 +23,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.files.Path
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -64,7 +65,7 @@ class LanExportCacheTest {
         format = TransferFormat.Csv,
     )
 
-    /** Records the file the cache opened, then writes to it the way Rust would. */
+    /** Records the file the writer opened, then writes to it the way Rust would. */
     private class FakeEngine(
         private val written: ByteArray = "{\"type\":\"order\"}\n".toByteArray(),
         private val result: () -> TransferExportResult = {
@@ -105,16 +106,20 @@ class LanExportCacheTest {
             throw AssertionError("not used")
     }
 
-    private fun cache(engine: FakeEngine): LanExportCache =
-        LanExportCache(cacheDir = temp.root) { file ->
-            engine.openedFile = file
-            ParcelFileDescriptor.open(
-                file,
-                ParcelFileDescriptor.MODE_CREATE or
-                    ParcelFileDescriptor.MODE_READ_WRITE or
-                    ParcelFileDescriptor.MODE_TRUNCATE,
-            )
-        }
+    private fun cache(engine: FakeEngine, maxBytes: Long = MAX_IMPORT_BYTES): LanExportCache =
+        LanExportCache(
+            directory = Path(temp.root.absolutePath),
+            write = FdLanExportWriter(repository(engine)) { file ->
+                engine.openedFile = file
+                ParcelFileDescriptor.open(
+                    file,
+                    ParcelFileDescriptor.MODE_CREATE or
+                        ParcelFileDescriptor.MODE_READ_WRITE or
+                        ParcelFileDescriptor.MODE_TRUNCATE,
+                )
+            },
+            maxBytes = maxBytes,
+        )
 
     private fun repository(engine: TransferEngine?) = ReportTransferRepository(
         engine = engine,
@@ -125,17 +130,13 @@ class LanExportCacheTest {
     fun writes_jsonl_to_a_ready_cache_file() = runTest {
         val engine = FakeEngine()
 
-        val prepared = cache(engine).prepare(
-            repository(engine),
-            TransferSendSource.Period(request),
-            NoopCancel,
-        )
+        val prepared = cache(engine).prepare(TransferSendSource.Period(request), NoopCancel)
 
         assertEquals(TransferFormat.Jsonl, engine.usedRequest?.format)
         assertEquals("abc", prepared.result.sha256)
-        assertEquals("jsonl", prepared.file.extension)
-        assertTrue(prepared.file.exists())
-        assertEquals("{\"type\":\"order\"}\n", prepared.file.readText())
+        assertEquals("lan-export-1.jsonl", prepared.name)
+        assertTrue(File(prepared.path.toString()).exists())
+        assertEquals("{\"type\":\"order\"}\n", File(prepared.path.toString()).readText())
         assertEquals(0, temp.root.listFiles()!!.count { it.name.endsWith(".part") })
     }
 
@@ -144,7 +145,7 @@ class LanExportCacheTest {
         val engine = FakeEngine(result = { throw TransferFailure("gagal") })
 
         assertFailsWith<TransferFailure> {
-            cache(engine).prepare(repository(engine), TransferSendSource.Period(request), NoopCancel)
+            cache(engine).prepare(TransferSendSource.Period(request), NoopCancel)
         }
 
         assertTrue(temp.root.listFiles().orEmpty().isEmpty())
@@ -155,7 +156,7 @@ class LanExportCacheTest {
         val engine = FakeEngine(result = { throw TransferCancelled() })
 
         assertFailsWith<TransferCancelled> {
-            cache(engine).prepare(repository(engine), TransferSendSource.Period(request), NoopCancel)
+            cache(engine).prepare(TransferSendSource.Period(request), NoopCancel)
         }
 
         assertTrue(temp.root.listFiles().orEmpty().isEmpty())
@@ -163,12 +164,13 @@ class LanExportCacheTest {
 
     @Test
     fun a_missing_engine_is_reported_and_cleaned_up() = runTest {
+        val cache = LanExportCache(
+            directory = Path(temp.root.absolutePath),
+            write = FdLanExportWriter(repository(null)),
+        )
+
         assertFailsWith<TransferFailure> {
-            LanExportCache(cacheDir = temp.root).prepare(
-                repository(null),
-                TransferSendSource.Period(request),
-                NoopCancel,
-            )
+            cache.prepare(TransferSendSource.Period(request), NoopCancel)
         }
 
         assertTrue(temp.root.listFiles().orEmpty().isEmpty())
@@ -188,7 +190,7 @@ class LanExportCacheTest {
         )
 
         assertFailsWith<TransferFailure> {
-            cache(engine).prepare(repository(engine), TransferSendSource.Period(request), NoopCancel)
+            cache(engine).prepare(TransferSendSource.Period(request), NoopCancel)
         }
 
         assertTrue(temp.root.listFiles().orEmpty().isEmpty())
@@ -198,14 +200,10 @@ class LanExportCacheTest {
     fun delete_removes_the_cached_backup() = runTest {
         val engine = FakeEngine()
 
-        val prepared = cache(engine).prepare(
-            repository(engine),
-            TransferSendSource.Period(request),
-            NoopCancel,
-        )
+        val prepared = cache(engine).prepare(TransferSendSource.Period(request), NoopCancel)
 
         assertTrue(prepared.delete())
-        assertFalse(prepared.file.exists())
+        assertFalse(File(prepared.path.toString()).exists())
     }
 
     @Test
@@ -221,12 +219,26 @@ class LanExportCacheTest {
             ),
         )
 
-        val prepared = cache(engine).prepare(repository(engine), backup, NoopCancel)
+        val prepared = cache(engine).prepare(backup, NoopCancel)
 
         assertEquals(null, engine.usedRequest, "export_data must not run for a backup")
         assertEquals(0, engine.usedChangesRequest?.sinceMillis)
         assertEquals("android-abc", engine.usedChangesRequest?.deviceId)
-        assertTrue(prepared.file.exists())
+        assertTrue(File(prepared.path.toString()).exists())
+    }
+
+    @Test
+    fun each_export_gets_its_own_cache_name() = runTest {
+        val engine = FakeEngine()
+        val cache = cache(engine)
+
+        val first = cache.prepare(TransferSendSource.Period(request), NoopCancel)
+        val second = cache.prepare(TransferSendSource.Period(request), NoopCancel)
+
+        assertTrue(first.name != second.name)
+        assertTrue(File(first.path.toString()).exists() && File(second.path.toString()).exists())
+        first.delete()
+        second.delete()
     }
 
     private object NoopCancel : TransferCancelHandle {
