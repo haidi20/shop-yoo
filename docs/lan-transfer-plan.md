@@ -429,6 +429,15 @@ Sudah selesai:
   string di `finally`, dan `IosTransferEngine` menjadi `TransferEngine` iOS
   (`export`/`exportChanges` sengaja tidak didukung karena tidak ada
   `ParcelFileDescriptor`; jalur kirim memakai `IosLanExportWriter`).
+- **Bukti dua arah tanpa stub**: `LanTransferTwoWayIosTest` menjalankan
+  pengirim iOS penuh (`IosLanExportWriter` -> Rust menulis JSONL) ke penerima
+  iOS penuh (`LanReceiveServer` + `IosTransferEngine` -> C ABI impor) lewat
+  socket loopback, lalu `TransferWriter` menulis batch ke DB kedua. Skenario:
+  penerima punya hari 1 dan hari 2 lama, pengirim membawa hari 2 baru + hari 3
+  -> satu update, satu insert, hari 1 tetap. Ini juga membuktikan opsi
+  "Semua data" (`onlyCurrentPeriod = false`) memakai snapshot
+  `export_changes(0)`, bukan `ReportPreset.All`, sehingga tidak lagi kena
+  `RangeTooLong`.
 - **Bukti upsert lintas tanggal**: `IosTransferRoundTripTest` mengekspor
   snapshot Room nyata, mengimpornya ke database kedua lewat C ABI, lalu
   membandingkan hasilnya. Skenario pemilik: penerima punya hari 1/2/3,

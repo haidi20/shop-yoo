@@ -891,6 +891,11 @@ satu struct C per tabel.
 - Gradle: cinterop kedua `shopyooImport` (`shopyoo_import.def`), plus
   `kotlinx-serialization-json` di `iosMain`. Nama file `.def` sengaja berbeda
   dari nama cinterop.
+- `LanTransferTwoWayIosTest` (simulator): pengirim dan penerima nyata di dua
+  Room database berbeda, dihubungkan socket loopback. Membuktikan alur
+  "Semua data" dari UI (`onlyCurrentPeriod = false`) memakai
+  `export_changes(0)` dan hasil impornya satu update + satu insert tanpa
+  menghapus hari yang tidak dikirim.
 - `IosTransferRoundTripTest` (simulator): snapshot nyata -> `LanExportCache`
   -> `IosImportSession` -> pratinjau terhadap DB kedua -> `TransferWriter`.
   Skenario yang diuji persis pertanyaan pemilik: penerima punya hari 1, 2, 3,
@@ -907,7 +912,7 @@ cargo clippy -p report-engine -p report-ffi --all-targets -- -D warnings
 cargo fmt --all -- --check
 
 cd ../android
-./gradlew :feature:order:iosSimulatorArm64Test   # 257 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test   # 258 test, 0 gagal
 ./gradlew :feature:order:testDebugUnitTest       # 517 test
 ./gradlew :app:testDebugUnitTest                 # 425 test
 ./gradlew :app:lintDebug                         # 0 error (47 warning versi dependensi)
