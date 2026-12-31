@@ -5,6 +5,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.write
 import platform.Foundation.NSTemporaryDirectory
 
 /**
@@ -46,5 +50,18 @@ class IosExportTargetTest {
     @Test
     fun open_is_not_used_on_ios() {
         assertFailsWith<IllegalStateException> { IosExportTarget("x.csv").open() }
+    }
+
+    @Test
+    fun remove_deletes_the_written_export_and_ignores_a_missing_file() {
+        val target = IosExportTarget("cadangan.jsonl")
+        val path = Path(target.exportPath)
+        SystemFileSystem.sink(path).buffered().use { it.write("{}\n".encodeToByteArray()) }
+        assertTrue(SystemFileSystem.metadataOrNull(path) != null)
+
+        target.remove()
+
+        assertTrue(SystemFileSystem.metadataOrNull(path) == null)
+        target.remove()
     }
 }

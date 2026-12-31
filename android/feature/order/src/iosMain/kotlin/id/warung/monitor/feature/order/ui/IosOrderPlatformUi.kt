@@ -99,6 +99,7 @@ class IosOrderPlatformUi : OrderPlatformUi {
         val path = if (rendered) {
             png.toString()
         } else {
+            deleteTemporaryFile(png.toString())
             // Fallback keeps the share button working when the logo is
             // corrupt or Core Graphics refuses; the invoice is still text.
             val textFile = Path(NSTemporaryDirectory(), "struk-$id.txt")
@@ -107,13 +108,19 @@ class IosOrderPlatformUi : OrderPlatformUi {
                     sink.write(buildOrderText(state, store).encodeToByteArray())
                 }
             }.isSuccess
-            if (!written) return false
+            if (!written) {
+                deleteTemporaryFile(textFile.toString())
+                return false
+            }
             textFile.toString()
         }
         val sheet = UIActivityViewController(
             activityItems = listOf(NSURL.fileURLWithPath(path)),
             applicationActivities = null,
         )
+        // The destination app copies the PNG before the sheet closes, so the
+        // `tmp/` original can be removed for both completion and cancellation.
+        sheet.completionWithItemsHandler = { _, _, _, _ -> deleteTemporaryFile(path) }
         // iPad presents this sheet as a popover and throws without an anchor;
         // `presentSheet` supplies one when the popover controller exists.
         controller.presentSheet(sheet)

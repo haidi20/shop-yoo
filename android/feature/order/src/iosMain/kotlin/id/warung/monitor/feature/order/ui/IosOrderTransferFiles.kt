@@ -11,9 +11,9 @@ import kotlinx.io.readByteArray
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
-import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIViewController
 import platform.darwin.NSObject
 
 /**
@@ -22,7 +22,8 @@ import platform.darwin.NSObject
  * iOS has no Storage Access Framework and no descriptor the Rust engine can
  * write, so the save flow is inverted: the shell writes into `tmp/` through
  * [OrderExportTarget.exportPath], and [IosExportTarget.publish] then opens the
- * share sheet ("Simpan ke File", WhatsApp, e-mail) for the finished file.
+ * system document picker so the cashier chooses where to save the finished
+ * file. The temporary copy is removed after the picker succeeds or cancels.
  * Import copies live in `tmp/` too and are deleted once Rust is done.
  */
 class IosOrderTransferFiles : OrderTransferFiles {
@@ -34,9 +35,8 @@ class IosOrderTransferFiles : OrderTransferFiles {
         onError: (String) -> Unit,
     ): (suggestedName: String) -> Unit = { suggestedName ->
         // No picker is shown up front: the file has to exist before iOS can
-        // offer it, and `UIDocumentPicker`'s export mode wants a delegate it
-        // does not expose to Kotlin/Native. A deterministic cache path keeps
-        // the failure mode "share sheet did not open" instead of a blank file.
+        // export it. Rust writes it under `tmp/`, then `publish` presents the
+        // system document picker for the completed file.
         onPicked(IosExportTarget(suggestedName))
     }
 
@@ -52,14 +52,14 @@ class IosOrderTransferFiles : OrderTransferFiles {
     }
 
     override fun deleteImportCopy(path: String) {
-        runCatching { SystemFileSystem.delete(Path(path)) }
+        deleteTemporaryFile(path)
     }
 }
 
 /**
- * A file the engine writes under `tmp/`, then offered through the share sheet.
+ * A file the engine writes under `tmp/`, then offered through Files.
  *
- * The name is the one the sheet suggested; the directory segment keeps two
+ * The name is the one the shell suggested; the directory segment keeps two
  * exports of the same minute from overwriting each other.
  */
 @OptIn(ExperimentalForeignApi::class)
@@ -69,6 +69,7 @@ internal class IosExportTarget(private val suggestedName: String) : OrderExportT
         NSTemporaryDirectory(),
         "export-${NSUUID().UUIDString.take(8)}-${suggestedName.toSafeName()}",
     )
+    private val pickerDelegate = ExportPickerDelegate(::remove)
 
     override val displayName: String get() = suggestedName
 
@@ -80,24 +81,65 @@ internal class IosExportTarget(private val suggestedName: String) : OrderExportT
     override fun close() = Unit
 
     override fun publish() {
-        val controller = topViewController() ?: error("Bagikan berkas tidak bisa dibuka")
-        val sheet = UIActivityViewController(
-            activityItems = listOf(NSURL.fileURLWithPath(file.toString())),
-            applicationActivities = null,
-        )
-        // The share sheet copies the file into the chosen destination, so the
-        // `tmp/` original can go once the sheet closes; otherwise every export
-        // would stay on disk until iOS reclaims the cache.
-        sheet.completionWithItemsHandler = { _, _, _, _ -> remove() }
-        // Anchored so the same sheet also opens on iPad, where an unanchored
-        // popover is a runtime exception.
-        controller.presentSheet(sheet)
+        val controller = topViewController() ?: run {
+            remove()
+            error("Pilih lokasi berkas tidak bisa dibuka")
+        }
+        pickerDelegate.present(from = controller, path = file.toString())
     }
 
     /** Deletes the finished export; a missing file is not an error. */
     internal fun remove() {
-        runCatching { SystemFileSystem.delete(file) }
+        deleteTemporaryFile(file.toString())
     }
+}
+
+/**
+ * Keeps the export delegate alive while the document picker is on screen.
+ *
+ * UIKit holds its delegate weakly, so the handler is retained in
+ * [activeExportDelegates] until the picker reports a save or cancel. The
+ * picker is created only after Rust has finished writing; `asCopy = true`
+ * lets iOS copy the file to Files before [onFinished] deletes the `tmp/` copy.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private class ExportPickerDelegate(
+    private val onFinished: () -> Unit,
+) : NSObject(), UIDocumentPickerDelegateProtocol {
+
+    fun present(from: UIViewController, path: String) {
+        val picker = UIDocumentPickerViewController(
+            forExportingURLs = listOf(NSURL.fileURLWithPath(path)),
+            asCopy = true,
+        )
+        picker.delegate = this
+        activeExportDelegates += this
+        from.presentViewController(picker, animated = true, completion = null)
+    }
+
+    override fun documentPicker(
+        controller: UIDocumentPickerViewController,
+        didPickDocumentsAtURLs: List<*>,
+    ) = finish()
+
+    override fun documentPicker(
+        controller: UIDocumentPickerViewController,
+        didPickDocumentAtURL: NSURL,
+    ) = finish()
+
+    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = finish()
+
+    private fun finish() {
+        activeExportDelegates -= this
+        onFinished()
+    }
+}
+
+private val activeExportDelegates = mutableSetOf<ExportPickerDelegate>()
+
+/** Deletes one private temporary file; an already missing file is not an error. */
+internal fun deleteTemporaryFile(path: String) {
+    runCatching { SystemFileSystem.delete(Path(path)) }
 }
 
 /** Strips path separators so a suggested name cannot escape `tmp/`. */
@@ -154,7 +196,7 @@ private class ImportHandler : NSObject(), UIDocumentPickerDelegateProtocol {
         result.fold(
             onSuccess = { onPicked?.invoke(copy.toString(), name) },
             onFailure = { error ->
-                runCatching { SystemFileSystem.delete(copy) }
+                deleteTemporaryFile(copy.toString())
                 onError?.invoke(error.message ?: "File tidak bisa dibaca")
             },
         )

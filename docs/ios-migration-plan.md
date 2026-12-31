@@ -225,7 +225,7 @@ Definisikan interface di `commonMain` dan implementasi di `androidMain`/
 | Pilih logo | `suspend fun pickLogo(): ByteArray?` | PickVisualMedia / TakePicture + downscale | PHPicker / UIImagePicker + downscale |
 | Pilih kontak | `suspend fun pickContact(): ContactInfo?` | PickContact + ContactsContract | `CNContactPickerViewController` (nama + nomor) |
 | Pilih file import | `suspend fun openDocument(mime: String): PickedFile?` | `OpenDocument` + salin ke cache | `UIDocumentPickerViewController` + salin ke temp |
-| Simpan file export | `suspend fun saveDocument(name: String, mime: String, bytes: ByteArray): Boolean` | `CreateDocument` + `ParcelFileDescriptor` | `UIDocumentPickerViewController(forExporting:)` atau share sheet |
+| Simpan file export | `suspend fun saveDocument(name: String, mime: String, bytes: ByteArray): Boolean` | `CreateDocument` + `ParcelFileDescriptor` | `UIDocumentPickerViewController(forExporting:asCopy:)` + path temp |
 | Path DB | `fun databasePath(): String` | `getDatabasePath(NAME)` | Path Room iOS |
 | Renderer struk | `expect fun renderReceiptPng(layout: ReceiptLayout, logo: ByteArray?): ByteArray?` | Canvas/Bitmap Android | CoreGraphics/`UIGraphicsImageRenderer` |
 | Info aplikasi | `expect fun appVersion(): String` / `devMode(): Boolean` | `BuildConfig` | `Info.plist` (versi dibaca dari build setting) |
@@ -468,7 +468,9 @@ tersimpan setelah relaunch, ikon tampil benar.
       + path temp) dan sesuaikan Rust FFI: tambahkan **export berbasis path**
       atau file handle KMP; Android tetap memakai SAF fd. Bukti:
       `shop_yoo_export_preview` + `exportToPath` (2026-12-31); impor tetap
-      `UIDocumentPickerViewController`, ekspor memakai `tmp/` + share sheet.
+      `UIDocumentPickerViewController`; ekspor menulis ke `tmp/`, lalu
+      `UIDocumentPickerViewController(forExporting:asCopy:)` membuka pemilih
+      lokasi dan menghapus salinan `tmp/` setelah selesai/batal.
 - [x] Tambahkan `Info.plist` usage description yang benar (Photos/Camera/
       Contacts hanya bila fitur memakainya), permission ditolak harus
       menghasilkan pesan jelas tanpa crash. Bukti: hanya

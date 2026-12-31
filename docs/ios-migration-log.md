@@ -1211,8 +1211,9 @@ dengan `-shopYooStartScreen Orders`; proses hidup tanpa crash log baru.
 
 ### Sisa pekerjaan
 
-- Share sheet belum menutup/menghapus PNG `tmp/` setelah dipakai; iOS membersihkan
-  `tmp/` sendiri, tetapi belum ada bukti file tidak menumpuk selama sesi panjang.
+- **Selesai 2026-12-31:** share sheet struk memasang
+  `completionWithItemsHandler` dan menghapus PNG/TXT `tmp/` setelah ditutup
+  (lihat entri "Ekspor iOS lewat document picker dan cleanup berkas").
 - Belum ada verifikasi share PNG ke WhatsApp nyata di perangkat fisik; yang
   terbukti baru render dan share sheet di simulator.
 - Font monospace iOS (`UIFont.monospacedSystemFontOfSize`) bukan font yang sama
@@ -1698,3 +1699,42 @@ warnings` bersih, `cargo test` **28 test lulus**.
 
 Sisa gate yang belum dijalankan di mesin macOS ini hanya
 `tools/ci/verify.ps1` (skrip Windows).
+
+## 2026-12-31 — Ekspor iOS lewat document picker dan cleanup berkas
+
+Jalur ekspor berkas iOS sebelumnya memakai `UIActivityViewController`; menu
+"Simpan ke File" memang ada di share sheet, tetapi itu bukan pemilih dokumen
+yang diminta rencana dan tidak memberi kesempatan memilih lokasi secara
+langsung. Binding Kotlin/Native ternyata mengekspos
+`UIDocumentPickerViewController(forExportingURLs:asCopy:)` beserta
+`UIDocumentPickerDelegateProtocol`, jadi jalur itu sekarang dipakai.
+
+- `IosExportTarget.publish()` membuka document picker dengan `asCopy = true`.
+  Delegate disimpan di `activeExportDelegates` selama picker tampil karena
+  UIKit memegang delegate secara lemah. Setelah pengguna menyimpan atau
+  membatalkan, salinan `tmp/` dihapus lewat helper `deleteTemporaryFile`.
+- Share struk PNG tetap memakai `UIActivityViewController`, tetapi sekarang
+  memasang `completionWithItemsHandler` untuk menghapus PNG/TXT sementara
+  setelah sheet ditutup. Berkas parsial dari renderer atau fallback yang gagal
+  juga dibersihkan.
+- `IosExportTargetTest` menambah test tulis-hapus-idempoten untuk berkas ekspor;
+  `deleteTemporaryFile` dipakai bersama oleh ekspor, impor gagal, dan struk.
+
+### Verifikasi
+
+```bash
+cd android
+python3 <skill>/scripts/gradle_run.py run --scope targeted \
+  --question "Does :feature:order:iosSimulatorArm64Test pass?" -- \
+  ./gradlew :feature:order:iosSimulatorArm64Test       # 348 test, 0 gagal
+python3 <skill>/scripts/gradle_run.py run --scope targeted \
+  --question "Does the shared iOS framework still link?" -- \
+  ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+
+cd ../iosApp
+../tools/ios-build/ci-test.sh                           # 12 unit + 1 UI, TEST SUCCEEDED
+```
+
+Belum diverifikasi: pemilih lokasi Files di perangkat fisik dan iPad. XCTest
+menjalankan build simulator; pemilih sistem baru bisa diuji dengan interaksi
+manual di sana.
