@@ -165,11 +165,13 @@ class StoreSettingsScreenTest {
         )
         var opened = 0
         composeRule.setContent {
-            StoreSettingsScreen(
-                settings = StoreSettings(logo = onePixelPng),
-                onChange = {},
-                onOpenLogo = { opened += 1 },
-            )
+            WithAndroidPlatformUi {
+                StoreSettingsScreen(
+                    settings = StoreSettings(logo = onePixelPng),
+                    onChange = {},
+                    onOpenLogo = { opened += 1 },
+                )
+            }
         }
 
         // The row is clickable, so the preview tag only exists unmerged.

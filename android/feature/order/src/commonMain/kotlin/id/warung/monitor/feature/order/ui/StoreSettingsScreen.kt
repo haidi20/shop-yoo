@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -56,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -67,7 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.domain.StoreSettings
 import id.warung.monitor.feature.order.domain.TimeZoneSetting
 
@@ -553,7 +552,7 @@ private fun TimeZoneRow(
                     }
                 }
                 Text(
-                    text = "Contoh: ${settings.timeZone.format(System.currentTimeMillis())}",
+                    text = "Contoh: ${settings.timeZone.format(Clock.System.now().toEpochMilliseconds())}",
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(start = 56.dp, end = 14.dp),
@@ -652,9 +651,8 @@ private fun StoreLogoRow(
     settings: StoreSettings,
     onOpen: () -> Unit,
 ) {
-    val logo = remember(settings.logo) {
-        LogoImage.decode(settings.logo)
-    }
+    val platform = LocalOrderPlatformUi.current
+    val logo = remember(settings.logo, platform) { settings.logo?.let(platform::decodeLogo) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -666,7 +664,7 @@ private fun StoreLogoRow(
     ) {
         if (logo != null) {
             Image(
-                bitmap = logo.asImageBitmap(),
+                bitmap = logo,
                 contentDescription = "Pratinjau logo toko",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

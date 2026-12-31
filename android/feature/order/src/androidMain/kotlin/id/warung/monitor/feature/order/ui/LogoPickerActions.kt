@@ -14,12 +14,6 @@ import androidx.core.content.FileProvider
 import id.warung.monitor.feature.order.data.LogoImage
 import java.io.File
 
-/** Launchers that load a store logo from the gallery or the camera. */
-class LogoPickerActions(
-    val pickGallery: () -> Unit,
-    val takePhoto: () -> Unit,
-)
-
 /**
  * Wires the gallery and camera intents for the store logo.
  *

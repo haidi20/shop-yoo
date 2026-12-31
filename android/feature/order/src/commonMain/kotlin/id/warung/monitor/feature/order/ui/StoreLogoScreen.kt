@@ -41,13 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import id.warung.monitor.feature.order.data.LogoImage
 import id.warung.monitor.feature.order.domain.StoreSettings
 
 /** Destructive action color, readable on both themes with white text. */
@@ -69,10 +67,13 @@ fun StoreLogoScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Tests and previews that pass a logo without a platform host still get a
+    // preview, because the test environment has no BitmapFactory seam bound.
+    val platform = LocalOrderPlatformUi.current
     val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    val logo = remember(settings.logo) { LogoImage.decode(settings.logo) }
+    val logo = remember(settings.logo, platform) { settings.logo?.let(platform::decodeLogo) }
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLogoPickerActions { png ->
+    val picker = platform.rememberLogoPicker { png ->
         // A new logo is meant to be seen, so choosing one turns the switch on.
         onChange(settings.copy(logo = png, showLogo = true))
     }
@@ -123,7 +124,7 @@ fun StoreLogoScreen(
             ) {
                 if (logo != null) {
                     Image(
-                        bitmap = logo.asImageBitmap(),
+                        bitmap = logo,
                         contentDescription = "Logo toko",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

@@ -1,6 +1,7 @@
 package id.warung.monitor.feature.order.ui
 
 import android.content.Context
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import id.warung.monitor.core.database.OrderWithItems
@@ -13,7 +14,9 @@ import id.warung.monitor.feature.order.domain.StoreSettings
  *
  * [decodeLogo] reuses [LogoImage], which samples the stored PNG instead of
  * decoding it at full size; [shareSavedOrder] reuses [OrderShareHelper] so the
- * share-sheet behaviour stays identical to the pre-migration screen.
+ * share-sheet behaviour stays identical to the pre-migration screen; and
+ * [rememberLogoPicker] reuses the Activity Result launchers behind the gallery
+ * and camera buttons.
  */
 class AndroidOrderPlatformUi(private val context: Context) : OrderPlatformUi {
 
@@ -23,4 +26,8 @@ class AndroidOrderPlatformUi(private val context: Context) : OrderPlatformUi {
     override fun shareSavedOrder(saved: OrderWithItems, store: StoreSettings) {
         OrderShareHelper.shareSavedOrder(context, saved, store)
     }
+
+    @Composable
+    override fun rememberLogoPicker(onPicked: (ByteArray) -> Unit): LogoPickerActions =
+        rememberLogoPickerActions(onPicked)
 }

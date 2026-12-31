@@ -49,11 +49,13 @@ class StoreLogoScreenTest {
     fun stored_logo_is_previewed_and_delete_clears_it_after_confirmation() {
         var saved: StoreSettings? = null
         composeRule.setContent {
-            StoreLogoScreen(
-                settings = StoreSettings(logo = onePixelPng),
-                onChange = { saved = it },
-                onBack = {},
-            )
+            WithAndroidPlatformUi {
+                StoreLogoScreen(
+                    settings = StoreSettings(logo = onePixelPng),
+                    onChange = { saved = it },
+                    onBack = {},
+                )
+            }
         }
 
         composeRule.onNodeWithTag("logo-preview").assertExists()
@@ -71,11 +73,13 @@ class StoreLogoScreenTest {
     fun show_switch_is_reported_and_reflects_the_saved_value() {
         var saved: StoreSettings? = null
         composeRule.setContent {
-            StoreLogoScreen(
-                settings = StoreSettings(logo = onePixelPng, showLogo = true),
-                onChange = { saved = it },
-                onBack = {},
-            )
+            WithAndroidPlatformUi {
+                StoreLogoScreen(
+                    settings = StoreSettings(logo = onePixelPng, showLogo = true),
+                    onChange = { saved = it },
+                    onBack = {},
+                )
+            }
         }
 
         composeRule.onNodeWithTag("logo-show-switch").assertIsOn().performClick()
@@ -87,11 +91,13 @@ class StoreLogoScreenTest {
     fun hidden_logo_keeps_the_switch_off_until_the_cashier_turns_it_on() {
         var saved: StoreSettings? = null
         composeRule.setContent {
-            StoreLogoScreen(
-                settings = StoreSettings(logo = onePixelPng, showLogo = false),
-                onChange = { saved = it },
-                onBack = {},
-            )
+            WithAndroidPlatformUi {
+                StoreLogoScreen(
+                    settings = StoreSettings(logo = onePixelPng, showLogo = false),
+                    onChange = { saved = it },
+                    onBack = {},
+                )
+            }
         }
 
         composeRule.onNodeWithTag("logo-show-switch").assertIsOff().performClick()
