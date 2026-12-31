@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,14 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Phase0SpikeScreen(rustStatus: String) {
+internal fun Phase0SpikeScreen(
+    rustStatus: String,
+    /**
+     * Opens "Pindahkan data". Null on a platform whose shell has not wired the
+     * screen yet, so the probe stays usable on its own.
+     */
+    onOpenTransfer: (() -> Unit)? = null,
+) {
     var databaseStatus by remember { mutableStateOf("Menjalankan probe Room...") }
     var note by rememberSaveable { mutableStateOf("") }
     var selectedDateMillis by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -95,6 +103,15 @@ internal fun Phase0SpikeScreen(rustStatus: String) {
                         Icon(Icons.Filled.DateRange, contentDescription = null)
                         Spacer(Modifier.height(0.dp))
                         Text("Pilih tanggal")
+                    }
+                }
+                if (onOpenTransfer != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenTransfer,
+                        modifier = Modifier.testTag("open-lan-transfer"),
+                    ) {
+                        Text("Pindahkan data")
                     }
                 }
                 Text("Tanggal terpilih: ${selectedDateMillis ?: "belum ada"}")

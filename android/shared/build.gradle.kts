@@ -25,6 +25,9 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            // The order screens (including "Pindahkan data") are shared Compose
+            // code; the iOS shell only supplies the platform seams.
+            implementation(project(":feature:order"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.runtime.saveable)
             implementation(libs.compose.foundation)

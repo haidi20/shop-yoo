@@ -4,4 +4,4 @@ import androidx.compose.ui.window.ComposeUIViewController
 import platform.UIKit.UIViewController
 
 fun MainViewController(rustStatus: String): UIViewController =
-    ComposeUIViewController { Phase0SpikeScreen(rustStatus) }
+    ComposeUIViewController { IosAppRoot(rustStatus) }
