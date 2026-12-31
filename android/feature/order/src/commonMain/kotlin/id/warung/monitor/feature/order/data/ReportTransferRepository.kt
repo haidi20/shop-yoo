@@ -82,6 +82,20 @@ class ReportTransferRepository(
     }
 
     /**
+     * Writes the export to a local path instead of a descriptor.
+     *
+     * Used by platforms without SAF; a null engine keeps returning null so the
+     * caller shows "mesin laporan tidak tersedia" instead of a stack trace.
+     */
+    suspend fun exportToPath(
+        request: TransferExportRequest,
+        path: String,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult? = withContext(dispatcher) {
+        engine?.exportToPath(request, path, cancel)
+    }
+
+    /**
      * Writes a change file or whole-database snapshot to [outFd].
      *
      * `sinceMillis = 0` is the full backup: unlike [export], it is not bound

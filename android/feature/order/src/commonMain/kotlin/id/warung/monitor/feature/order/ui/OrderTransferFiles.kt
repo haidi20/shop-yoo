@@ -6,10 +6,11 @@ import androidx.compose.runtime.Immutable
 /**
  * A location the cashier picked for an export.
  *
- * The engine streams into a raw file descriptor, so the platform opens its
- * file, hands the descriptor over, and closes it again even when the engine
- * throws. That keeps SAF, `UIDocumentPicker`, and POSIX `FILE*` out of the
- * shared shell while Rust still decides every byte that travels.
+ * Two shapes exist because the platforms differ. Android opens the SAF
+ * document and hands back a descriptor, which the engine streams into and the
+ * platform closes even when the engine throws. iOS hands out no descriptor,
+ * so it returns [exportPath] instead and [publish] offers the finished file
+ * afterwards. Either way Rust still decides every byte that travels.
  */
 interface OrderExportTarget {
 
@@ -21,6 +22,26 @@ interface OrderExportTarget {
 
     /** Closes the stream; safe to call after a failed [open]. */
     fun close()
+
+    /**
+     * Local file the engine can write directly, when the platform cannot
+     * hand a descriptor back to Rust.
+     *
+     * iOS has no SAF descriptor, so the picker saves into `tmp/` and the
+     * engine writes that path; Android keeps the descriptor path and returns
+     * null. When set, the shell ignores [open].
+     */
+    val exportPath: String?
+        get() = null
+
+    /**
+     * Offers the finished file to the user.
+     *
+     * Called only after the engine succeeded. Android already wrote into the
+     * document the cashier chose, so the default does nothing; iOS shows the
+     * share sheet for the file it wrote.
+     */
+    fun publish() = Unit
 }
 
 /**
@@ -40,7 +61,7 @@ interface OrderTransferFiles {
      * must build a new launcher, which recomposition with a new key does.
      * The returned action takes the suggested file name; [onPicked] receives
      * the chosen target, or null when the cashier cancelled. A platform that
-     * cannot write to a descriptor (iOS) reports why through [onError].
+     * cannot offer a target at all reports why through [onError].
      */
     @Composable
     fun rememberExportPicker(

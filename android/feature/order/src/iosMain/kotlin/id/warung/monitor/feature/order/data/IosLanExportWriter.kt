@@ -1,6 +1,5 @@
 package id.warung.monitor.feature.order.data
 
-import id.warung.monitor.feature.order.domain.ReportPreset
 import id.warung.monitor.feature.order.domain.TransferCancelHandle
 import id.warung.monitor.feature.order.domain.TransferExportResult
 import id.warung.monitor.feature.order.domain.TransferFailure
@@ -12,14 +11,13 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.io.files.Path
+import id.warung.monitor.feature.order.domain.TransferFormat
+import shopyooexport.SHOPYOO_FORMAT_CSV
+import shopyooexport.SHOPYOO_FORMAT_JSONL
 import shopyooexport.SHOPYOO_KIND_PERIOD
 import shopyooexport.SHOPYOO_KIND_SNAPSHOT
 import shopyooexport.SHOPYOO_OK
 import shopyooexport.SHOPYOO_PRESET_ALL
-import shopyooexport.SHOPYOO_PRESET_MONTH
-import shopyooexport.SHOPYOO_PRESET_RANGE
-import shopyooexport.SHOPYOO_PRESET_TODAY
-import shopyooexport.SHOPYOO_PRESET_WEEK
 import shopyooexport.ShopYooExportRequest
 import shopyooexport.ShopYooExportResult
 import shopyooexport.shop_yoo_export
@@ -70,6 +68,7 @@ class IosLanExportWriter : LanExportWriter {
                 request.now_millis = options.nowMillis
                 request.kind = SHOPYOO_KIND_PERIOD
                 request.preset = options.period.preset.wireCode()
+                request.format = options.format.wireCode()
                 request.start_epoch_day = options.period.startEpochDay ?: 0
                 request.end_epoch_day = options.period.endEpochDay ?: 0
                 request.has_start = if (options.period.startEpochDay != null) 1 else 0
@@ -97,11 +96,9 @@ class IosLanExportWriter : LanExportWriter {
     }
 }
 
+/** Format code matching `SHOPYOO_FORMAT_*`; a snapshot always ignores it. */
 @OptIn(ExperimentalForeignApi::class)
-private fun ReportPreset.wireCode(): Int = when (this) {
-    ReportPreset.Today -> SHOPYOO_PRESET_TODAY
-    ReportPreset.Week -> SHOPYOO_PRESET_WEEK
-    ReportPreset.Month -> SHOPYOO_PRESET_MONTH
-    ReportPreset.Range -> SHOPYOO_PRESET_RANGE
-    ReportPreset.All -> SHOPYOO_PRESET_ALL
+internal fun TransferFormat.wireCode(): Int = when (this) {
+    TransferFormat.Csv -> SHOPYOO_FORMAT_CSV
+    TransferFormat.Jsonl -> SHOPYOO_FORMAT_JSONL
 }

@@ -442,17 +442,35 @@ fun OrderRouteHost(
             exportState = ExportSheetState.Saving
             scope.launch {
                 val result = runCatching {
-                    val outFd = target.open()
-                    try {
-                        repository.export(request, outFd, cancel)
+                    // A platform that cannot hand a descriptor back to Rust
+                    // writes a local path instead; the bytes are the same.
+                    val path = target.exportPath
+                    if (path != null) {
+                        repository.exportToPath(request, path, cancel)
                             ?: error("Mesin laporan tidak tersedia")
-                    } finally {
-                        target.close()
+                    } else {
+                        val outFd = target.open()
+                        try {
+                            repository.export(request, outFd, cancel)
+                                ?: error("Mesin laporan tidak tersedia")
+                        } finally {
+                            target.close()
+                        }
                     }
                 }
                 exportCancel = null
                 exportState = result.fold(
                     onSuccess = { summary ->
+                        // The file is complete; on iOS this is where the save
+                        // sheet appears, because the picker needs a real file.
+                        runCatching { target.publish() }
+                            .exceptionOrNull()
+                            ?.let { error ->
+                                exportState = ExportSheetState.Failed(
+                                    error.toUserMessage("Gagal menyimpan"),
+                                )
+                                return@launch
+                            }
                         ExportSheetState.Saved(
                             fileName = target.displayName,
                             bytes = summary.bytes,

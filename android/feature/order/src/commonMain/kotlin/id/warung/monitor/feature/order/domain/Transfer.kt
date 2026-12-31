@@ -457,6 +457,20 @@ interface TransferEngine {
         cancel: TransferCancelHandle,
     ): TransferExportResult
 
+    /**
+     * Writes the export to a local path instead of a descriptor.
+     *
+     * iOS has no SAF descriptor, so its target saves into `tmp/` and Rust
+     * writes that path. Platforms that only support [export] keep the default
+     * failure; no engine silently ignores the call.
+     */
+    fun exportToPath(
+        request: TransferExportRequest,
+        path: String,
+        cancel: TransferCancelHandle,
+    ): TransferExportResult =
+        throw TransferFailure("Ekspor ke berkas belum tersedia di perangkat ini")
+
     /** Opens and verifies a backup file already copied to the app cache. */
     fun openImport(path: String): ImportSession
 

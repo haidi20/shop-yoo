@@ -240,7 +240,7 @@ internal class IosReportCancelHandle(val handle: Long) : ReportCancelHandle {
 
 /** Preset code matching `SHOPYOO_PRESET_*`. */
 @OptIn(ExperimentalForeignApi::class)
-private fun ReportPreset.wireCode(): Int = when (this) {
+internal fun ReportPreset.wireCode(): Int = when (this) {
     ReportPreset.Today -> SHOPYOO_PRESET_TODAY
     ReportPreset.Week -> SHOPYOO_PRESET_WEEK
     ReportPreset.Month -> SHOPYOO_PRESET_MONTH
