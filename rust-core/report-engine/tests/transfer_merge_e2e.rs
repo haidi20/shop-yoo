@@ -523,10 +523,34 @@ fn a_snapshot_rebuilds_a_brand_new_phone() {
 
 /// Sending the same snapshot twice must not grow the copy: a re-import of an
 /// unchanged file is a no-op, which is what a retried upload relies on.
+///
+/// Both phones hold "Es teh" under a different id, so the second run also
+/// proves the name remap is stable: it resolves to the same local id every
+/// time instead of inserting a third row.
 #[test]
 fn importing_the_same_snapshot_twice_changes_nothing() {
     let sender = Fixture::new("ios-sender-repeat");
     let target = Fixture::new("android-repeat");
+    target
+        .connect()
+        .execute(
+            "INSERT INTO catalog_products (id, name, subtitle, price, badge_label,
+             badge_color1, badge_color2, position, show_in_report, visible_in_order,
+             purchase_unit, updated_at, updated_by)
+             VALUES ('cat_a', 'Es teh', NULL, 5_000, 'ET', 0, 0, 1, 1, 1, 'pcs', ?1, 'android-a')",
+            [NOW - 10 * DAY_MS],
+        )
+        .expect("target product");
+    sender
+        .connect()
+        .execute(
+            "INSERT INTO catalog_products (id, name, subtitle, price, badge_label,
+             badge_color1, badge_color2, position, show_in_report, visible_in_order,
+             purchase_unit, updated_at, updated_by)
+             VALUES ('cat_b', 'Es teh', NULL, 6_000, 'ET', 0, 0, 1, 1, 1, 'pcs', ?1, 'ios-b')",
+            [NOW],
+        )
+        .expect("sender product");
     sender.insert_order("i1", NOW, NOW, "ios-b", 11_000, 2);
 
     import(
@@ -545,6 +569,19 @@ fn importing_the_same_snapshot_twice_changes_nothing() {
     assert_eq!(written, 0, "identical rows are skipped");
     assert_eq!(target.orders(), first);
     assert_eq!(target.item_count(), 2);
+    let products: Vec<(String, i64)> = target
+        .connect()
+        .prepare("SELECT id, price FROM catalog_products ORDER BY id")
+        .expect("prepare")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("collect");
+    assert_eq!(
+        products,
+        vec![("cat_a".to_string(), 6_000)],
+        "one merged product, resolved to the same local id twice"
+    );
 }
 
 /// A snapshot rewrites a file product id to the local id of the same name.
