@@ -1060,7 +1060,7 @@ dan iOS memakai `IosOrdersShell` sebagai composition root manual.
 | Bagian | File | Isi |
 | --- | --- | --- |
 | Composition root iOS | `android/shared/src/iosMain/.../OrdersShell.ios.kt` | Membuka `MonitorDatabase` sekali, menyusun `RoomOrderRepository`, `RoomCatalogRepository`, `RoomPaymentMethodRepository`, `RoomPurchaseRepository`, `ReportTransferRepository`, dan `IosReportEngine`; DB ditutup saat composition berakhir |
-| Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk PNG lewat `UIActivityViewController` (fallback teks), alert untuk pesan, kontak/logo dijelaskan belum tersedia |
+| Seam UI iOS | `feature:order/src/iosMain/.../IosOrderPlatformUi.kt` | Share struk PNG lewat `UIActivityViewController` (fallback teks), alert untuk pesan |
 | Seam berkas iOS | `feature:order/src/iosMain/.../IosOrderTransferFiles.kt` | Impor lewat `UIDocumentPickerViewController` (salin ke `tmp/`, cap 2 GB); ekspor lewat `tmp/` + share sheet (lihat Tahap 4b) |
 | ABI C laporan | `rust-core/report-ffi/src/shim_report.rs`, `include/shopyoo_report.h` | `bounds`, ringkasan dua tab, ringkasan pembelian, saran harga, cancel handle; struct tetap + JSON, aturan tetap di `report-engine` |
 | Adapter Kotlin/Native | `feature:order/src/iosMain/.../IosReportEngine.kt`, `IosReportJson.kt` | `ReportEngine` + `PurchaseEngine` di atas ABI C, DTO JSON eksplisit, pesan gagal sama dengan Android |
@@ -1217,3 +1217,59 @@ dengan `-shopYooStartScreen Orders`; proses hidup tanpa crash log baru.
 - Font monospace iOS (`UIFont.monospacedSystemFontOfSize`) bukan font yang sama
   dengan `Typeface.MONOSPACE` Android; lebar baris bisa berbeda beberapa piksel,
   walau pembungkusan memakai pengukuran platform masing-masing.
+
+## Tahap 5a — Pickers logo dan kontak di iOS (2026-12-31)
+
+Tombol logo dan kontak tidak lagi hanya menampilkan pesan "belum tersedia".
+
+### Yang dibangun
+
+| Bagian | File | Isi |
+| --- | --- | --- |
+| Pemilih logo | `feature:order/src/iosMain/.../ui/IosOrderPickers.kt` | `PHPickerViewController` (galeri, satu foto) + `UIImagePickerController` (kamera, hanya bila `isSourceTypeAvailable`) |
+| Downscale logo | `feature:order/src/iosMain/.../data/IosLogoImage.kt` | Redraw ke `MAX_EDGE_PX = 480`, PNG opaque, cap `512 KB`; orientasi EXIF ikut dibakar oleh renderer |
+| Pemilih kontak | `IosOrderPickers.kt` | `CNContactPickerViewController` dengan `displayedPropertyKeys` terbatas; nama: nickname → organisasi → given+family, nomor lewat `normalizePhoneTo62` |
+| Info.plist | `iosApp/ShopYoo/Info.plist` | `NSCameraUsageDescription` (satu-satunya capability yang butuh izin; galeri dan kontak memakai picker out-of-process) |
+
+Keputusan teknis:
+
+- Tidak ada permintaan izin untuk galeri dan kontak: `PHPicker` dan
+  `CNContactPicker` berjalan di proses sistem, jadi aplikasi hanya menerima
+  satu foto/kontak yang dipilih.
+- Callback delegate disimpan mutable dan diperbarui tiap recomposition;
+  delegate di-`remember` agar hidup lebih lama dari modal, tetapi lambda yang
+  dipanggil selalu versi terbaru (state form tidak basi).
+- `NSItemProvider.loadDataRepresentationForTypeIdentifier` selesai di thread
+  latar; hasilnya di-`dispatch_async` ke main queue sebelum UIKit menggambar.
+- Kamera di simulator melaporkan "Kamera tidak tersedia di perangkat ini"
+  alih-alih membuka picker kosong.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test    # 290 test, 0 gagal (11 baru)
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+cd ../iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath build/DerivedData                 # 12 test, 0 gagal
+plutil -lint ShopYoo/Info.plist                      # OK
+```
+
+Test baru: `IosLogoImageTest` (1200x600 → 480x240, logo kecil tidak diubah,
+keluaran PNG, byte rusak → null), `IosContactMappingTest` (nickname menang,
+organisasi sebagai fallback, `+62`/`08` dinormalisasi, kontak tanpa nomor
+tetap aman), dan `IosLogoPickerTest` (tanpa kamera → pesan, bukan crash).
+Aplikasi dipasang dan diluncurkan dengan `-shopYooStartScreen Orders`; proses
+hidup.
+
+### Sisa pekerjaan
+
+- Galeri dan kamera belum diuji di perangkat fisik; simulator tidak punya
+  kamera dan picker galeri butuh interaksi manual.
+- Logo yang dipilih belum diuji end-to-end sampai struk PNG; jalur simpan ke
+  Room sudah ada dari layar bersama, tetapi belum diverifikasi di simulator.
+- Pemilih kontak belum diuji dengan address book nyata (izin dan data
+  pengguna); yang terbukti baru pemetaan `CNContact` → nama/nomor.

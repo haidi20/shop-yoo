@@ -435,19 +435,22 @@ tersimpan setelah relaunch, ikon tampil benar.
 - [x] Implementasikan share PNG lewat `UIActivityViewController`; pastikan
       nama file dan MIME benar. Bukti: `IosOrderPlatformUi` menulis
       `struk-<id>.png` di `tmp/`, fallback teks bila render gagal.
-- [ ] Implementasikan logo picker (PHPicker + UIImagePicker, downscale,
-      koreksi orientasi EXIF) dan penyimpanan PNG BLOB.
-- [ ] Implementasikan pemilih kontak (`CNContactPickerViewController`) atau
+- [x] Implementasikan logo picker (PHPicker + UIImagePicker, downscale,
+      koreksi orientasi EXIF) dan penyimpanan PNG BLOB. Bukti:
+      `IosLogoPicker` + `IosLogoImage` + `IosLogoImageTest` (2026-12-31).
+- [x] Implementasikan pemilih kontak (`CNContactPickerViewController`) atau
       fallback input manual; normalisasi nomor ke `62...` sama seperti
-      Android.
+      Android. Bukti: `IosOrderPickers` + `IosContactMappingTest` (2026-12-31).
 - [x] Implementasikan import/export dokumen (`UIDocumentPickerViewController`
       + path temp) dan sesuaikan Rust FFI: tambahkan **export berbasis path**
       atau file handle KMP; Android tetap memakai SAF fd. Bukti:
       `shop_yoo_export_preview` + `exportToPath` (2026-12-31); impor tetap
       `UIDocumentPickerViewController`, ekspor memakai `tmp/` + share sheet.
-- [ ] Tambahkan `Info.plist` usage description yang benar (Photos/Camera/
+- [x] Tambahkan `Info.plist` usage description yang benar (Photos/Camera/
       Contacts hanya bila fitur memakainya), permission ditolak harus
-      menghasilkan pesan jelas tanpa crash.
+      menghasilkan pesan jelas tanpa crash. Bukti: hanya
+      `NSCameraUsageDescription` yang ditambahkan; galeri/kontak memakai
+      picker out-of-process sehingga tidak butuh izin.
 - [ ] Ganti Toast Android dengan snackbar/alert iOS.
 
 Gate: share struk PNG ke WhatsApp/aktivitas lain; pilih kontak; pilih logo
