@@ -49,20 +49,16 @@ class IosOrderPlatformUi : OrderPlatformUi {
     override fun rememberContactPicker(
         onPicked: (name: String, phone: String) -> Unit,
         onError: (String) -> Unit,
-    ): () -> Unit = {
-        onError("Pemilih kontak belum tersedia di iOS. Isi nama dan no HP manual.")
-    }
+    ): () -> Unit = rememberIosContactPicker(onPicked, onError)
 
     @Composable
-    override fun rememberLogoPicker(onPicked: (ByteArray) -> Unit): LogoPickerActions =
-        LogoPickerActions(
-            pickGallery = {
-                alert("Pemilih logo belum tersedia di iOS. Logo dari Android ikut tersalin.")
-            },
-            takePhoto = {
-                alert("Kamera logo belum tersedia di iOS. Logo dari Android ikut tersalin.")
-            },
+    override fun rememberLogoPicker(onPicked: (ByteArray) -> Unit): LogoPickerActions {
+        val picker = rememberIosLogoPicker(onPicked = onPicked, onError = ::alert)
+        return LogoPickerActions(
+            pickGallery = picker::pickGallery,
+            takePhoto = picker::takePhoto,
         )
+    }
 
     @Composable
     override fun LanTransferRoute(args: LanTransferRouteArgs) {
