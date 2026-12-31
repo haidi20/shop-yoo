@@ -649,19 +649,28 @@ fn a_payment_method_added_on_both_phones_does_not_duplicate() {
     assert_eq!(ids, vec!["pay_a".to_string()], "one method, not two");
 }
 
-/// A period export is a share of one window, so it must not delete older rows.
+/// A period export is a share of one window, so it must not delete rows from
+/// another window; a deletion inside the window still travels with it.
 #[test]
-fn a_period_export_carries_no_tombstones() {
+fn a_period_export_carries_only_the_deletions_of_its_own_window() {
     let source = Fixture::new("period-no-tombstone");
     source.insert_order("a1", NOW, NOW, "android-a", 10_000, 1);
-    source
-        .connect()
+    let connection = source.connect();
+    connection
         .execute(
             "INSERT INTO sync_tombstones (table_name, row_key, deleted_at, device_id)
              VALUES ('orders', 'old-uid', 1_600_000_000_000, 'android-a')",
             [],
         )
-        .expect("tombstone");
+        .expect("tombstone outside the window");
+    connection
+        .execute(
+            "INSERT INTO sync_tombstones (table_name, row_key, deleted_at, device_id)
+             VALUES ('orders', 'today-uid', ?1, 'android-a')",
+            [NOW + 1_000],
+        )
+        .expect("tombstone inside the window");
+    drop(connection);
 
     let mut out = Vec::new();
     export_data(
@@ -690,8 +699,12 @@ fn a_period_export_carries_no_tombstones() {
 
     let text = String::from_utf8(out).expect("utf8");
     assert!(
-        !text.contains("\"type\":\"tombstone\""),
+        !text.contains("old-uid"),
         "a \"today only\" file must not delete older rows on the receiver"
+    );
+    assert!(
+        text.contains("today-uid"),
+        "a deletion inside the window travels with the file"
     );
     assert!(
         text.contains("\"type\":\"order\""),

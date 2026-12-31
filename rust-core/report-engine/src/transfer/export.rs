@@ -79,12 +79,14 @@ pub fn export_data(
     } else {
         (Vec::new(), Vec::new())
     };
-    // A period export is a share of one window, not a sync: it carries no
-    // tombstone. A tombstone says "delete this key" without saying when the
-    // row was created, so shipping every deletion ever made would let a
-    // "today only" file wipe last month's rows on the receiver. The full
-    // snapshot path (`export_changes` with `since == 0`) still carries them.
-    let tombstones = Vec::new();
+    // Only deletions from this same window travel with it: a tombstone from
+    // another period would delete rows this file never looked at. The full
+    // snapshot path (`export_changes` with `since == 0`) still carries all.
+    let tombstones = if sync {
+        read_tombstones_in_window(&connection, bounds.start_millis, bounds.end_millis)?
+    } else {
+        Vec::new()
+    };
     write_jsonl(
         out,
         options,
@@ -616,6 +618,37 @@ fn read_purchase_items_for(
         }
     }
     Ok(items)
+}
+
+/// Tombstones of one period window, for the "hanya periode ini" export.
+///
+/// A tombstone carries no creation date, so a tombstone from another window
+/// says nothing about the rows this file is allowed to touch. Sending it
+/// would let a "today only" file delete last month's rows on the receiver.
+fn read_tombstones_in_window(
+    connection: &Connection,
+    start: i64,
+    end: i64,
+) -> Result<Vec<TransferTombstone>, TransferError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT table_name, row_key, deleted_at, device_id FROM sync_tombstones \
+             WHERE deleted_at >= ?1 AND deleted_at < ?2 \
+             ORDER BY deleted_at, table_name, row_key",
+        )
+        .map_err(map_sql_error)?;
+    let rows = statement
+        .query_map(rusqlite::params![start, end], |row| {
+            Ok(TransferTombstone {
+                table: row.get(0)?,
+                key: row.get(1)?,
+                deleted_at: row.get(2)?,
+                device_id: row.get(3)?,
+            })
+        })
+        .map_err(map_sql_error)?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| TransferError::from(map_sql_error(error)))
 }
 
 fn read_tombstones(
