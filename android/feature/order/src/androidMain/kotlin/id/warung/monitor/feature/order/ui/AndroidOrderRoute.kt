@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -249,6 +250,16 @@ fun AndroidOrderRoute(
         onDispose { reportCancel.cancelCurrent() }
     }
 
+    // The per-install id lives in DataStore and is read off the main thread.
+    // Exports stamp it on the meta line and on rows without `updated_by`, so
+    // the conflict rule has a device to break ties with; an empty id here made
+    // two phones' rows indistinguishable.
+    // Read once: the lambda is recreated on every composition, so keying on it
+    // would restart the DataStore read each recomposition.
+    var resolvedDeviceId by remember { mutableStateOf("") }
+    val currentDeviceId by rememberUpdatedState(deviceId)
+    LaunchedEffect(Unit) { resolvedDeviceId = currentDeviceId() }
+
     // Settings edits are debounced: every keystroke, switch or zone change
     // restarts the timer, and one upsert runs after the cashier pauses. The
     // pending draft is shown immediately and is only dropped once Room emits
@@ -392,6 +403,7 @@ fun AndroidOrderRoute(
                 exportScope.full && exportScope.includeCameraConfig,
             appVersion = appVersion,
             nowMillis = System.currentTimeMillis(),
+            deviceId = resolvedDeviceId,
         )
     }
 
