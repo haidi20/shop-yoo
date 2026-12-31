@@ -1,5 +1,6 @@
 package id.warung.monitor.feature.order.ui
 
+import kotlin.time.Clock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -317,7 +318,7 @@ fun CatalogScreen(
                 onSave = { saved ->
                     val next = if (base == null) {
                         saved.copy(
-                            id = "cat_${System.currentTimeMillis()}",
+                            id = "cat_${Clock.System.now().toEpochMilliseconds()}",
                             badgeColor1 = CatalogBadgePalette[catalog.size % CatalogBadgePalette.size].first,
                             badgeColor2 = CatalogBadgePalette[catalog.size % CatalogBadgePalette.size].second,
                         )
