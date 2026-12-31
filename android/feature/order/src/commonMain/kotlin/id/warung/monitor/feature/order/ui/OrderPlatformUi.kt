@@ -61,6 +61,16 @@ interface OrderPlatformUi {
     }
 
     /**
+     * Handles the platform back gesture while enabled.
+     *
+     * Android routes the system back button here; iOS has no hardware back,
+     * so the default no-op keeps the screen usable and the in-screen back
+     * arrow remains the only exit.
+     */
+    @Composable
+    fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) = Unit
+
+    /**
      * Launchers for the logo gallery and camera buttons.
      *
      * A composable member because the platform has to remember an activity

@@ -36,6 +36,11 @@ class AndroidOrderPlatformUi(private val context: Context) : OrderPlatformUi {
     override fun shareOrder(state: CreateOrderUiState, store: StoreSettings): Boolean =
         OrderShareHelper.shareOrder(context, state, store)
 
+    @Composable
+    override fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
+        androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+    }
+
     override fun showMessage(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }

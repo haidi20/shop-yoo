@@ -2,7 +2,8 @@
 
 package id.warung.monitor.feature.order.ui
 
-import androidx.activity.compose.BackHandler
+import kotlin.time.Clock
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -115,7 +116,7 @@ fun PurchaseFormScreen(
     isEditing: Boolean = false,
     darkTheme: Boolean = true,
     timeZone: TimeZone = TimeZone.of("Asia/Makassar"),
-    nowMillis: Long = System.currentTimeMillis(),
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
     saving: Boolean = false,
     saveError: String? = null,
     onStateChange: (PurchaseFormState) -> Unit,
@@ -235,7 +236,8 @@ fun PurchaseFormScreen(
         onSave(submitted.toDraft(purchasedAt))
     }
 
-    BackHandler {
+    val platform = LocalOrderPlatformUi.current
+    platform.BackHandler {
         if (saving) return@BackHandler
         requestBack()
     }
