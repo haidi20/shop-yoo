@@ -490,6 +490,63 @@ fn an_older_file_row_does_not_overwrite_a_newer_local_edit() {
     assert_eq!(updated_at, NOW + 5_000);
 }
 
+/// A fresh install has every table empty: sending it a snapshot must rebuild
+/// the sender's rows exactly, with the same dates and the same line counts.
+#[test]
+fn a_snapshot_rebuilds_a_brand_new_phone() {
+    let sender = Fixture::new("ios-sender-new");
+    let fresh = Fixture::new("android-fresh");
+    sender.insert_order("i1", NOW, NOW, "ios-b", 11_000, 2);
+    sender.insert_order("i2", NOW + DAY_MS, NOW + DAY_MS, "ios-b", 22_000, 3);
+    assert_eq!(fresh.order_count(), 0, "the target starts empty");
+
+    let file = snapshot(&sender.path(), "ios-b");
+    let (written, insert, update) = import(&fresh.path(), file, ConflictPolicy::UpdateIfNewer);
+
+    assert_eq!(update, 0, "nothing existed to replace");
+    assert_eq!(insert, 2);
+    assert_eq!(written, 2);
+    assert_eq!(fresh.order_count(), 2);
+    assert_eq!(fresh.item_count(), 5, "every line travels with its order");
+    // Ids are local to each phone; compare everything else.
+    let without_ids = |rows: Vec<(i64, String, i64, i64, i64)>| {
+        rows.into_iter()
+            .map(|(_, name, total, created_at, updated_at)| (name, total, created_at, updated_at))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        without_ids(fresh.orders()),
+        without_ids(sender.orders()),
+        "dates and totals match the sender"
+    );
+}
+
+/// Sending the same snapshot twice must not grow the copy: a re-import of an
+/// unchanged file is a no-op, which is what a retried upload relies on.
+#[test]
+fn importing_the_same_snapshot_twice_changes_nothing() {
+    let sender = Fixture::new("ios-sender-repeat");
+    let target = Fixture::new("android-repeat");
+    sender.insert_order("i1", NOW, NOW, "ios-b", 11_000, 2);
+
+    import(
+        &target.path(),
+        snapshot(&sender.path(), "ios-b"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+    let first = target.orders();
+
+    let (written, _, _) = import(
+        &target.path(),
+        snapshot(&sender.path(), "ios-b"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+
+    assert_eq!(written, 0, "identical rows are skipped");
+    assert_eq!(target.orders(), first);
+    assert_eq!(target.item_count(), 2);
+}
+
 #[test]
 fn a_round_trip_keeps_both_devices_identical() {
     let android = Fixture::new("android-round");
