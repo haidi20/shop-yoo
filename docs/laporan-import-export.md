@@ -120,7 +120,7 @@ Aturan:
 5. **Kebijakan konflik** (satu pilihan untuk semua):
    - `Lewati yang sudah ada` (default)
    - `Perbarui bila file lebih baru` (bandingkan `updated_at`)
-   - `Timpa dengan isi file` (dulu `Timpa dengan isi file`) - wajib ketik konfirmasi, hanya untuk restore. Menimpa baris yang ada di file tanpa melihat tanggal; baris lokal yang tidak ada di file **tidak** dihapus.
+   - `Timpa dengan isi file` (dulu `Ganti semua`) - wajib ketik konfirmasi, hanya untuk restore. Menimpa baris yang ada di file tanpa melihat tanggal; baris lokal yang tidak ada di file **tidak** dihapus.
 6. Konfirmasi -> progress (baris diproses / total, tombol `Batalkan`).
 7. Hasil: `Berhasil`, `Dibatalkan (sebagian sudah tersimpan)`, atau
    `Gagal - tidak ada perubahan pada file rusak/checksum salah`.
