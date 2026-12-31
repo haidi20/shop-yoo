@@ -42,6 +42,7 @@ kotlin {
         mapOf(
             "shopyooExport" to "shopyoo_export.def",
             "shopyooImport" to "shopyoo_import.def",
+            "shopyooReport" to "shopyoo_report.def",
         ).forEach { (name, defName) ->
             target.compilations.getByName("main").cinterops.create(name) {
                 defFile(project.file("src/nativeInterop/cinterop/$defName"))

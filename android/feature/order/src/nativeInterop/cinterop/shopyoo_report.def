@@ -1,0 +1,8 @@
+# Plain C report ABI of `report-ffi`, used by the Kotlin/Native iOS build.
+#
+# UniFFI only generates Swift and Kotlin/JVM bindings; the report records it
+# returns travel as `RustBuffer`s that this module cannot decode. The header in
+# `rust-core/report-ffi/include` keeps the boundary to fixed-layout structs
+# plus JSON for the variable-length rows.
+package = shopyooreport
+headers = shopyoo_report.h

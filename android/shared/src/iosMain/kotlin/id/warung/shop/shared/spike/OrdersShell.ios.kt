@@ -14,7 +14,10 @@ import id.warung.monitor.core.database.RoomSyncTombstoneRecorder
 import id.warung.monitor.core.database.monitorDatabasePath
 import id.warung.monitor.core.database.open
 import id.warung.monitor.feature.order.data.IosDeviceId
+import id.warung.monitor.feature.order.data.IosReportEngine
 import id.warung.monitor.feature.order.data.IosTransferEngine
+import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
+import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
 import id.warung.monitor.feature.order.data.RoomCatalogRepository
 import id.warung.monitor.feature.order.data.RoomOrderRepository
@@ -38,15 +41,10 @@ import platform.Foundation.NSBundle
  * closed when the shell leaves composition so an idle app does not hold the
  * file open.
  *
- * Two Android services have no iOS implementation yet and are passed as
- * `null` instead of a fake:
- * - `ReportRepository` (`summarizeFromDb`) and `PurchaseAnalyticsRepository`
- *   need the report/purchase engines; `report-ffi` currently exports only
- *   `report_db_summary` for Swift, so the report screen shows its
- *   "mesin laporan tidak tersedia" state on iOS.
- * - Exports through a file descriptor are Android-only; the iOS seam explains
- *   that the LAN menu is the supported way to move data off the phone.
- * Sending and receiving over Wi-Fi already work through [IosTransferEngine].
+ * The report and purchase screens read through [IosReportEngine], the same
+ * `report-engine` Android reaches through UniFFI, so both platforms compute
+ * the same numbers from the same file. Exporting through a file descriptor is
+ * Android-only; the iOS seam points the cashier at the LAN menu instead.
  */
 @Composable
 fun IosOrdersShell(darkTheme: Boolean) {
@@ -99,6 +97,11 @@ fun IosOrdersShell(darkTheme: Boolean) {
             ),
         )
     }
+    val engine = remember { IosReportEngine() }
+    val reportRepository = remember(engine) { ReportRepository(engine) }
+    val purchaseAnalyticsRepository = remember(engine) {
+        PurchaseAnalyticsRepository(engine)
+    }
     val platform = remember { IosOrderPlatformUi() }
     val files = remember { IosOrderTransferFiles() }
     DisposableEffect(database) {
@@ -121,8 +124,8 @@ fun IosOrdersShell(darkTheme: Boolean) {
                 catalogRepository = catalogRepository,
                 paymentMethodRepository = paymentMethodRepository,
                 purchaseRepository = purchaseRepository,
-                purchaseAnalyticsRepository = null,
-                reportRepository = null,
+                purchaseAnalyticsRepository = purchaseAnalyticsRepository,
+                reportRepository = reportRepository,
                 reportDbPath = dbPath,
                 transferRepository = transferRepository,
                 deviceId = deviceId::current,
