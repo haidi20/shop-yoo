@@ -71,6 +71,52 @@ class LanDiscoveryTest {
     }
 
     @Test
+    fun txt_record_round_trips_through_bonjour_bytes() {
+        val txt = LanDiscovery.txtRecord()
+        val bytes = LanDiscovery.encodeTxt(txt)
+
+        assertEquals(txt, LanDiscovery.decodeTxt(bytes))
+        // One length byte plus "v=1" (4) and one plus "proto=import" (13).
+        assertEquals(4 + 13, bytes.size)
+    }
+
+    @Test
+    fun a_malformed_txt_record_is_read_as_far_as_possible() {
+        val good = LanDiscovery.encodeTxt(LanDiscovery.txtRecord())
+        // A trailing length byte with no room for its entry must not throw.
+        val truncated = good + byteArrayOf(9)
+        assertEquals(LanDiscovery.txtRecord(), LanDiscovery.decodeTxt(truncated))
+
+        // An entry without '=' carries no key and is skipped, not kept as "".
+        assertEquals(
+            mapOf("v" to "1"),
+            LanDiscovery.decodeTxt(
+                byteArrayOf(
+                    3,
+                    'v'.code.toByte(),
+                    '='.code.toByte(),
+                    '1'.code.toByte(),
+                    0,
+                    3,
+                    'x'.code.toByte(),
+                    'y'.code.toByte(),
+                    'z'.code.toByte(),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun an_unencodable_txt_entry_is_dropped_instead_of_corrupting_the_record() {
+        val long = "note" to "x".repeat(300)
+        assertEquals(
+            LanDiscovery.txtRecord(),
+            LanDiscovery.decodeTxt(LanDiscovery.encodeTxt(LanDiscovery.txtRecord() + long)),
+        )
+        assertTrue(LanDiscovery.encodeTxt(mapOf("" to "value")).isEmpty())
+    }
+
+    @Test
     fun a_typed_address_becomes_a_manual_peer() {
         assertEquals(
             LanDiscovery.Peer(name = "192.168.43.1:8080", host = "192.168.43.1", port = 8080, manual = true),

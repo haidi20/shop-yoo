@@ -357,17 +357,32 @@ Sudah selesai:
   tak bisa ditulis, dan database hilang.
 - **Pengirim**: `LanSendController` dan `LanExportCache` pindah ke
   `commonMain`. Perbedaan platform hanya tiga seam:
-  `LanPeerDiscovery` (NsdManager vs `NWBrowser`), `LanExportWriter`
+  `LanPeerDiscovery` (NsdManager vs Bonjour `NSNetService`), `LanExportWriter`
   (ParcelFileDescriptor vs path `report-ffi`), dan `lanSendHttpClient()`
   (OkHttp vs CIO). `LanSendControllerIosTest` menjalankan pengirim iOS penuh
   di loopback: pairing, unggah 64 KiB per potong, progres, dan pratinjau
   diterima kembali.
 
+- **Discovery**: `IosLanDiscovery` (`iosMain/.../net/LanDiscovery.ios.kt`)
+  memakai Bonjour `NSNetService`: `advertise()` menerbitkan
+  `_shopyoo._tcp` beserta TXT `v`/`proto`, `discover()` browse lalu resolve
+  tiap hasil untuk mendapat IPv4 + port. Publish dan browse masing-masing
+  punya thread dengan run loop sendiri karena `NSNetService` hanya bekerja di
+  run loop yang berjalan. TXT di-encode/di-decode di `commonMain`
+  (`LanDiscovery.encodeTxt`/`decodeTxt`, format `len`+`key=value`) sehingga
+  format yang sama dipakai Android (`NsdManager`) dan iOS.
+  `LanDiscoveryIosTest` membuktikan publish -> browse -> resolve di simulator:
+  peer ditemukan dengan port yang diterbitkan dan host IPv4 nyata.
+  `iosApp/ShopYoo/Info.plist` memuat `NSBonjourServices`
+  (`_shopyoo._tcp`) dan `NSLocalNetworkUsageDescription`; tanpa keduanya
+  browse iOS mengembalikan kosong tanpa error.
+- Catatan jebakan yang sudah tertutup test: di Kotlin/Native instance
+  `NSNetService` yang diterima delegate resolve **bukan** objek yang sama
+  dengan hasil browse (`===` selalu false), jadi pencocokan memakai nama
+  layanan, bukan identitas objek.
+
 Belum selesai:
 
-- `NWBrowser`/`NWListener` untuk iOS belum ditulis; `LanPeerDiscovery` masih
-  hanya punya implementasi Android. Tanpa itu pengirim iOS harus memakai
-  kotak `alamat:port` manual, yang sudah didukung controller.
 - `LanExportWriter` versi iOS (memanggil `export_changes`) belum ditulis,
   karena belum ada `TransferEngine` Kotlin/Native yang memetakan `report-ffi`.
 - Layar "Pindahkan data" di iOS belum di-wire ke Compose (Tahap 3-6 migrasi),

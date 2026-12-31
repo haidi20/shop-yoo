@@ -52,6 +52,44 @@ object LanDiscovery {
         TXT_PROTOCOL to PROTOCOL_IMPORT,
     )
 
+    /**
+     * Bonjour TXT record bytes: `len` + `key=value` per entry.
+     *
+     * `NsdManager` takes a map directly, iOS `NSNetService` takes raw bytes, so
+     * the encoding lives here and is tested on the host. Entries that cannot be
+     * encoded (empty key, or one entry over 255 bytes) are dropped rather than
+     * truncated into something the other side cannot read.
+     */
+    fun encodeTxt(txt: Map<String, String>): ByteArray {
+        val out = ArrayList<Byte>()
+        for ((key, value) in txt) {
+            if (key.isEmpty()) continue
+            val entry = "$key=$value".encodeToByteArray()
+            if (entry.size > MAX_TXT_ENTRY) continue
+            out.add(entry.size.toByte())
+            entry.forEach { out.add(it) }
+        }
+        return out.toByteArray()
+    }
+
+    /** Inverse of [encodeTxt]; malformed trailing bytes are ignored. */
+    fun decodeTxt(bytes: ByteArray): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        var index = 0
+        while (index < bytes.size) {
+            val length = bytes[index].toInt() and 0xFF
+            index += 1
+            if (length == 0) continue
+            if (index + length > bytes.size) break
+            val entry = bytes.copyOfRange(index, index + length).decodeToString()
+            index += length
+            val separator = entry.indexOf('=')
+            if (separator <= 0) continue
+            result[entry.substring(0, separator)] = entry.substring(separator + 1)
+        }
+        return result
+    }
+
     /** True when the advertised TXT record describes a v1 importer. */
     fun acceptsTxt(txt: Map<String, String>): Boolean =
         txt[TXT_VERSION] == LanTransferProtocol.VERSION.toString() &&
@@ -92,5 +130,6 @@ object LanDiscovery {
     }
 
     private const val MAX_NAME_PART = 24
+    private const val MAX_TXT_ENTRY = 255
     private const val SESSION_ID_LENGTH = 4
 }

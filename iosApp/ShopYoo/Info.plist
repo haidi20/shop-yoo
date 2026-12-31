@@ -24,6 +24,12 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_shopyoo._tcp</string>
+    </array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Mencari HP lain di Wi-Fi yang sama untuk memindahkan data warung tanpa internet.</string>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>
