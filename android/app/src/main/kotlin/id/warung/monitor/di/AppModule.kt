@@ -69,14 +69,11 @@ import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.order.data.OrderRepository
 import id.warung.monitor.feature.order.data.CatalogRepository
 import id.warung.monitor.feature.order.data.PaymentMethodRepository
+import id.warung.monitor.feature.order.data.OrdersContainer
 import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
 import id.warung.monitor.feature.order.data.PurchaseRepository
 import id.warung.monitor.feature.order.data.ReportRepository
 import id.warung.monitor.feature.order.data.ReportTransferRepository
-import id.warung.monitor.feature.order.data.RoomPaymentMethodRepository
-import id.warung.monitor.feature.order.data.RoomPurchaseRepository
-import id.warung.monitor.feature.order.data.RoomCatalogRepository
-import id.warung.monitor.feature.order.data.RoomOrderRepository
 import id.warung.monitor.feature.order.data.TransferWriter
 import id.warung.monitor.feature.order.domain.ReportEngine
 import id.warung.monitor.feature.order.domain.PurchaseEngine
@@ -157,56 +154,71 @@ object AppModule {
     fun provideSyncTombstoneRecorder(dao: SyncDao): SyncTombstoneRecorder =
         RoomSyncTombstoneRecorder(dao)
 
+    /**
+     * One container for the order/report graph, the same class iOS builds in
+     * `IosOrdersShell`. Hilt only supplies the Android-only pieces: the file
+     * it already opened, the device id in DataStore, the sync trigger, and the
+     * UniFFI engines.
+     */
     @Provides
     @Singleton
-    fun provideCatalogRepository(
-        dao: CatalogDao,
-        tombstones: SyncTombstoneRecorder,
+    fun provideOrdersContainer(
+        database: MonitorDatabase,
         deviceIds: DeviceIdStore,
         syncTrigger: GoogleDriveSyncTrigger,
-    ): CatalogRepository =
-        // Dev builds seed the sample catalog; production starts empty.
-        RoomCatalogRepository(
-            dao,
-            seedDefaults = BuildConfig.DEV_MODE,
-            syncTombstones = tombstones,
-            deviceId = deviceIds::deviceId,
-            onLocalChange = { syncTrigger.requestSync() },
-        )
-
-    @Provides
-    @Singleton
-    fun providePaymentMethodRepository(
-        dao: PaymentMethodDao,
-        tombstones: SyncTombstoneRecorder,
-        deviceIds: DeviceIdStore,
-        syncTrigger: GoogleDriveSyncTrigger,
-    ): PaymentMethodRepository =
-        // The starting methods are seeded once in every build, dev or production.
-        RoomPaymentMethodRepository(
-            dao,
-            syncTombstones = tombstones,
-            deviceId = deviceIds::deviceId,
-            onLocalChange = { syncTrigger.requestSync() },
-        )
-
-    @Provides
-    @Singleton
-    fun provideOrderRepository(
-        dao: OrderDao,
-        storeSettingsDao: StoreSettingsDao,
-        catalogRepository: CatalogRepository,
-        tombstones: SyncTombstoneRecorder,
-        deviceIds: DeviceIdStore,
-        syncTrigger: GoogleDriveSyncTrigger,
-    ): OrderRepository = RoomOrderRepository(
-        dao,
-        storeSettingsDao,
-        catalogRepository,
-        syncTombstones = tombstones,
+        reportEngine: ReportEngine,
+        purchaseEngine: PurchaseEngine,
+        transferEngine: TransferEngine,
+    ): OrdersContainer = OrdersContainer(
+        database = database,
         deviceId = deviceIds::deviceId,
+        reportEngine = reportEngine,
+        purchaseEngine = purchaseEngine,
+        transferEngine = transferEngine,
+        // Dev builds seed the sample catalog; production starts empty.
+        seedCatalogDefaults = BuildConfig.DEV_MODE,
         onLocalChange = { syncTrigger.requestSync() },
     )
+
+    @Provides
+    @Singleton
+    fun provideCatalogRepository(container: OrdersContainer): CatalogRepository =
+        container.catalogRepository
+
+    @Provides
+    @Singleton
+    fun providePaymentMethodRepository(container: OrdersContainer): PaymentMethodRepository =
+        container.paymentMethodRepository
+
+    @Provides
+    @Singleton
+    fun provideOrderRepository(container: OrdersContainer): OrderRepository =
+        container.orderRepository
+
+    @Provides
+    @Singleton
+    fun providePurchaseRepository(container: OrdersContainer): PurchaseRepository =
+        container.purchaseRepository
+
+    @Provides
+    @Singleton
+    fun provideReportRepository(container: OrdersContainer): ReportRepository =
+        container.reportRepository
+
+    @Provides
+    @Singleton
+    fun providePurchaseAnalyticsRepository(container: OrdersContainer): PurchaseAnalyticsRepository =
+        container.purchaseAnalyticsRepository
+
+    @Provides
+    @Singleton
+    fun provideTransferWriter(container: OrdersContainer): TransferWriter =
+        container.transferWriter
+
+    @Provides
+    @Singleton
+    fun provideReportTransferRepository(container: OrdersContainer): ReportTransferRepository =
+        container.transferRepository
 
     @Provides
     @Singleton
@@ -215,55 +227,13 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providePurchaseRepository(
-        dao: PurchaseDao,
-        tombstones: SyncTombstoneRecorder,
-        deviceIds: DeviceIdStore,
-        syncTrigger: GoogleDriveSyncTrigger,
-    ): PurchaseRepository = RoomPurchaseRepository(
-        dao = dao,
-        syncTombstones = tombstones,
-        deviceId = deviceIds::deviceId,
-        onLocalChange = { syncTrigger.requestSync() },
-    )
-
-    @Provides
-    @Singleton
     fun providePurchaseEngine(): PurchaseEngine =
         ErrorMappingPurchaseEngine(RustPurchaseEngine())
 
     @Provides
     @Singleton
-    fun providePurchaseAnalyticsRepository(
-        engine: PurchaseEngine,
-    ): PurchaseAnalyticsRepository = PurchaseAnalyticsRepository(engine)
-
-    @Provides
-    @Singleton
-    fun provideReportRepository(engine: ReportEngine): ReportRepository =
-        ReportRepository(engine)
-
-    @Provides
-    @Singleton
     fun provideTransferEngine(): TransferEngine =
         ErrorMappingTransferEngine(RustTransferEngine())
-
-    @Provides
-    @Singleton
-    fun provideTransferWriter(
-        database: MonitorDatabase,
-        deviceIds: DeviceIdStore,
-    ): TransferWriter = TransferWriter(
-        database = database,
-        localDeviceId = deviceIds::deviceId,
-    )
-
-    @Provides
-    @Singleton
-    fun provideReportTransferRepository(
-        engine: TransferEngine,
-        writer: TransferWriter,
-    ): ReportTransferRepository = ReportTransferRepository(engine = engine, writer = writer)
 
     @Provides
     @Singleton

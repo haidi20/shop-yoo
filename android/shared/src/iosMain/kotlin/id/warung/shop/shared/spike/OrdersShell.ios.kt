@@ -10,20 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import id.warung.monitor.core.database.MonitorDatabase
-import id.warung.monitor.core.database.RoomSyncTombstoneRecorder
 import id.warung.monitor.core.database.monitorDatabasePath
 import id.warung.monitor.core.database.open
 import id.warung.monitor.feature.order.data.IosDeviceId
 import id.warung.monitor.feature.order.data.IosReportEngine
 import id.warung.monitor.feature.order.data.IosTransferEngine
-import id.warung.monitor.feature.order.data.PurchaseAnalyticsRepository
-import id.warung.monitor.feature.order.data.ReportRepository
-import id.warung.monitor.feature.order.data.ReportTransferRepository
-import id.warung.monitor.feature.order.data.RoomCatalogRepository
-import id.warung.monitor.feature.order.data.RoomOrderRepository
-import id.warung.monitor.feature.order.data.RoomPaymentMethodRepository
-import id.warung.monitor.feature.order.data.RoomPurchaseRepository
-import id.warung.monitor.feature.order.data.TransferWriter
+import id.warung.monitor.feature.order.data.OrdersContainer
 import id.warung.monitor.feature.order.ui.IosOrderPlatformUi
 import id.warung.monitor.feature.order.ui.IosOrderTransferFiles
 import id.warung.monitor.feature.order.ui.LocalOrderPlatformUi
@@ -54,58 +46,28 @@ fun IosOrdersShell(darkTheme: Boolean) {
         println("SHOPYOO_ORDERS_DB $dbPath")
     }
     val deviceId = remember { IosDeviceId() }
-    val tombstones = remember(database) { RoomSyncTombstoneRecorder(database.sync()) }
-    val catalogRepository = remember(database) {
-        RoomCatalogRepository(
-            dao = database.catalog(),
-            // Production behaviour: the sample catalog is a dev seed, and
-            // an iPhone starts empty until the cashier fills it.
-            seedDefaults = false,
-            syncTombstones = tombstones,
+    // The same object graph Android builds in Hilt; only the engines differ,
+    // because iOS calls the C ABI instead of UniFFI.
+    val container = remember(database) {
+        // One engine object serves both report and purchase calls: the C ABI
+        // keeps no state between calls, only the schema handles it returns.
+        val engine = IosReportEngine()
+        OrdersContainer(
+            database = database,
             deviceId = deviceId::current,
+            reportEngine = engine,
+            purchaseEngine = engine,
+            transferEngine = IosTransferEngine(),
+            // Production behaviour: an iPhone starts with an empty catalog
+            // until the cashier fills it.
+            seedCatalogDefaults = false,
+            ownsDatabase = true,
         )
-    }
-    val paymentMethodRepository = remember(database) {
-        RoomPaymentMethodRepository(
-            dao = database.paymentMethods(),
-            syncTombstones = tombstones,
-            deviceId = deviceId::current,
-        )
-    }
-    val orderRepository = remember(database) {
-        RoomOrderRepository(
-            dao = database.orders(),
-            storeDao = database.storeSettings(),
-            catalogRepository = catalogRepository,
-            syncTombstones = tombstones,
-            deviceId = deviceId::current,
-        )
-    }
-    val purchaseRepository = remember(database) {
-        RoomPurchaseRepository(
-            dao = database.purchases(),
-            syncTombstones = tombstones,
-            deviceId = deviceId::current,
-        )
-    }
-    val transferRepository = remember(database) {
-        ReportTransferRepository(
-            engine = IosTransferEngine(),
-            writer = TransferWriter(
-                database = database,
-                localDeviceId = deviceId::current,
-            ),
-        )
-    }
-    val engine = remember { IosReportEngine() }
-    val reportRepository = remember(engine) { ReportRepository(engine) }
-    val purchaseAnalyticsRepository = remember(engine) {
-        PurchaseAnalyticsRepository(engine)
     }
     val platform = remember { IosOrderPlatformUi() }
     val files = remember { IosOrderTransferFiles() }
-    DisposableEffect(database) {
-        onDispose { database.close() }
+    DisposableEffect(container) {
+        onDispose { container.close() }
     }
 
     var dark by rememberSaveable { mutableStateOf(darkTheme) }
@@ -120,14 +82,14 @@ fun IosOrdersShell(darkTheme: Boolean) {
         ) {
             OrderRouteHost(
                 files = files,
-                repository = orderRepository,
-                catalogRepository = catalogRepository,
-                paymentMethodRepository = paymentMethodRepository,
-                purchaseRepository = purchaseRepository,
-                purchaseAnalyticsRepository = purchaseAnalyticsRepository,
-                reportRepository = reportRepository,
+                repository = container.orderRepository,
+                catalogRepository = container.catalogRepository,
+                paymentMethodRepository = container.paymentMethodRepository,
+                purchaseRepository = container.purchaseRepository,
+                purchaseAnalyticsRepository = container.purchaseAnalyticsRepository,
+                reportRepository = container.reportRepository,
                 reportDbPath = dbPath,
-                transferRepository = transferRepository,
+                transferRepository = container.transferRepository,
                 deviceId = deviceId::current,
                 appVersion = version,
                 darkTheme = isDark,

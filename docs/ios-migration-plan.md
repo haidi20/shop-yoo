@@ -410,10 +410,15 @@ pembayaran, dan layar laporan (dengan stub platform untuk share/kontak/file).
 
 ### Tahap 4 — Xcode shell, entry point, DI, dan ikon (2–4 hari)
 
-- [ ] Buat `AppContainer` manual di `commonMain` yang menyusun database, DAO,
-      repository, `ReportEngine`, dan `TransferEngine`. (Sebagian: iOS sudah
-      menyusun semuanya di `IosOrdersShell`, tetapi container belum dibagi
-      dengan Android.)
+- [x] Buat `AppContainer` manual di `commonMain` yang menyusun database, DAO,
+      repository, `ReportEngine`, dan `TransferEngine`. Bukti 2026-12-31:
+      `OrdersContainer` (`feature/order/.../data/OrdersContainer.kt`) menyusun
+      katalog, metode bayar, order, pembelian, `TransferWriter`,
+      `ReportTransferRepository`, `ReportRepository`, dan
+      `PurchaseAnalyticsRepository`. Android memakainya lewat
+      `AppModule.provideOrdersContainer` (Hilt hanya menyediakan database,
+      device id, sync trigger, dan tiga engine UniFFI); iOS menyusunnya di
+      `IosOrdersShell` dengan engine C ABI dan `ownsDatabase = true`.
 - [x] Tambahkan `iosMain/MainViewController.kt`:
       `fun MainViewController(container: AppContainer) = ComposeUIViewController { ... }`
       (sudah ada sejak Tahap 0–2; shell-nya kini `IosAppRoot`).

@@ -51,6 +51,17 @@
                ReferencedContainer = "container:ShopYoo.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "1AAC9369494121917566C905"
+               BuildableName = "ShopYooUITests.xctest"
+               BlueprintName = "ShopYooUITests"
+               ReferencedContainer = "container:ShopYoo.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

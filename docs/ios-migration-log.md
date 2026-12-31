@@ -1542,3 +1542,39 @@ xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
   -only-testing:ShopYooUITests        # 1 test, 0 gagal (12,4 dtk)
 tools/ios-build/ci-test.sh            # 12 unit + 1 UI, TEST SUCCEEDED
 ```
+
+## 2026-12-31 — Satu container untuk Android dan iOS
+
+Wiring repository order/report dulu ada dua: Hilt di `AppModule` (Android) dan
+salinan di `IosOrdersShell`. Setiap repository baru harus ditambahkan di dua
+tempat, dan iOS tidak punya test yang menangkap DAO salah pasang.
+
+`OrdersContainer` di `feature:order/commonMain` kini memegang grafik itu:
+`RoomCatalogRepository`, `RoomPaymentMethodRepository`, `RoomOrderRepository`,
+`RoomPurchaseRepository`, `TransferWriter`, `ReportTransferRepository`,
+`ReportRepository`, dan `PurchaseAnalyticsRepository`, semuanya di atas satu
+`MonitorDatabase`. Yang tetap platform-specific hanya tiga engine (UniFFI vs C
+ABI), device id (DataStore vs `NSUserDefaults`), trigger sync (Android), dan
+kepemilikan database (`ownsDatabase` untuk shell iOS yang menutup file saat
+composition berakhir).
+
+`AppModule` sekarang hanya menyediakan `OrdersContainer` lalu mengekspos tiap
+repository sebagai binding Hilt, jadi layar Android tidak berubah.
+`IosOrdersShell` memakai container yang sama; `IosReportEngine` dipakai
+sekaligus sebagai `reportEngine` dan `purchaseEngine` karena ABI C tidak
+menyimpan state antar panggilan.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :app:assembleDebug                 # BUILD SUCCESSFUL (versi 0.2.73/79)
+./gradlew :app:testDebugUnitTest :feature:order:testDebugUnitTest
+./gradlew :feature:order:iosSimulatorArm64Test   # 302 test, 0 gagal (2 baru)
+tools/ios-build/ci-test.sh                   # 12 unit + 1 UI, TEST SUCCEEDED
+```
+
+`OrdersContainerIosTest` menyimpan satu order lewat container, membacanya
+kembali, menjalankan laporan dari file yang sama, dan memastikan repository
+transfer benar-benar punya engine (bukan fallback `null` yang hanya menampilkan
+"mesin laporan tidak tersedia").
