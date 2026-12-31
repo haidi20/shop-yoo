@@ -1564,6 +1564,7 @@ dependencies = [
 name = "report-ffi"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "report-engine",
  "rusqlite",
  "serde_json",
