@@ -39,12 +39,14 @@ interface OrderTransferFiles {
      * contract fixes it when the launcher is created: a different format
      * must build a new launcher, which recomposition with a new key does.
      * The returned action takes the suggested file name; [onPicked] receives
-     * the chosen target, or null when the cashier cancelled.
+     * the chosen target, or null when the cashier cancelled. A platform that
+     * cannot write to a descriptor (iOS) reports why through [onError].
      */
     @Composable
     fun rememberExportPicker(
         mimeType: String,
         onPicked: (OrderExportTarget?) -> Unit,
+        onError: (String) -> Unit = {},
     ): (suggestedName: String) -> Unit = { onPicked(null) }
 
     /**

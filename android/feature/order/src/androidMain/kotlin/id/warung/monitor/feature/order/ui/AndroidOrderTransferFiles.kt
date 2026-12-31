@@ -56,6 +56,7 @@ class AndroidOrderTransferFiles(private val context: Context) : OrderTransferFil
     override fun rememberExportPicker(
         mimeType: String,
         onPicked: (OrderExportTarget?) -> Unit,
+        onError: (String) -> Unit,
     ): (suggestedName: String) -> Unit {
         // The contract fixes the MIME type when the launcher is created, so
         // the caller passes the chosen format and a format switch builds a

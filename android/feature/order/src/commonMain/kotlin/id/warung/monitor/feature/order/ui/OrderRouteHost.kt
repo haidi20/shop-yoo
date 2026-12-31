@@ -427,20 +427,22 @@ fun OrderRouteHost(
     }
 
     // The platform picks where the export goes, then Rust streams into it.
-    val pickExport = files.rememberExportPicker(exportFormat.mimeType()) { target ->
-        val request = exportRequest()
-        if (target == null || request == null) return@rememberExportPicker
-        val repository = transferRepository
-        val cancel = repository?.newCancelHandle()
-        if (repository == null || cancel == null) {
-            exportState = ExportSheetState.Failed("Mesin laporan tidak tersedia")
-            return@rememberExportPicker
-        }
-        exportCancel = cancel
-        exportState = ExportSheetState.Saving
-        scope.launch {
-            val result = runCatching {
-                target.open().let { outFd ->
+    val pickExport = files.rememberExportPicker(
+        mimeType = exportFormat.mimeType(),
+        onPicked = onExportTargetPicked@{ target ->
+            val request = exportRequest()
+            if (target == null || request == null) return@onExportTargetPicked
+            val repository = transferRepository
+            val cancel = repository?.newCancelHandle()
+            if (repository == null || cancel == null) {
+                exportState = ExportSheetState.Failed("Mesin laporan tidak tersedia")
+                return@onExportTargetPicked
+            }
+            exportCancel = cancel
+            exportState = ExportSheetState.Saving
+            scope.launch {
+                val result = runCatching {
+                    val outFd = target.open()
                     try {
                         repository.export(request, outFd, cancel)
                             ?: error("Mesin laporan tidak tersedia")
@@ -448,33 +450,33 @@ fun OrderRouteHost(
                         target.close()
                     }
                 }
+                exportCancel = null
+                exportState = result.fold(
+                    onSuccess = { summary ->
+                        ExportSheetState.Saved(
+                            fileName = target.displayName,
+                            bytes = summary.bytes,
+                            lines = summary.lines,
+                        )
+                    },
+                    onFailure = { error ->
+                        if (error is TransferCancelled) {
+                            ExportSheetState.Cancelled
+                        } else {
+                            ExportSheetState.Failed(error.toUserMessage("Gagal menyimpan"))
+                        }
+                    },
+                )
             }
-            exportCancel = null
-            exportState = result.fold(
-                onSuccess = { summary ->
-                    ExportSheetState.Saved(
-                        fileName = target.displayName,
-                        bytes = summary.bytes,
-                        lines = summary.lines,
-                    )
-                },
-                onFailure = { error ->
-                    if (error is TransferCancelled) {
-                        ExportSheetState.Cancelled
-                    } else {
-                        ExportSheetState.Failed(error.toUserMessage("Gagal menyimpan"))
-                    }
-                },
-            )
-        }
-    }
+        },
+    )
 
     // The platform copies the picked document into the cache as-is (no
     // parsing); Rust opens it and decides the format from the content (JSONL
     // backup or sales CSV), never from the extension.
     val pickImport = files.rememberImportPicker(
-        onPicked = { path, displayName ->
-            val repository = transferRepository ?: return@rememberImportPicker
+        onPicked = onImportPicked@{ path, displayName ->
+            val repository = transferRepository ?: return@onImportPicked
             val dbPath = reportDbPath
             importState = ImportUiState.Validating
             scope.launch {

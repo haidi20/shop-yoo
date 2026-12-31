@@ -21,7 +21,7 @@ class LanSendStateTest {
 
     @Test
     fun non_digits_are_dropped_and_the_input_is_capped_at_six() {
-        val typed = LanSendState.Paired(peer = peer).withCodeInput("1a2-3 456789") as LanSendState.Paired
+        val typed = LanSendState.Paired(peer = peer).withCodeInput("1a2-3 456789")
 
         assertEquals("123456", typed.typedCode)
     }
