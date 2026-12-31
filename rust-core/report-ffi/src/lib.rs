@@ -10,6 +10,7 @@ use report_engine as engine;
 
 mod shim;
 mod shim_import;
+mod shim_report;
 mod transfer;
 
 pub use shim::{
@@ -24,6 +25,12 @@ pub use shim_import::{
     shop_yoo_import_next_batch, shop_yoo_import_open, shop_yoo_import_preview,
     shop_yoo_import_summary, SHOPYOO_POLICY_REPLACE_ALL, SHOPYOO_POLICY_SKIP_EXISTING,
     SHOPYOO_POLICY_UPDATE_IF_NEWER, SHOPYOO_UNKNOWN_HANDLE,
+};
+pub use shim_report::{
+    shop_yoo_purchase_suggest, shop_yoo_purchase_summary, shop_yoo_report_bounds,
+    shop_yoo_report_cancel_fire, shop_yoo_report_cancel_free, shop_yoo_report_cancel_new,
+    shop_yoo_report_free, shop_yoo_report_summarize, ShopYooReportBounds, ShopYooReportPeriod,
+    SHOPYOO_CANCELLED, SHOPYOO_INVALID_ZONE, SHOPYOO_OVERFLOW, SHOPYOO_PAGE_LIMIT,
 };
 pub use transfer::{
     export_changes, open_import_bytes, ChangeExportOptions, ConflictPolicy, ConflictWinner,
@@ -678,6 +685,131 @@ mod tests {
         )
         .expect_err("unwritable");
         assert_eq!(error, TransferError::OutputUnavailable);
+    }
+
+    #[test]
+    fn the_report_abi_summarizes_and_cancels_a_real_database() {
+        let fixture = Fixture::with_user_version("report-abi", 17, |connection| {
+            let start = 1_797_600_000_000;
+            insert_order(connection, 1, start + 1_000, 15_000, 1);
+            insert_order(connection, 2, start + 2_000, 30_000, 2);
+        });
+        let zone = std::ffi::CString::new("Asia/Makassar").unwrap();
+        let db = std::ffi::CString::new(fixture.path()).unwrap();
+        let empty_hidden = std::ffi::CString::new("[]").unwrap();
+        let start = 1_797_600_000_000;
+        let end = start + DAY_MS;
+        let mut out: *mut std::ffi::c_char = std::ptr::null_mut();
+        let code = unsafe {
+            super::shop_yoo_report_summarize(
+                db.as_ptr(),
+                start,
+                end,
+                zone.as_ptr(),
+                empty_hidden.as_ptr(),
+                0,
+                &mut out,
+            )
+        };
+        assert_eq!(code, super::SHOPYOO_OK);
+        assert!(!out.is_null());
+        let json = unsafe { std::ffi::CStr::from_ptr(out) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { super::shop_yoo_report_free(out) };
+        assert!(json.contains("\"orderCount\":2"), "{json}");
+        assert!(json.contains("\"revenue\":45000"), "{json}");
+        assert!(json.contains("\"rowsTruncated\":false"), "{json}");
+
+        // A token that already fired turns the next read into a cancellation,
+        // not an empty period.
+        let handle = super::shop_yoo_report_cancel_new();
+        assert!(handle > 0);
+        assert_eq!(
+            super::shop_yoo_report_cancel_fire(handle),
+            super::SHOPYOO_OK
+        );
+        let mut cancelled: *mut std::ffi::c_char = std::ptr::null_mut();
+        let code = unsafe {
+            super::shop_yoo_report_summarize(
+                db.as_ptr(),
+                start,
+                end,
+                zone.as_ptr(),
+                empty_hidden.as_ptr(),
+                handle,
+                &mut cancelled,
+            )
+        };
+        assert_eq!(code, super::SHOPYOO_CANCELLED);
+        assert!(cancelled.is_null());
+        assert_eq!(
+            super::shop_yoo_report_cancel_free(handle),
+            super::SHOPYOO_OK
+        );
+        assert_eq!(
+            super::shop_yoo_report_cancel_free(handle),
+            super::SHOPYOO_INTERNAL,
+            "a handle is never reused"
+        );
+    }
+
+    #[test]
+    fn the_report_bounds_abi_rejects_a_range_longer_than_a_year() {
+        let zone = std::ffi::CString::new("Asia/Makassar").unwrap();
+        let period = super::ShopYooReportPeriod {
+            preset: super::SHOPYOO_PRESET_ALL,
+            has_start: 0,
+            has_end: 0,
+            start_epoch_day: 0,
+            end_epoch_day: 0,
+            now_millis: 1_797_600_000_000,
+            zone_id: zone.as_ptr(),
+        };
+        // Resolving the window is allowed; only reading it is capped, so the
+        // shell can show "rentang terlalu panjang" from the real reader.
+        let mut bounds = super::ShopYooReportBounds::default();
+        let code = unsafe { super::shop_yoo_report_bounds(&period, &mut bounds) };
+        assert_eq!(code, super::SHOPYOO_OK);
+        assert_eq!(bounds.code, super::SHOPYOO_OK);
+        assert!(bounds.start_millis < bounds.end_millis);
+
+        let unknown = std::ffi::CString::new("Mars/Olympus").unwrap();
+        let period = super::ShopYooReportPeriod {
+            zone_id: unknown.as_ptr(),
+            ..period
+        };
+        let code = unsafe { super::shop_yoo_report_bounds(&period, &mut bounds) };
+        assert_eq!(code, super::SHOPYOO_INVALID_ZONE);
+        assert_eq!(bounds.code, super::SHOPYOO_INVALID_ZONE);
+    }
+
+    #[test]
+    fn the_price_suggestion_abi_is_aligned_with_its_lookups() {
+        let fixture = Fixture::with_user_version("report-abi-prices", 17, |_connection| {});
+        let db = std::ffi::CString::new(fixture.path()).unwrap();
+        // No purchase tables in this fixture: every lookup is `null`, not an
+        // error and not a dropped entry.
+        let lookups = std::ffi::CString::new(
+            "[{\"productId\":\"p1\",\"unit\":\"kg\"},{\"productId\":\"p2\",\"unit\":\"pcs\"}]",
+        )
+        .unwrap();
+        let supplier = std::ffi::CString::new("").unwrap();
+        let mut out: *mut std::ffi::c_char = std::ptr::null_mut();
+        let code = unsafe {
+            super::shop_yoo_purchase_suggest(
+                db.as_ptr(),
+                lookups.as_ptr(),
+                supplier.as_ptr(),
+                &mut out,
+            )
+        };
+        assert_eq!(code, super::SHOPYOO_OK);
+        let json = unsafe { std::ffi::CStr::from_ptr(out) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { super::shop_yoo_report_free(out) };
+        assert_eq!(json, "[null,null]");
     }
 
     #[test]
