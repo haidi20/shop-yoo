@@ -421,10 +421,26 @@ Sudah selesai:
   dengan hasil browse (`===` selalu false), jadi pencocokan memakai nama
   layanan, bukan identitas objek.
 
+- **Impor versi Kotlin/Native**: `report-ffi` menambah ABI C
+  (`shim_import.rs` + `include/shopyoo_import.h`). Sesi disimpan di registry
+  `i64`, baris dikirim sebagai JSON bertag (`action` + `row.type`) karena satu
+  struct C per tabel akan menyimpang tiap kolom berubah. `IosImportJson`
+  men-dekode DTO eksplisit, `IosImportSession` memanggil ABI dan membebaskan
+  string di `finally`, dan `IosTransferEngine` menjadi `TransferEngine` iOS
+  (`export`/`exportChanges` sengaja tidak didukung karena tidak ada
+  `ParcelFileDescriptor`; jalur kirim memakai `IosLanExportWriter`).
+- **Bukti upsert lintas tanggal**: `IosTransferRoundTripTest` mengekspor
+  snapshot Room nyata, mengimpornya ke database kedua lewat C ABI, lalu
+  membandingkan hasilnya. Skenario pemilik: penerima punya hari 1/2/3,
+  pengirim hanya membawa hari 2 yang lebih baru dan hari 3 -> hari 1 tetap,
+  hari 2 diganti, hari 3 disisipkan, total tiga order. Test ini juga
+  memastikan salinan `openImportBytes` dihapus saat sesi ditutup.
+
 Belum selesai:
 
 - Layar "Pindahkan data" di iOS belum di-wire ke Compose (Tahap 3-6 migrasi),
-  jadi fitur ini belum bisa dipakai dari UI iOS walau writer dan server sudah
-  teruji di simulator.
+  jadi fitur ini belum bisa dipakai dari UI iOS walau writer, engine, dan
+  server sudah teruji di simulator.
 - Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
   **belum diverifikasi**.
+- Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`); belum peer upsert.

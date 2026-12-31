@@ -850,3 +850,73 @@ cd ../android
   bisa dipakai dari UI iOS.
 - Transfer dua perangkat fisik (Android↔Android, Android↔iOS) belum diuji.
 
+## Tahap 2b lanjutan — Impor Kotlin/Native lewat JSON + ABI C (selesai 2026-12-31)
+
+Penerima iOS butuh kebalikan dari pengirim: baris yang sudah diputuskan Rust
+harus sampai ke Room. `RustBuffer` UniFFI tetap tidak bisa didekode dari
+Kotlin/Native, jadi jalurnya ABI C dengan **JSON** sebagai bentuk baris, bukan
+satu struct C per tabel.
+
+### Yang ditambah
+
+- `rust-core/report-ffi/src/shim_import.rs` + `include/shopyoo_import.h`:
+  sesi impor disimpan di registry `i64`, jadi `close` ganda atau handle asing
+  dilaporkan sebagai `SHOPYOO_UNKNOWN_HANDLE` alih-alih crash.
+  Fungsi: `shop_yoo_import_open`, `_preview`, `_next_batch`, `_acknowledge`,
+  `_summary`, `_close`, dan `_free`. JSON keluar sebagai `char *`
+  (NUL-terminated, tanpa NUL di dalam) supaya cinterop tidak bertabrakan dengan
+  nama anggota struct.
+- `report-ffi/src/transfer.rs`: 23 record/enum diberi `serde::Serialize` dan
+  `rename_all = "camelCase"`; `TransferRow` bertag `type` dan `TransferEntry`
+  bertag `action`. Logotype di-encode base64 lewat `encode_logo`, jadi JSON
+  tetap teks murni. `report-engine::transfer::base64` menjadi `pub` untuk itu.
+- Test Rust `report-ffi/tests/shim_import.rs` (5 test): snapshot -> batch JSON
+  -> ack -> summary, `SKIP_EXISTING` terhadap DB sumber, berkas hilang, handle
+  tak dikenal, dan batch wajib di-ack sebelum batch berikutnya.
+- `IosImportJson.kt` (`iosMain`): DTO eksplisit per tabel plus decoder per tag
+  `row.type`; `ignoreUnknownKeys` mati supaya kolom baru gagal di test, bukan
+  diam-diam mengisi field lain.
+- `IosImportSession.kt` (`iosMain`): implementasi `ImportSession`. String JSON
+  disalin dulu, lalu `shop_yoo_import_free` di `finally`. `close` idempoten
+  untuk teardown layar yang berjalan dua kali.
+- `IosTransferEngine.kt` (`iosMain`): engine `TransferEngine` untuk iOS.
+  `openImport` meneruskan path; `openImportBytes` menulis salinan ke
+  `NSTemporaryDirectory()/shop-yoo-import` dan sesi menghapusnya saat
+  `close`. `export`/`exportChanges` sengaja gagal dengan pesan Indonesia
+  karena iOS tidak punya `ParcelFileDescriptor` dan jalur kirim memakai
+  `IosLanExportWriter`.
+- `IosStatusMessage.kt`: pemetaan kode status Rust ke kalimat Indonesia,
+  dipakai bersama `IosLanExportWriter` dan `IosImportSession` supaya pesan
+  tidak bercabang.
+- Gradle: cinterop kedua `shopyooImport` (`shopyoo_import.def`), plus
+  `kotlinx-serialization-json` di `iosMain`. Nama file `.def` sengaja berbeda
+  dari nama cinterop.
+- `IosTransferRoundTripTest` (simulator): snapshot nyata -> `LanExportCache`
+  -> `IosImportSession` -> pratinjau terhadap DB kedua -> `TransferWriter`.
+  Skenario yang diuji persis pertanyaan pemilik: penerima punya hari 1, 2, 3,
+  pengirim hanya membawa hari 2 (lebih baru) dan 3. Hasilnya hari 1 **tetap**,
+  hari 2 diganti, hari 3 disisipkan; total tiga order. Test kedua memastikan
+  salinan `openImportBytes` hilang setelah sesi ditutup.
+
+### Verifikasi
+
+```bash
+cd rust-core
+cargo test -p report-engine -p report-ffi     # lulus, termasuk 5 shim_import
+cargo clippy -p report-engine -p report-ffi --all-targets -- -D warnings
+cargo fmt --all -- --check
+
+cd ../android
+./gradlew :feature:order:iosSimulatorArm64Test   # 257 test, 0 gagal
+./gradlew :feature:order:testDebugUnitTest       # 517 test
+./gradlew :app:testDebugUnitTest                 # 425 test
+./gradlew :app:lintDebug                         # 0 error (47 warning versi dependensi)
+```
+
+### Sisa pekerjaan
+
+- Layar "Pindahkan data" iOS masih belum di-wire ke Compose; `IosTransferEngine`
+  dan server belum dipasang dari `iosApp`.
+- Transfer dua perangkat fisik (Android↔Android, Android↔iOS, iOS↔iOS) belum
+  diverifikasi.
+- Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`), belum peer upsert.
