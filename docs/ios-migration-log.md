@@ -1578,3 +1578,29 @@ tools/ios-build/ci-test.sh                   # 12 unit + 1 UI, TEST SUCCEEDED
 kembali, menjalankan laporan dari file yang sama, dan memastikan repository
 transfer benar-benar punya engine (bukan fallback `null` yang hanya menampilkan
 "mesin laporan tidak tersedia").
+
+## 2026-12-31 — Test murni pindah ke commonTest
+
+Enam file test tidak menyentuh Android sama sekali, tetapi hanya berjalan di
+JVM: `ReportRangeCapTest`, `ReportExportFormatTest`,
+`ReportPeriodStateSaverTest`, `ReportTransferStateTest`,
+`StoreSettingsAutosaveTest`, dan `UserMessageTest`. Semuanya dipindah ke
+`commonTest`; import `org.junit.*` diganti `kotlin.test.*` dan urutan argumen
+pesan disesuaikan (`assertTrue(cond, message)` di `kotlin.test`, kebalikan
+`org.junit`).
+
+Dua kasus `UserMessageTest` memakai `UnsatisfiedLinkError` dan
+`ExceptionInInitializerError`, yang tidak ada di Kotlin/Native (library yang
+gagal dimuat membuat proses berhenti, bukan melempar). Keduanya dipindah ke
+`UserMessageLinkageTest` di `androidUnitTest` dengan komentar alasannya.
+
+Test Compose/Robolectric tetap di `androidUnitTest`: `createComposeRule` dan
+`Context` tidak tersedia di target native.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:testDebugUnitTest        # 517 test, 0 gagal
+./gradlew :feature:order:iosSimulatorArm64Test    # 347 test, 0 gagal (45 baru)
+```

@@ -529,8 +529,17 @@ round-trip lulus; build Rust iOS masuk Xcode tanpa error.
 
 ### Tahap 7 — Test, paritas, dan QA (4–6 hari)
 
-- [ ] Pindahkan test murni ke `commonTest`; pertahankan test
-      Robolectric/Compose Android.
+- [~] Pindahkan test murni ke `commonTest`; pertahankan test
+      Robolectric/Compose Android. Bukti 2026-12-31 (sebagian): enam file
+      murni dipindah dan kini ikut berjalan di simulator —
+      `ReportRangeCapTest`, `ReportExportFormatTest`,
+      `ReportPeriodStateSaverTest`, `ReportTransferStateTest`,
+      `StoreSettingsAutosaveTest`, dan `UserMessageTest` (10 dari 12 kasusnya;
+      dua kasus `LinkageError` tetap di `UserMessageLinkageTest` karena tipe
+      itu tidak ada di Kotlin/Native). Suite Robolectric/Compose tetap di
+      `androidUnitTest` karena butuh `Context` dan Compose test rule.
+      `ReportLoadTest`, `OrderPagerTest`, dan `DateTimeMigrationDifferentialTest`
+      belum dipindah: masih memakai `org.junit`.
 - [ ] Tambahkan test iOS simulator untuk migration, domain, report, dan
       receipt layout.
 - [~] Tambahkan XCUITest smoke: buat order, pilih tanggal (termasuk masa

@@ -1,10 +1,10 @@
 package id.warung.monitor.feature.order.ui
 
 import id.warung.monitor.feature.order.domain.TransferFormat
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 import kotlinx.datetime.LocalDateTime
 
 /** Export naming, MIME and JSON Lines labelling (J1-J5). */
@@ -16,8 +16,8 @@ class ReportExportFormatTest {
     fun a_json_lines_export_ends_in_jsonl_never_json() {
         val name = defaultExportName(TransferFormat.Jsonl, stamp)
 
-        assertTrue(name, name.endsWith(".jsonl"))
-        assertFalse(name, name.endsWith(".json"))
+        assertTrue(name.endsWith(".jsonl"), name)
+        assertFalse(name.endsWith(".json"), name)
         assertEquals("data-warung-2026-12-19-0815.jsonl", name)
     }
 
@@ -34,7 +34,7 @@ class ReportExportFormatTest {
 
     @Test
     fun the_json_lines_chip_is_labelled_json_lines_not_just_json() {
-        assertTrue(JSONL_CHIP_LABEL, JSONL_CHIP_LABEL.contains("JSON Lines"))
+        assertTrue(JSONL_CHIP_LABEL.contains("JSON Lines"), JSONL_CHIP_LABEL)
         assertEquals("JSON Lines (cadangan)", JSONL_CHIP_LABEL)
         assertEquals(
             "Satu objek JSON per baris, aman untuk impor ulang",

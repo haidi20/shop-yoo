@@ -1,11 +1,11 @@
 package id.warung.monitor.feature.order.domain
 
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /** The one gate between a Throwable and the screen (M1-M11). */
 class UserMessageTest {
@@ -19,9 +19,9 @@ class UserMessageTest {
     private class InternalException(message: String) : Exception(message)
 
     private fun assertNoInternalDetail(text: String) {
-        assertFalse(text, text.contains("uniffi", ignoreCase = true))
-        assertFalse(text, text.contains(".so"))
-        assertFalse(text, text.contains("Exception"))
+        assertFalse(text.contains("uniffi", ignoreCase = true), text)
+        assertFalse(text.contains(".so"), text)
+        assertFalse(text.contains("Exception"), text)
     }
 
     @Test
@@ -58,22 +58,6 @@ class UserMessageTest {
     }
 
     @Test
-    fun a_missing_library_never_names_the_library() {
-        val text = UnsatisfiedLinkError("libcore_ffi.so not found").toUserMessage(fallback)
-
-        assertEquals(REPORT_LOAD_FAILED_MESSAGE, text)
-        assertFalse(text, text.contains("core_ffi"))
-    }
-
-    @Test
-    fun a_failed_initializer_is_a_load_failure() {
-        val text = ExceptionInInitializerError(RuntimeException("bad init"))
-            .toUserMessage(fallback)
-
-        assertEquals(REPORT_LOAD_FAILED_MESSAGE, text)
-    }
-
-    @Test
     fun an_already_mapped_report_failure_keeps_its_message() {
         assertEquals(
             "Data pesanan rusak",
@@ -96,7 +80,7 @@ class UserMessageTest {
 
     @Test
     fun cancellation_is_rethrown_not_mapped() {
-        assertThrows(CancellationException::class.java) {
+        assertFailsWith<CancellationException> {
             CancellationException("dibatalkan").toUserMessage(fallback)
         }
     }
@@ -106,7 +90,7 @@ class UserMessageTest {
         val text = RuntimeException().toUserMessage(fallback)
 
         assertEquals(fallback, text)
-        assertFalse(text, text.contains("null"))
+        assertFalse(text.contains("null"), text)
     }
 
     @Test

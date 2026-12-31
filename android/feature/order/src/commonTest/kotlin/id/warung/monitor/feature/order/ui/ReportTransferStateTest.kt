@@ -4,10 +4,10 @@ import id.warung.monitor.feature.order.domain.TransferConflictPolicy
 import id.warung.monitor.feature.order.domain.TransferCounts
 import id.warung.monitor.feature.order.domain.TransferPreview
 import id.warung.monitor.feature.order.domain.TransferSummary
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /** The pure parts of the import/export sheets: state machine and formatting. */
 class ReportTransferStateTest {
@@ -92,9 +92,9 @@ class ReportTransferStateTest {
     @Test
     fun the_summary_line_names_every_tally() {
         val text = summaryText(TransferSummary(insert = 3, update = 1, skip = 2, error = 0))
-        assertTrue(text, text.startsWith("3 baru"))
-        assertTrue(text, text.contains("1 diperbarui"))
-        assertTrue(text, text.contains("2 dilewati"))
+        assertTrue(text.startsWith("3 baru"), text)
+        assertTrue(text.contains("1 diperbarui"), text)
+        assertTrue(text.contains("2 dilewati"), text)
     }
 
     @Test
