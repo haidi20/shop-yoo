@@ -11,7 +11,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -346,7 +345,7 @@ fun LanTransferRoute(
     )
 
     if (confirmReplace) {
-        ReplaceAllDialog(
+        ReplaceAllImportDialog(
             darkTheme = darkTheme,
             onConfirm = {
                 confirmReplace = false
@@ -359,46 +358,6 @@ fun LanTransferRoute(
             onDismiss = { confirmReplace = false },
         )
     }
-}
-
-/** Confirms the `ReplaceAll` import, which ignores the local timestamps. */
-@Composable
-private fun ReplaceAllDialog(
-    darkTheme: Boolean,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = if (darkTheme) DarkOrderColors else LightOrderColors
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.card,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        title = { androidx.compose.material3.Text("Timpa dengan kiriman?") },
-        text = {
-            androidx.compose.material3.Text(
-                "Baris pesanan, katalog, dan pembelian yang ada di kiriman akan menimpa " +
-                    "punya HP ini, termasuk yang lebih baru. Data lain di HP ini tetap, " +
-                    "tidak ada yang dihapus. Tindakan ini tidak bisa dibatalkan.",
-            )
-        },
-        confirmButton = {
-            androidx.compose.material3.Button(
-                onClick = onConfirm,
-                modifier = Modifier.testTag("lan-replace-confirm"),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFD32F2F),
-                    contentColor = Color.White,
-                ),
-            ) { androidx.compose.material3.Text("Timpa") }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("lan-replace-cancel"),
-            ) { androidx.compose.material3.Text("Batal") }
-        },
-    )
 }
 
 private fun newPairingCode(): String {
