@@ -547,6 +547,69 @@ fn importing_the_same_snapshot_twice_changes_nothing() {
     assert_eq!(target.item_count(), 2);
 }
 
+/// A snapshot rewrites a file product id to the local id of the same name.
+#[test]
+fn a_product_added_on_both_phones_does_not_duplicate() {
+    let android = Fixture::new("android-catalog-dup");
+    let ios = Fixture::new("ios-catalog-dup");
+    let connection = android.connect();
+    connection
+        .execute(
+            "INSERT INTO catalog_products (id, name, subtitle, price, badge_label,
+             badge_color1, badge_color2, position, show_in_report, visible_in_order,
+             purchase_unit, updated_at, updated_by)
+             VALUES ('cat_a', 'Es teh', NULL, 5_000, 'ET', 0, 0, 1, 1, 1, 'pcs', ?1, 'android-a')",
+            [NOW - 10 * DAY_MS],
+        )
+        .expect("android product");
+    let ios_connection = ios.connect();
+    ios_connection
+        .execute(
+            "INSERT INTO catalog_products (id, name, subtitle, price, badge_label,
+             badge_color1, badge_color2, position, show_in_report, visible_in_order,
+             purchase_unit, updated_at, updated_by)
+             VALUES ('cat_b', '  ES   TEH ', NULL, 6_000, 'ET', 0, 0, 1, 1, 1, 'pcs', ?1, 'ios-b')",
+            [NOW],
+        )
+        .expect("ios product");
+    ios.insert_order("o1", NOW, NOW, "ios-b", 6_000, 1);
+    ios_connection
+        .execute(
+            "UPDATE order_items SET product_id = 'cat_b' WHERE order_id IN (SELECT id FROM orders)",
+            [],
+        )
+        .expect("point the line at the ios product");
+
+    let (_, insert, _) = import(
+        &android.path(),
+        snapshot(&ios.path(), "ios-b"),
+        ConflictPolicy::UpdateIfNewer,
+    );
+
+    assert_eq!(
+        insert, 1,
+        "the catalogue row is a match, only the order is new"
+    );
+    let products: Vec<(String, String, i64)> = android
+        .connect()
+        .prepare("SELECT id, name, price FROM catalog_products ORDER BY position, id")
+        .expect("prepare")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("collect");
+    assert_eq!(products.len(), 1, "one shelf item, not two: {products:?}");
+    assert_eq!(products[0].0, "cat_a", "the local id is kept");
+    assert_eq!(products[0].2, 6_000, "the newer price wins");
+    let product_id: String = android
+        .connect()
+        .query_row("SELECT product_id FROM order_items LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .expect("item product");
+    assert_eq!(product_id, "cat_a", "the receipt line follows the local id");
+}
+
 #[test]
 fn a_round_trip_keeps_both_devices_identical() {
     let android = Fixture::new("android-round");

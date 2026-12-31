@@ -579,7 +579,10 @@ impl ImportSession {
         self.grouped_items.clear();
         let lookups = Lookups::new(&connection)?;
         let store_zone = lookups.store_zone();
-        let mut seen = Seen::default();
+        let mut seen = Seen {
+            catalog_names: lookups.catalog_by_name(),
+            ..Seen::default()
+        };
         match self.format {
             SourceFormat::Jsonl => {
                 for index in 1..self.starts.len() - 1 {
@@ -685,6 +688,9 @@ impl ImportSession {
                     TransferRow::Order(order) => {
                         self.orders = self.orders.saturating_add(1);
                         self.items = self.items.saturating_add(order.items.len() as u32);
+                        for item in &mut order.items {
+                            seen.catalog_remap.apply_to_product(&mut item.product_id);
+                        }
                         if v2 {
                             if order.uid.trim().is_empty() {
                                 Err("uid pesanan kosong".to_string())
@@ -741,6 +747,7 @@ impl ImportSession {
                     }
                     TransferRow::PurchaseItem(item) => {
                         self.purchase_items = self.purchase_items.saturating_add(1);
+                        seen.catalog_remap.apply_to_product(&mut item.product_id);
                         if self.meta.version < 3 {
                             Err("barang pembelian membutuhkan file versi 3".to_string())
                         } else {
@@ -779,10 +786,26 @@ impl ImportSession {
                     }
                     TransferRow::CatalogProduct(product) => {
                         self.catalog = self.catalog.saturating_add(1);
+                        // A product added on two phones carries two different
+                        // ids; the name is what makes it the same shelf item.
+                        let remapped = seen.catalog_remap.resolve(
+                            &seen.catalog_names,
+                            &product.id,
+                            &product.name,
+                        );
+                        if let Some(local_id) = remapped.clone() {
+                            product.id = local_id;
+                        }
                         if product.name.chars().count() > MAX_NAME_CHARS {
                             Err("nama produk maksimal 200 karakter".to_string())
                         } else if !seen.catalog.insert(product.id.clone()) {
-                            Err(format!("produk {} muncul dua kali", product.id))
+                            // Two file rows pointing at one local product are
+                            // the same item, not a corrupt file.
+                            if remapped.is_some() {
+                                Ok(TransferAction::Skip)
+                            } else {
+                                Err(format!("produk {} muncul dua kali", product.id))
+                            }
                         } else if v2 {
                             lookups.sync_entity_action(
                                 "catalog",
@@ -1125,6 +1148,9 @@ struct Seen {
     purchase_parents: HashMap<i64, PurchaseParent>,
     purchase_positions: HashSet<(i64, i64)>,
     singletons: HashSet<&'static str>,
+    /// Normalised catalog names already in the local database.
+    catalog_names: HashMap<String, String>,
+    catalog_remap: CatalogRemap,
 }
 
 /// The parent purchase a child line points at, after the LWW decision.
@@ -1133,6 +1159,50 @@ struct PurchaseParent {
     uid: String,
     id: i64,
     skip: bool,
+}
+
+/// Maps a file's catalog ids to the local id of the same product.
+///
+/// Two phones that both add "Es teh" store it under different ids
+/// (`cat_<millis>`), so a plain id comparison would insert a second row and
+/// leave two identical products on the shelf. Matching the normalised name
+/// (the same rule the CSV import already uses) makes the second phone update
+/// the existing row instead, and rewrites the order and purchase lines that
+/// point at the file's id so no receipt loses its product.
+#[derive(Default)]
+struct CatalogRemap {
+    /// File id -> local id, applied to every later line of the same file.
+    file_to_local: HashMap<String, String>,
+}
+
+impl CatalogRemap {
+    /// Local id for a file row, or `None` when the file id is already unique.
+    fn resolve(
+        &mut self,
+        local_by_name: &HashMap<String, String>,
+        file_id: &str,
+        name: &str,
+    ) -> Option<String> {
+        if let Some(local) = self.file_to_local.get(file_id) {
+            return (local != file_id).then(|| local.clone());
+        }
+        let local = local_by_name
+            .get(&csv::normalize_catalog_name(name))?
+            .clone();
+        if local == file_id {
+            return None;
+        }
+        self.file_to_local
+            .insert(file_id.to_string(), local.clone());
+        Some(local)
+    }
+
+    /// Rewrites a product reference when the file's id was remapped.
+    fn apply_to_product(&self, product_id: &mut String) {
+        if let Some(local) = self.file_to_local.get(product_id) {
+            *product_id = local.clone();
+        }
+    }
 }
 
 /// Whether the first non-blank byte starts a JSON object.
