@@ -1567,6 +1567,7 @@ dependencies = [
  "chrono",
  "report-engine",
  "rusqlite",
+ "serde",
  "serde_json",
  "thiserror",
  "uniffi",

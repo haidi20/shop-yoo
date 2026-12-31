@@ -9,6 +9,7 @@ use std::path::Path;
 use report_engine as engine;
 
 mod shim;
+mod shim_import;
 mod transfer;
 
 pub use shim::{
@@ -17,6 +18,12 @@ pub use shim::{
     SHOPYOO_KIND_SNAPSHOT, SHOPYOO_MALFORMED_ROW, SHOPYOO_OK, SHOPYOO_OUTPUT_UNAVAILABLE,
     SHOPYOO_PRESET_ALL, SHOPYOO_PRESET_MONTH, SHOPYOO_PRESET_RANGE, SHOPYOO_PRESET_TODAY,
     SHOPYOO_PRESET_WEEK, SHOPYOO_RANGE_TOO_LONG, SHOPYOO_SCHEMA_UNSUPPORTED,
+};
+pub use shim_import::{
+    shop_yoo_import_acknowledge, shop_yoo_import_close, shop_yoo_import_free,
+    shop_yoo_import_next_batch, shop_yoo_import_open, shop_yoo_import_preview,
+    shop_yoo_import_summary, SHOPYOO_POLICY_REPLACE_ALL, SHOPYOO_POLICY_SKIP_EXISTING,
+    SHOPYOO_POLICY_UPDATE_IF_NEWER, SHOPYOO_UNKNOWN_HANDLE,
 };
 pub use transfer::{
     export_changes, open_import_bytes, ChangeExportOptions, ConflictPolicy, ConflictWinner,

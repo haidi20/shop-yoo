@@ -6,7 +6,7 @@
 //! caller writes. Nothing here ever writes or migrates the database: Room
 //! stays the only writer.
 
-mod base64;
+pub mod base64;
 pub mod csv;
 mod error;
 mod export;

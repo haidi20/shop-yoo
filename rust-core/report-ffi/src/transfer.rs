@@ -138,7 +138,8 @@ pub enum ConflictPolicy {
 }
 
 /// One row of `orders` plus its items.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferOrder {
     /// Room row id.
     pub id: i64,
@@ -179,7 +180,8 @@ pub struct TransferOrder {
 }
 
 /// One row of `order_items`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferOrderItem {
     /// Room row id.
     pub id: i64,
@@ -202,7 +204,8 @@ pub struct TransferOrderItem {
 }
 
 /// One row of `catalog_products`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferCatalogProduct {
     /// Primary key.
     pub id: String,
@@ -233,7 +236,8 @@ pub struct TransferCatalogProduct {
 }
 
 /// One row of `purchases` without its child lines.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferPurchase {
     /// Room row id.
     pub id: i64,
@@ -264,7 +268,8 @@ pub struct TransferPurchase {
 }
 
 /// One row of `purchase_items`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferPurchaseItem {
     /// Room row id.
     pub id: i64,
@@ -289,7 +294,8 @@ pub struct TransferPurchaseItem {
 }
 
 /// The one-row `catalog_meta` marker.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferCatalogMeta {
     /// Singleton id.
     pub id: i64,
@@ -298,7 +304,8 @@ pub struct TransferCatalogMeta {
 }
 
 /// One row of `payment_methods`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferPaymentMethod {
     /// Primary key.
     pub id: String,
@@ -313,7 +320,8 @@ pub struct TransferPaymentMethod {
 }
 
 /// The one-row `payment_method_meta` marker.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferPaymentMethodMeta {
     /// Singleton id.
     pub id: i64,
@@ -322,7 +330,8 @@ pub struct TransferPaymentMethodMeta {
 }
 
 /// The one-row `store_settings`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferStoreSettings {
     /// Singleton id.
     pub id: i64,
@@ -338,7 +347,8 @@ pub struct TransferStoreSettings {
     pub show_tiktok: bool,
     /// IANA zone.
     pub time_zone: String,
-    /// PNG logo bytes, only when exported.
+    /// PNG logo bytes, only when exported, base64 in JSON.
+    #[serde(serialize_with = "encode_logo")]
     pub logo: Option<Vec<u8>>,
     /// Whether the logo is printed.
     pub show_logo: bool,
@@ -349,7 +359,8 @@ pub struct TransferStoreSettings {
 }
 
 /// One deletion record shared between devices.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferTombstone {
     /// Sync table name: `orders`, `catalog`, `payment_methods`, or `store`.
     pub table: String,
@@ -362,7 +373,8 @@ pub struct TransferTombstone {
 }
 
 /// The one-row `device_settings`.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferDeviceSettings {
     /// Singleton id.
     pub id: i64,
@@ -377,7 +389,8 @@ pub struct TransferDeviceSettings {
 }
 
 /// One row of `camera_profiles`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferCameraProfile {
     /// Primary key.
     pub id: String,
@@ -406,7 +419,8 @@ pub struct TransferCameraProfile {
 }
 
 /// One row of `table_config_revisions`.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferTableRevision {
     /// Auto-generated id.
     pub id: i64,
@@ -427,7 +441,8 @@ pub struct TransferTableRevision {
 }
 
 /// One row to write, with the action Rust already decided.
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum, serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum TransferRow {
     /// An order and its items, written in one transaction.
     Order {
@@ -492,7 +507,8 @@ pub enum TransferRow {
 }
 
 /// What happens to one row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TransferAction {
     /// The key does not exist.
     Insert,
@@ -505,7 +521,8 @@ pub enum TransferAction {
 }
 
 /// One row of a batch with its decided action.
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum, serde::Serialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
 pub enum TransferEntry {
     /// A row to insert.
     Insert {
@@ -525,7 +542,8 @@ pub enum TransferEntry {
 }
 
 /// Which side won an LWW decision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ConflictWinner {
     /// The local row is newer.
     Local,
@@ -534,7 +552,8 @@ pub enum ConflictWinner {
 }
 
 /// One LWW conflict detected during preview.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferConflict {
     /// Sync table name.
     pub table: String,
@@ -551,7 +570,8 @@ pub struct TransferConflict {
 }
 
 /// Error of a single line.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferLineError {
     /// 1-based line in the file.
     pub line: u32,
@@ -560,7 +580,8 @@ pub struct TransferLineError {
 }
 
 /// Counts of one preview.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferCounts {
     /// Rows that will be inserted.
     pub insert: u32,
@@ -573,7 +594,8 @@ pub struct TransferCounts {
 }
 
 /// Result of validating a file, before any write.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferPreview {
     /// Per-row outcome counts.
     pub counts: TransferCounts,
@@ -612,7 +634,8 @@ pub struct TransferPreview {
 }
 
 /// One batch the caller must write, then acknowledge.
-#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferBatch {
     /// Rows to write, in the order Rust decided.
     pub entries: Vec<TransferEntry>,
@@ -625,7 +648,8 @@ pub struct TransferBatch {
 }
 
 /// Final tally of one run.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TransferSummary {
     /// Rows inserted (acknowledged).
     pub insert: u32,
@@ -1157,5 +1181,16 @@ impl From<engine::TransferError> for TransferError {
             engine::TransferError::PageLimitReached { pages } => Self::PageLimitReached { pages },
             engine::TransferError::Cancelled => Self::Cancelled,
         }
+    }
+}
+
+/// Base64 for the logo bytes, the only binary value the Kotlin side parses.
+fn encode_logo<S>(logo: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match logo {
+        Some(bytes) => serializer.serialize_str(&report_engine::transfer::base64::encode(bytes)),
+        None => serializer.serialize_none(),
     }
 }

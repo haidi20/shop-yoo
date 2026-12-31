@@ -38,6 +38,22 @@ pub const SHOPYOO_RANGE_TOO_LONG: c_int = 6;
 pub const SHOPYOO_INVALID_RANGE: c_int = 7;
 /// A native panic was caught at the boundary.
 pub const SHOPYOO_INTERNAL: c_int = 8;
+/// The import file could not be read at all.
+pub const SHOPYOO_FILE_UNREADABLE: c_int = 9;
+/// The file is not a `shop-yoo-data` backup or the sales CSV.
+pub const SHOPYOO_FORMAT_UNSUPPORTED: c_int = 10;
+/// The file was written by a newer app; the update must come first.
+pub const SHOPYOO_VERSION_NEWER: c_int = 11;
+/// The footer checksum does not match the payload.
+pub const SHOPYOO_CHECKSUM_MISMATCH: c_int = 12;
+/// The file is missing its footer or is cut short.
+pub const SHOPYOO_INCOMPLETE: c_int = 13;
+/// Lines were rejected; nothing was written for them.
+pub const SHOPYOO_INVALID_ROWS: c_int = 14;
+/// The import session was used out of order.
+pub const SHOPYOO_INVALID_STATE: c_int = 15;
+/// No open session carries that handle.
+pub const SHOPYOO_UNKNOWN_HANDLE: c_int = 16;
 
 /// Whole-database snapshot, filtered by `since_millis`.
 pub const SHOPYOO_KIND_SNAPSHOT: i32 = 0;
@@ -131,7 +147,7 @@ pub(crate) fn read_path(value: *const c_char) -> Option<String> {
     Some(text.to_string())
 }
 
-fn status_of(error: &TransferError) -> c_int {
+pub(crate) fn status_of(error: &TransferError) -> c_int {
     match error {
         TransferError::DatabaseUnavailable => SHOPYOO_DB_UNAVAILABLE,
         TransferError::DatabaseBusy => SHOPYOO_DB_BUSY,
@@ -140,8 +156,14 @@ fn status_of(error: &TransferError) -> c_int {
         TransferError::OutputUnavailable => SHOPYOO_OUTPUT_UNAVAILABLE,
         TransferError::RangeTooLong { .. } => SHOPYOO_RANGE_TOO_LONG,
         TransferError::PageLimitReached { .. } => SHOPYOO_INVALID_RANGE,
-        TransferError::Cancelled => SHOPYOO_INTERNAL,
-        _ => SHOPYOO_INTERNAL,
+        TransferError::FileUnreadable => SHOPYOO_FILE_UNREADABLE,
+        TransferError::FormatUnsupported => SHOPYOO_FORMAT_UNSUPPORTED,
+        TransferError::VersionNewer { .. } => SHOPYOO_VERSION_NEWER,
+        TransferError::ChecksumMismatch => SHOPYOO_CHECKSUM_MISMATCH,
+        TransferError::Incomplete => SHOPYOO_INCOMPLETE,
+        TransferError::InvalidRows { .. } => SHOPYOO_INVALID_ROWS,
+        TransferError::InvalidState { .. } => SHOPYOO_INVALID_STATE,
+        TransferError::Cancelled | TransferError::Internal => SHOPYOO_INTERNAL,
     }
 }
 
