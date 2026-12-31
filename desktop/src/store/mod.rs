@@ -5,10 +5,14 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 2;
+///
+/// v3 adds `copy_orders.uid`, the phone-wide identity of an order: the same
+/// order can carry a different `id` on each phone, so deletes from the phone
+/// (`tombstone` lines) can only be matched by `uid`.
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// One order saved from the phone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +53,7 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS copy_orders (
              id INTEGER PRIMARY KEY NOT NULL,
+             uid TEXT NOT NULL DEFAULT '',
              created_at INTEGER NOT NULL,
              updated_at INTEGER NOT NULL,
              grand_total INTEGER NOT NULL,
@@ -60,23 +65,28 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
              source TEXT NOT NULL,
              last_sync INTEGER NOT NULL,
              cursor INTEGER
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS copy_order_items (
+             order_id INTEGER NOT NULL REFERENCES copy_orders(id) ON DELETE CASCADE,
+             id INTEGER NOT NULL,
+             product_id TEXT NOT NULL,
+             name TEXT NOT NULL,
+             price INTEGER NOT NULL,
+             qty INTEGER NOT NULL,
+             PRIMARY KEY (order_id, id)
+         );
+         CREATE INDEX IF NOT EXISTS copy_order_items_product
+             ON copy_order_items(product_id);",
     )?;
-    if version < 2 {
-        connection.execute_batch(
-            "CREATE TABLE IF NOT EXISTS copy_order_items (
-                 order_id INTEGER NOT NULL REFERENCES copy_orders(id) ON DELETE CASCADE,
-                 id INTEGER NOT NULL,
-                 product_id TEXT NOT NULL,
-                 name TEXT NOT NULL,
-                 price INTEGER NOT NULL,
-                 qty INTEGER NOT NULL,
-                 PRIMARY KEY (order_id, id)
-             );
-             CREATE INDEX IF NOT EXISTS copy_order_items_product
-                 ON copy_order_items(product_id);",
-        )?;
+    if version > 0 && version < 3 {
+        // v1/v2 copies predate `uid`; the table exists without the column.
+        connection
+            .execute_batch("ALTER TABLE copy_orders ADD COLUMN uid TEXT NOT NULL DEFAULT '';")?;
     }
+    connection.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS copy_orders_uid
+             ON copy_orders(uid) WHERE uid <> '';",
+    )?;
     connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -86,18 +96,89 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
 /// Returns `true` when the row was written (new or newer), `false` when the
 /// stored copy is already up to date.
 pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Result<bool> {
-    let written = connection.execute(
-        "INSERT INTO copy_orders (id, created_at, updated_at, grand_total, customer_name, payment_method)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(id) DO UPDATE SET
-             created_at = excluded.created_at,
-             updated_at = excluded.updated_at,
-             grand_total = excluded.grand_total,
-             customer_name = excluded.customer_name,
-             payment_method = excluded.payment_method
-         WHERE excluded.updated_at > copy_orders.updated_at",
+    upsert_order_with_uid(connection, order, "").map(|stored| stored.is_some())
+}
+
+/// Inserts or updates one order identified by the phone-wide `uid`.
+///
+/// Returns the `id` the row has in the local copy when it was written, or
+/// `None` when the stored copy is already at least as new. The returned id is
+/// what items must be attached to: an order keeps the id it was first stored
+/// with, so a later pull with a different phone id does not orphan its lines.
+///
+/// An empty `uid` (v1 files) falls back to the phone `id`.
+pub fn upsert_order_with_uid(
+    connection: &Connection,
+    order: &SavedOrder,
+    uid: &str,
+) -> rusqlite::Result<Option<i64>> {
+    let uid = uid.trim();
+    if uid.is_empty() {
+        let written = connection.execute(
+            "INSERT INTO copy_orders (id, created_at, updated_at, grand_total, customer_name, payment_method)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                 created_at = excluded.created_at,
+                 updated_at = excluded.updated_at,
+                 grand_total = excluded.grand_total,
+                 customer_name = excluded.customer_name,
+                 payment_method = excluded.payment_method
+             WHERE excluded.updated_at > copy_orders.updated_at",
+            params![
+                order.id,
+                order.created_at,
+                order.updated_at,
+                order.grand_total,
+                order.customer_name,
+                order.payment_method
+            ],
+        )?;
+        return Ok((written == 1).then_some(order.id));
+    }
+    if let Some((local_id, updated_at)) = version_by_uid(connection, uid)? {
+        if order.updated_at <= updated_at {
+            return Ok(None);
+        }
+        update_order(connection, local_id, order)?;
+        return Ok(Some(local_id));
+    }
+    match connection
+        .query_row(
+            "SELECT uid, updated_at FROM copy_orders WHERE id = ?1",
+            params![order.id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()?
+    {
+        // The phone restarted its auto-increment, so this id belongs to
+        // another order now: drop it together with its lines.
+        Some((other_uid, _)) if !other_uid.is_empty() => {
+            connection.execute(
+                "DELETE FROM copy_order_items WHERE order_id = ?1",
+                params![order.id],
+            )?;
+            connection.execute("DELETE FROM copy_orders WHERE id = ?1", params![order.id])?;
+        }
+        // A v1 row has no uid yet: adopt it so its id stays stable.
+        Some((_, updated_at)) => {
+            if order.updated_at <= updated_at {
+                return Ok(None);
+            }
+            connection.execute(
+                "UPDATE copy_orders SET uid = ?2 WHERE id = ?1",
+                params![order.id, uid],
+            )?;
+            update_order(connection, order.id, order)?;
+            return Ok(Some(order.id));
+        }
+        None => {}
+    }
+    connection.execute(
+        "INSERT INTO copy_orders (id, uid, created_at, updated_at, grand_total, customer_name, payment_method)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             order.id,
+            uid,
             order.created_at,
             order.updated_at,
             order.grand_total,
@@ -105,7 +186,58 @@ pub fn upsert_order(connection: &Connection, order: &SavedOrder) -> rusqlite::Re
             order.payment_method
         ],
     )?;
-    Ok(written == 1)
+    Ok(Some(order.id))
+}
+
+fn version_by_uid(connection: &Connection, uid: &str) -> rusqlite::Result<Option<(i64, i64)>> {
+    connection
+        .query_row(
+            "SELECT id, updated_at FROM copy_orders WHERE uid = ?1",
+            params![uid],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+}
+
+fn update_order(connection: &Connection, id: i64, order: &SavedOrder) -> rusqlite::Result<usize> {
+    connection.execute(
+        "UPDATE copy_orders SET
+             created_at = ?2,
+             updated_at = ?3,
+             grand_total = ?4,
+             customer_name = ?5,
+             payment_method = ?6
+         WHERE id = ?1",
+        params![
+            id,
+            order.created_at,
+            order.updated_at,
+            order.grand_total,
+            order.customer_name,
+            order.payment_method
+        ],
+    )
+}
+
+/// Deletes the order with `uid` when it is older than the phone tombstone.
+///
+/// A tombstone only wins over a row that was updated before the delete; a
+/// newer local edit survives, matching the `newer` conflict policy. Returns
+/// how many orders were removed (0 or 1).
+pub fn delete_order_by_uid(
+    connection: &Connection,
+    uid: &str,
+    deleted_at: i64,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        "DELETE FROM copy_order_items WHERE order_id IN
+             (SELECT id FROM copy_orders WHERE uid = ?1 AND updated_at < ?2)",
+        params![uid, deleted_at],
+    )?;
+    connection.execute(
+        "DELETE FROM copy_orders WHERE uid = ?1 AND updated_at < ?2",
+        params![uid, deleted_at],
+    )
 }
 
 /// Replaces the items of `order_id`. Old lines are dropped first so a
@@ -288,6 +420,76 @@ mod tests {
         assert_eq!(orders(&connection).unwrap()[0].grand_total, 90_000);
     }
 
+    fn with_uid(id: i64, updated_at: i64, uid: &str) -> SavedOrder {
+        SavedOrder {
+            id,
+            created_at: 100,
+            updated_at,
+            grand_total: 90_000,
+            customer_name: format!("Pelanggan {uid}"),
+            payment_method: "Tunai".to_string(),
+        }
+    }
+
+    #[test]
+    fn the_same_uid_keeps_the_id_it_was_first_stored_with() {
+        let connection = memory();
+        // The phone reinstalled, so the same order arrives with a new id but
+        // the same uid. The copy must not grow a second row.
+        assert_eq!(
+            upsert_order_with_uid(&connection, &with_uid(7, 10, "u-1"), "u-1").unwrap(),
+            Some(7)
+        );
+        assert_eq!(
+            upsert_order_with_uid(&connection, &with_uid(12, 20, "u-1"), "u-1").unwrap(),
+            Some(7),
+            "the stored id stays stable"
+        );
+        let rows = orders(&connection).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 7);
+        assert_eq!(rows[0].updated_at, 20);
+    }
+
+    #[test]
+    fn a_reused_id_from_another_order_is_replaced_not_merged() {
+        let connection = memory();
+        upsert_order_with_uid(&connection, &with_uid(3, 10, "old"), "old").unwrap();
+        assert_eq!(
+            upsert_order_with_uid(&connection, &with_uid(3, 11, "new"), "new").unwrap(),
+            Some(3)
+        );
+        assert_eq!(orders(&connection).unwrap().len(), 1);
+        assert_eq!(
+            orders(&connection).unwrap()[0].customer_name,
+            "Pelanggan new"
+        );
+    }
+
+    #[test]
+    fn an_older_uid_copy_never_overwrites() {
+        let connection = memory();
+        upsert_order_with_uid(&connection, &with_uid(1, 20, "u-1"), "u-1").unwrap();
+        assert_eq!(
+            upsert_order_with_uid(&connection, &with_uid(1, 10, "u-1"), "u-1").unwrap(),
+            None
+        );
+        assert_eq!(orders(&connection).unwrap()[0].updated_at, 20);
+    }
+
+    #[test]
+    fn an_order_is_deleted_only_by_a_newer_tombstone() {
+        let connection = memory();
+        upsert_order_with_uid(&connection, &with_uid(1, 500, "u-1"), "u-1").unwrap();
+
+        // A delete older than the last edit loses.
+        assert_eq!(delete_order_by_uid(&connection, "u-1", 400).unwrap(), 0);
+        assert_eq!(orders(&connection).unwrap().len(), 1);
+
+        assert_eq!(delete_order_by_uid(&connection, "u-1", 600).unwrap(), 1);
+        assert!(orders(&connection).unwrap().is_empty());
+    }
+
     #[test]
     fn sync_state_round_trips() {
         let connection = memory();
@@ -301,6 +503,48 @@ mod tests {
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("shopyoo-copy-{}-{name}.sqlite", std::process::id()))
+    }
+
+    #[test]
+    fn an_old_v2_copy_is_upgraded_and_keeps_its_rows() {
+        let path = temp_path("v2-upgrade");
+        {
+            // A v2 file from the previous build: no `uid` column.
+            let old = Connection::open(&path).unwrap();
+            old.execute_batch(
+                "CREATE TABLE copy_orders (
+                     id INTEGER PRIMARY KEY NOT NULL,
+                     created_at INTEGER NOT NULL,
+                     updated_at INTEGER NOT NULL,
+                     grand_total INTEGER NOT NULL,
+                     customer_name TEXT NOT NULL,
+                     payment_method TEXT NOT NULL
+                 );
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+            old.execute(
+                "INSERT INTO copy_orders VALUES (1, 100, 10, 90000, 'Ani', 'Tunai')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let connection = open(&path).unwrap();
+        let version: i32 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(orders(&connection).unwrap().len(), 1);
+
+        // The old row adopts the uid of the first v2 file that mentions it.
+        assert_eq!(
+            upsert_order_with_uid(&connection, &with_uid(1, 20, "u-1"), "u-1").unwrap(),
+            Some(1)
+        );
+        assert_eq!(orders(&connection).unwrap()[0].updated_at, 20);
+        drop(connection);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

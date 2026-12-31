@@ -17,6 +17,16 @@ use sha2::{Digest, Sha256};
 /// [`ParsedExport::ignored`] instead of failing the file.
 pub const FORMAT_VERSION: u32 = 3;
 
+/// One `{"type":"tombstone",...}` line: a row the phone deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TombstoneRow {
+    pub table: String,
+    pub key: String,
+    pub deleted_at: i64,
+    #[serde(default)]
+    pub device_id: String,
+}
+
 /// One failure while reading an exchange file, safe to show in the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferError {
@@ -59,6 +69,9 @@ pub struct MetaLine {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OrderRow {
     pub id: i64,
+    /// Phone-wide identity; empty in v1 files.
+    #[serde(default)]
+    pub uid: String,
     pub created_at: i64,
     pub updated_at: i64,
     pub grand_total: i64,
@@ -119,6 +132,8 @@ pub struct ParsedExport {
     pub store: Option<serde_json::Value>,
     pub catalog: Vec<serde_json::Value>,
     pub payment_methods: Vec<serde_json::Value>,
+    /// Orders the phone deleted; applied after the upserts.
+    pub tombstones: Vec<TombstoneRow>,
     /// Lines of a type this build does not know.
     pub ignored: usize,
 }
@@ -247,6 +262,38 @@ pub fn parse_export(text: &str) -> Result<ParsedExport, TransferError> {
                     })?
                     .row,
             ),
+            "tombstone" => {
+                let tombstone = serde_json::from_str::<TombstoneRow>(line).map_err(|error| {
+                    TransferError::MalformedRow {
+                        line: line_number,
+                        reason: error.to_string(),
+                    }
+                })?;
+                // Same closed set as `report-engine`: a typo in the table name
+                // must fail the file instead of silently deleting nothing.
+                if !matches!(
+                    tombstone.table.as_str(),
+                    "orders" | "purchases" | "catalog" | "payment_methods" | "store"
+                ) {
+                    return Err(TransferError::MalformedRow {
+                        line: line_number,
+                        reason: format!("tabel tombstone tidak dikenal: {}", tombstone.table),
+                    });
+                }
+                if tombstone.key.trim().is_empty() {
+                    return Err(TransferError::MalformedRow {
+                        line: line_number,
+                        reason: "kunci tombstone kosong".to_string(),
+                    });
+                }
+                if tombstone.deleted_at <= 0 {
+                    return Err(TransferError::MalformedRow {
+                        line: line_number,
+                        reason: "deleted_at tombstone tidak valid".to_string(),
+                    });
+                }
+                parsed.tombstones.push(tombstone);
+            }
             "payment_method" => parsed.payment_methods.push(
                 serde_json::from_str::<HoldsRow>(line)
                     .map_err(|error| TransferError::MalformedRow {
@@ -361,8 +408,13 @@ mod tests {
         // Store and catalog rows are kept as raw JSON for the report views.
         assert!(parsed.store.is_some());
         assert_eq!(parsed.catalog.len(), 1);
-        // Purchase, tombstone, and camera rows are counted, not rejected.
-        assert_eq!(parsed.ignored, 3, "ignored lines: {}", parsed.ignored);
+        // Purchases and camera rows are counted, not rejected; the tombstone
+        // is kept so a delete can reach the local copy.
+        assert_eq!(parsed.ignored, 2, "ignored lines: {}", parsed.ignored);
+        assert_eq!(parsed.tombstones.len(), 1);
+        assert_eq!(parsed.tombstones[0].table, "catalog");
+        assert_eq!(parsed.tombstones[0].key, "p9");
+        assert_eq!(parsed.tombstones[0].deleted_at, 950);
     }
 
     /// v2 files (uid/updated_by, no purchases) must keep working.
@@ -391,7 +443,7 @@ mod tests {
         "\n",
         r#"{"type":"purchase","row":{"id":1,"uid":"pu-1","supplier":"Pasar","total":50000,"created_at":900,"updated_at":900,"device_id":"android-b"},"items":[]}"#,
         "\n",
-        r#"{"type":"tombstone","table":"catalog_products","key":"p9","deleted_at":950,"device_id":"android-b"}"#,
+        r#"{"type":"tombstone","table":"catalog","key":"p9","deleted_at":950,"device_id":"android-b"}"#,
         "\n",
         r#"{"type":"camera_profile","row":{"id":"cam1","label":"CCTV"}}"#,
     );

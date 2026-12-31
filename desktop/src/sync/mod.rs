@@ -17,12 +17,15 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(60);
 pub struct SyncOutcome {
     pub written: usize,
     pub skipped: usize,
+    /// Orders removed because the phone sent a newer tombstone.
+    pub deleted: usize,
 }
 
 /// Pulls `/v1/export`, parses it, and upserts every order.
 ///
 /// A malformed or foreign file writes nothing: parsing finishes before the
-/// first upsert.
+/// first upsert. Tombstones are applied last, so a file that carries both a
+/// row and its delete ends with the row gone, exactly like the phone.
 pub fn pull_once(
     connection: &rusqlite::Connection,
     client: &ReportClient,
@@ -56,17 +59,34 @@ pub fn pull_once(
             customer_name: row.customer_name.clone(),
             payment_method: row.payment_method.clone(),
         };
-        match store::upsert_order(connection, &saved) {
-            Ok(true) => {
+        match store::upsert_order_with_uid(connection, &saved, &row.uid) {
+            Ok(Some(local_id)) => {
+                // Items belong to the id the copy already had, which may
+                // differ from the phone id after a reinstall.
                 if let Some(items) = items_by_order.get(&row.id) {
-                    store::replace_items(connection, row.id, items)
+                    let mut local_items = items.clone();
+                    for item in &mut local_items {
+                        item.order_id = local_id;
+                    }
+                    store::replace_items(connection, local_id, &local_items)
                         .map_err(|error| error.to_string())?;
                 }
                 outcome.written += 1;
             }
-            Ok(false) => outcome.skipped += 1,
+            Ok(None) => outcome.skipped += 1,
             Err(error) => return Err(error.to_string()),
         }
+    }
+    for tombstone in &parsed.tombstones {
+        if tombstone.table != "orders" {
+            // Purchases, catalog, payment methods, and the store row are not
+            // part of the desktop copy yet; counting them would report a
+            // delete that never happened.
+            continue;
+        }
+        let removed = store::delete_order_by_uid(connection, &tombstone.key, tombstone.deleted_at)
+            .map_err(|error| error.to_string())?;
+        outcome.deleted += removed;
     }
     store::save_sync_state(connection, source, now_millis, None)
         .map_err(|error| error.to_string())?;
@@ -113,6 +133,7 @@ mod tests {
             .execute_batch(
                 "CREATE TABLE copy_orders (
                      id INTEGER PRIMARY KEY NOT NULL,
+                     uid TEXT NOT NULL DEFAULT '',
                      created_at INTEGER NOT NULL,
                      updated_at INTEGER NOT NULL,
                      grand_total INTEGER NOT NULL,
@@ -142,7 +163,8 @@ mod tests {
             pull_once(&connection, &client, "SM-A176B", 1_000).unwrap(),
             SyncOutcome {
                 written: 1,
-                skipped: 0
+                skipped: 0,
+                deleted: 0
             }
         );
         server.join().unwrap();
@@ -153,7 +175,8 @@ mod tests {
             pull_once(&connection, &client, "SM-A176B", 2_000).unwrap(),
             SyncOutcome {
                 written: 0,
-                skipped: 1
+                skipped: 1,
+                deleted: 0
             }
         );
         server.join().unwrap();
@@ -162,6 +185,134 @@ mod tests {
         assert_eq!(
             store::sync_state(&connection).unwrap(),
             Some(("SM-A176B".to_string(), 2_000, None))
+        );
+    }
+
+    fn items_table(connection: &rusqlite::Connection) {
+        connection
+            .execute_batch(
+                "CREATE TABLE copy_order_items (
+                     order_id INTEGER NOT NULL,
+                     id INTEGER NOT NULL,
+                     product_id TEXT NOT NULL,
+                     name TEXT NOT NULL,
+                     price INTEGER NOT NULL,
+                     qty INTEGER NOT NULL,
+                     PRIMARY KEY (order_id, id)
+                 );",
+            )
+            .unwrap();
+    }
+
+    fn v3_order(uid: &str, updated_at: i64) -> String {
+        format!(
+            r#"{{"type":"order","row":{{"id":5,"uid":"{uid}","customer_name":"Ani","payment_method":"Tunai","grand_total":90000,"created_at":100,"updated_at":{updated_at},"device_id":"android-b"}},"items":[{{"id":51,"product_id":"p1","name":"Pempek bulat","price":80000,"qty":1}}]}}"#
+        )
+    }
+
+    fn v3_export(body: &str) -> String {
+        let meta = r#"{"type":"meta","format":"shop-yoo-data","version":3,"db_schema":19,"exported_at":"2026-12-31T02:00:00Z","device_id":"android-b"}"#;
+        let content = format!(
+            "{meta}
+{body}
+"
+        );
+        format!(
+            "{content}{{\"type\":\"footer\",\"lines\":9,\"sha256\":\"{}\"}}
+",
+            checksum(&content)
+        )
+    }
+
+    #[test]
+    fn an_order_deleted_on_the_phone_leaves_the_copy_without_its_items() {
+        let connection = memory();
+        items_table(&connection);
+
+        let (port, server) = serve(v3_export(&format!(
+            "{}
+",
+            v3_order("u-1", 500)
+        )));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        assert_eq!(
+            pull_once(&connection, &client, "HP", 1_000)
+                .unwrap()
+                .written,
+            1
+        );
+        server.join().unwrap();
+        assert_eq!(
+            store::items_between(&connection, 0, 10_000).unwrap().len(),
+            1
+        );
+
+        let tombstone = r#"{"type":"tombstone","table":"orders","key":"u-1","deleted_at":600,"device_id":"android-b"}"#;
+        let (port, server) = serve(v3_export(tombstone));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        let outcome = pull_once(&connection, &client, "HP", 2_000).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(outcome.deleted, 1);
+        assert!(store::orders(&connection).unwrap().is_empty());
+        assert!(store::items_between(&connection, 0, 10_000)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_tombstone_older_than_the_last_edit_keeps_the_order() {
+        let connection = memory();
+        items_table(&connection);
+
+        let (port, server) = serve(v3_export(&format!(
+            "{}
+",
+            v3_order("u-1", 900)
+        )));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        pull_once(&connection, &client, "HP", 1_000).unwrap();
+        server.join().unwrap();
+
+        let tombstone = r#"{"type":"tombstone","table":"orders","key":"u-1","deleted_at":600,"device_id":"android-b"}"#;
+        let (port, server) = serve(v3_export(tombstone));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        let outcome = pull_once(&connection, &client, "HP", 2_000).unwrap();
+        server.join().unwrap();
+
+        assert_eq!(outcome.deleted, 0);
+        assert_eq!(store::orders(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_reinstalled_phone_updates_the_same_order_instead_of_duplicating_it() {
+        let connection = memory();
+        items_table(&connection);
+
+        let first = v3_order("u-1", 500);
+        let (port, server) = serve(v3_export(&format!(
+            "{first}
+"
+        )));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        pull_once(&connection, &client, "HP", 1_000).unwrap();
+        server.join().unwrap();
+
+        let renumbered = v3_order("u-1", 700).replace(r#""id":5"#, r#""id":31"#);
+        let (port, server) = serve(v3_export(&format!(
+            "{renumbered}
+"
+        )));
+        let client = ReportClient::new("127.0.0.1", port, "tok".to_string());
+        pull_once(&connection, &client, "HP", 2_000).unwrap();
+        server.join().unwrap();
+
+        let rows = store::orders(&connection).unwrap();
+        assert_eq!(rows.len(), 1, "the uid, not the phone id, is the key");
+        assert_eq!(rows[0].updated_at, 700);
+        assert_eq!(
+            store::items_between(&connection, 0, 10_000).unwrap().len(),
+            1
         );
     }
 
@@ -223,7 +374,8 @@ mod tests {
             pull_once(&connection, &client, "HP", 2_000).unwrap(),
             SyncOutcome {
                 written: 2,
-                skipped: 1
+                skipped: 1,
+                deleted: 0
             }
         );
         server.join().unwrap();
@@ -275,7 +427,8 @@ mod tests {
             pull_once(&connection, &client, "HP", 1_000).unwrap(),
             SyncOutcome {
                 written: 2,
-                skipped: 0
+                skipped: 0,
+                deleted: 0
             }
         );
         server.join().unwrap();

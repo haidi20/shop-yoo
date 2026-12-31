@@ -334,6 +334,28 @@ desktop/
     store_upsert.rs
 ```
 
+### 13.2a Status salinan lokal (2026-12-31)
+
+- Skema salinan naik ke **v3**: `copy_orders.uid` menyimpan identitas order
+  milik HP, dengan indeks unik parsial untuk `uid` tidak kosong. Kunci upsert
+  adalah `uid`, bukan `id` lokal: nomor `id` HP bisa berubah setelah
+  reinstall, sedangkan order yang sama tidak boleh menjadi dua baris.
+  Migrasi v2 -> v3 menambah kolom lewat `ALTER TABLE` dan mempertahankan baris
+  lama (lalu mengadopsi `uid` saat file berikutnya menyebutkannya).
+- Baris `tombstone` dari file v3 sekarang **diterapkan**: order dengan `uid`
+  tersebut dihapus beserta itemnya bila `deleted_at` lebih baru dari
+  `updated_at` lokal. Tombstone yang lebih tua kalah, mengikuti kebijakan
+  `newer`. Tabel lain (purchases, catalog, payment_methods, store) belum
+  disalin desktop, jadi tombstone-nya diabaikan tanpa dilaporkan sebagai
+  penghapusan.
+- `SyncOutcome.deleted` melaporkan jumlah order yang dihapus; layar
+  menampilkan "x dihapus" hanya bila ada.
+- Test: 13 unit `store` (termasuk migrasi v2, uid stabil, benturan id, tombstone
+  basi/baru) dan 7 `sync` (tombstone menghapus, tombstone basi tidak, reinstall
+  tidak menggandakan, item ikut terhapus). Gate 2026-12-31: `cargo test` 84
+  lib + 2 integrasi hijau, `cargo clippy --all-targets -D warnings` bersih.
+- Belum: desktop tetap pembaca satu arah; tidak ada unggahan balik ke HP.
+
 ### 13.3 Kotlin HP (tree utama, `main`)
 
 ```text

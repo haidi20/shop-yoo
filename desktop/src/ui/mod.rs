@@ -745,10 +745,17 @@ impl DesktopApp {
                     .ok()
                     .flatten()
                     .map(|(source, at, _)| format!("{source} · {at}"));
-                self.status = format!(
-                    "Tersinkron: {} baru, {} dilewati",
-                    outcome.written, outcome.skipped
-                );
+                self.status = if outcome.deleted > 0 {
+                    format!(
+                        "Tersinkron: {} baru, {} diperbarui, {} dihapus",
+                        outcome.written, outcome.skipped, outcome.deleted
+                    )
+                } else {
+                    format!(
+                        "Tersinkron: {} baru, {} dilewati",
+                        outcome.written, outcome.skipped
+                    )
+                };
                 drop(connection);
                 self.refresh_reports(true);
             }
