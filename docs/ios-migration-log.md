@@ -925,3 +925,64 @@ cd ../android
 - Transfer dua perangkat fisik (Android↔Android, Android↔iOS, iOS↔iOS) belum
   diverifikasi.
 - Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`), belum peer upsert.
+
+## Tahap 2b lanjutan — Layar "Pindahkan data" di iOS (selesai 2026-12-31)
+
+Sampai titik ini pengirim dan penerima iOS hanya ada sebagai kode dan test;
+belum ada jalan dari UI. Ronde ini memasang layarnya di shell iOS.
+
+### Yang ditambah
+
+- `feature/order/src/iosMain/.../ui/LanTransferRoute.ios.kt`: shell iOS untuk
+  layar yang sama dengan Android. Seam platform yang berbeda hanya discovery
+  (`IosLanDiscovery` + Bonjour), penulis ekspor (`IosLanExportWriter`),
+  engine impor (`IosTransferEngine`), dan cache
+  (`NSTemporaryDirectory()/lan-out`, `.../lan-in`). Aturan tombol, kode
+  pairing, kebijakan konflik, dan "Timpa" identik karena layoutnya
+  `LanTransferScreen` di `commonMain`.
+- `IosLanDiscovery.localIpv4()`: alamat manual dari `getifaddrs`, memilih
+  `en0` lebih dulu dan melewati `lo0`. Nilainya hanya untuk ditampilkan;
+  Bonjour yang menemukan penerima.
+- `IosDeviceId`: id per-install di `NSUserDefaults`, dipakai sebagai
+  `device_id` setiap baris ekspor. Tanpa ini tie-break LWW jatuh ke string
+  kosong.
+- `Phase0SpikeScreen` menerima `onOpenTransfer` (null = shell belum punya
+  layar itu), dan `MainViewController` sekarang memanggil `IosAppRoot`:
+  tombol "Pindahkan data" membuka `TransferShell`, yang membuka DB Room
+  produksi sekali, menyusun `ReportTransferRepository` + `IosTransferEngine`
+  + `TransferWriter`, lalu menutup DB saat layar ditinggalkan.
+- `ReplaceAllImportDialog` dipindah ke `commonMain`, jadi Android dan iOS
+  menanyakan konfirmasi "Timpa" dengan kalimat yang sama.
+- `android/shared` sekarang bergantung pada `:feature:order`; framework iOS
+  tetap satu, hanya isinya bertambah.
+- `IosDeviceIdTest`: id stabil antar-baca dan berubah setelah store dibersihkan
+  (reinstall tidak boleh memakai id lama); `localIpv4()` hanya boleh null atau
+  dotted quad.
+
+### Verifikasi
+
+```bash
+cd android
+./gradlew :feature:order:iosSimulatorArm64Test   # 261 test, 0 gagal
+./gradlew :feature:order:testDebugUnitTest       # 517 test
+./gradlew :app:testDebugUnitTest                 # 425 test
+./gradlew :app:lintDebug                         # 0 error
+./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+
+cd ../iosApp
+xcodebuild test -project ShopYoo.xcodeproj -scheme ShopYoo \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath build/DerivedData              # 12 test, 0 gagal
+```
+
+Aplikasi juga dipasang dan diluncurkan di simulator (`simctl install/launch`),
+tetap hidup setelah 10 detik dan tidak menghasilkan laporan crash baru.
+
+### Sisa pekerjaan
+
+- Layar order/katalog/laporan lain belum pindah ke `commonMain`, jadi iOS baru
+  bisa mengirim dan menerima; membuat order dari iOS belum ada.
+- Transfer dua perangkat fisik (Android↔iOS) belum diverifikasi; simulator
+  hanya membuktikan kode, bukan radio Wi-Fi dan Bonjour di jaringan nyata.
+- `TransferShell` membuka DB di composition; saat layar order lain masuk,
+  container bersama (Tahap 4) harus menggantikannya.

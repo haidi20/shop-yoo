@@ -445,11 +445,20 @@ Sudah selesai:
   hari 2 diganti, hari 3 disisipkan, total tiga order. Test ini juga
   memastikan salinan `openImportBytes` dihapus saat sesi ditutup.
 
+- **Layar iOS sudah terpasang**: `LanTransferRoute.ios.kt` memakai layout
+  `LanTransferScreen` yang sama, `IosLanDiscovery` untuk Bonjour + alamat
+  manual (`getifaddrs`), `IosDeviceId` di `NSUserDefaults`, dan
+  `NSTemporaryDirectory()` untuk kedua cache. Shell iOS
+  (`Phase0SpikeScreen` -> `IosAppRoot` -> `TransferShell`) membuka DB Room
+  produksi dan menyusun repository/engine/writer; `android/shared` sekarang
+  bergantung pada `:feature:order`. Dialog konfirmasi "Timpa" dipindah ke
+  `commonMain` supaya kalimatnya sama di kedua platform.
+
 Belum selesai:
 
-- Layar "Pindahkan data" di iOS belum di-wire ke Compose (Tahap 3-6 migrasi),
-  jadi fitur ini belum bisa dipakai dari UI iOS walau writer, engine, dan
-  server sudah teruji di simulator.
+- Layar order/katalog/laporan lain belum pindah ke `commonMain` (Tahap 3),
+  jadi dari iOS baru "Pindahkan data" yang bisa dipakai; membuat order di iOS
+  belum ada.
 - Transfer dua perangkat nyata (Android↔Android, Android↔iOS, iOS↔iOS) tetap
   **belum diverifikasi**.
 - Desktop tetap pembaca read-only (`FORMAT_VERSION = 1`); belum peer upsert.
