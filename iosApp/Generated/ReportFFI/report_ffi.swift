@@ -3101,7 +3101,7 @@ public struct TransferStoreSettings: Equatable, Hashable {
      */
     public var timeZone: String
     /**
-     * PNG logo bytes, only when exported.
+     * PNG logo bytes, only when exported, base64 in JSON.
      */
     public var logo: Data?
     /**
@@ -3142,7 +3142,7 @@ public struct TransferStoreSettings: Equatable, Hashable {
          * IANA zone.
          */timeZone: String, 
         /**
-         * PNG logo bytes, only when exported.
+         * PNG logo bytes, only when exported, base64 in JSON.
          */logo: Data?, 
         /**
          * Whether the logo is printed.

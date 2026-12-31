@@ -1431,3 +1431,25 @@ find iosApp/build/ReportFFI/ReportFFI.xcframework -maxdepth 1 -mindepth 1 -type 
 
 Belum terverifikasi: `archive`/export IPA memakai xcframework ini (menunggu
 signing).
+
+## 2026-12-31 — Bindings Swift diregenerasi lewat skrip
+
+`report_ffi.swift` di-commit karena Xcode mengompilasinya sebagai sumber, dan
+tidak ada yang memaksa file itu ikut berubah saat `report-ffi` berubah.
+`tools/ios-build/generate-bindings.sh` menutup celah itu: ia menjalankan
+`uniffi-bindgen` dari `rust-core/` (generator memanggil `cargo metadata` di
+direktori kerja, bukan memakai `--manifest-path`), menulis ke
+`iosApp/Generated/ReportFFI`, dan mencetak apakah hash file berubah.
+
+Dijalankan sekarang, binding memang tertinggal: dua komentar
+`TransferStoreSettings.logo` masih berbunyi "only when exported" sementara
+sumber Rust sudah "only when exported, base64 in JSON". Tidak ada perubahan
+API, tetapi ini bukti bahwa file bisa menyimpang tanpa disadari.
+
+### Verifikasi
+
+```bash
+tools/ios-build/build-report-ffi.sh      # staticlib simulator
+tools/ios-build/generate-bindings.sh     # "Binding Swift diperbarui"
+git diff iosApp/Generated/ReportFFI/     # hanya dua komentar
+```

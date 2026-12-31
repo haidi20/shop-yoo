@@ -478,8 +478,13 @@ skenario batal/izin ditolak aman.
       `iosApp/build/ReportFFI/ReportFFI.xcframework` dengan slice `ios-arm64`
       dan `ios-arm64-simulator`; aplikasi tetap menautkan staticlib lewat build
       phase, xcframework dipakai untuk archive/distribusi.
-- [ ] Generate binding Swift dengan `uniffi-bindgen` 0.32.2, masukkan ke
-      target Xcode, dan hubungkan framework ke `iosApp`.
+- [x] Generate binding Swift dengan `uniffi-bindgen` 0.32.2, masukkan ke
+      target Xcode, dan hubungkan framework ke `iosApp`. Bukti 2026-12-31:
+      `Generated/ReportFFI/report_ffi.swift` adalah hasil generator (target
+      `ShopYoo` mengompilasinya bersama shell), `uniffi-bindgen` dijalankan
+      lewat `tools/ios-build/generate-bindings.sh`; jalankan ulang setiap
+      `report-ffi` berubah. Binding yang ter-commit ternyata tertinggal dua
+      baris komentar dari sumber Rust dan diperbarui di task ini.
 - [x] Implementasikan `ReportEngine`/`TransferEngine` iOS di `iosMain`;
       versi sekarang memakai ABI C tetap + JSON di `report-ffi` (bukan binding
       Swift) karena Kotlin/Native tidak bisa membaca `RustBuffer` UniFFI.
