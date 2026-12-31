@@ -486,9 +486,13 @@ skenario batal/izin ditolak aman.
 
 ### Tahap 6 — Rust laporan dan transfer di iOS (3–5 hari)
 
-- [ ] Buat crate baru `rust-core/report-ffi` yang hanya mengekspor
+- [x] Buat crate baru `rust-core/report-ffi` yang hanya mengekspor
       `report-engine` lewat UniFFI (tanpa `ai-engine`, `stream-engine`,
-      `spatial-engine`). Alternatif: feature `report` di `core-ffi`.
+      `spatial-engine`). Alternatif: feature `report` di `core-ffi`. Bukti
+      2026-12-31: `cargo tree -p report-ffi -e normal --depth 1` hanya
+      memuat `report-engine`, `serde`, `serde_json`, `thiserror`, `uniffi`
+      0.32.2; `cargo build -p report-ffi --release` hijau. Bindings Swift
+      dibuat dari crate ini, sementara `core-ffi` tetap Android-only.
 - [x] Build staticlib untuk `aarch64-apple-ios` (device) dan
       `aarch64-apple-ios-sim` (simulator), lalu gabungkan menjadi
       `ReportFFI.xcframework` (`xcodebuild -create-xcframework`). Bukti
