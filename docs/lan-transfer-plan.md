@@ -188,6 +188,10 @@ Aturan NSD:
   dipakai jalur impor file, sehingga satu batas berlaku untuk dua jalur.
 - Opsi "hanya periode ini" mengekspor periode yang sedang tampil di Laporan
   (`export_data` dengan `TransferExportRequest.period`), bukan seluruh DB.
+  Berkas periode **tidak membawa tombstone**: tombstone hanya menyebut kunci
+  yang dihapus tanpa tanggal baris, jadi meneruskan semua penghapusan lama
+  akan membuat kiriman "hari ini" menghapus data bulan lalu di penerima.
+  Tombstone tetap ikut pada snapshot penuh (`export_changes(since = 0)`).
 - Versi skema DB penerima harus >= `dbSchema` di header; bila penerima lebih
   lama, impor ditolak dengan pesan "Perbarui aplikasi penerima dulu".
   `MAX_SCHEMA` di `report-engine` saat ini 19 dan tidak berubah oleh fitur ini.

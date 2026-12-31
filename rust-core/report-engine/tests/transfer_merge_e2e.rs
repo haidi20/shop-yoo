@@ -649,6 +649,56 @@ fn a_payment_method_added_on_both_phones_does_not_duplicate() {
     assert_eq!(ids, vec!["pay_a".to_string()], "one method, not two");
 }
 
+/// A period export is a share of one window, so it must not delete older rows.
+#[test]
+fn a_period_export_carries_no_tombstones() {
+    let source = Fixture::new("period-no-tombstone");
+    source.insert_order("a1", NOW, NOW, "android-a", 10_000, 1);
+    source
+        .connect()
+        .execute(
+            "INSERT INTO sync_tombstones (table_name, row_key, deleted_at, device_id)
+             VALUES ('orders', 'old-uid', 1_600_000_000_000, 'android-a')",
+            [],
+        )
+        .expect("tombstone");
+
+    let mut out = Vec::new();
+    export_data(
+        &ExportOptions {
+            db_path: source.path(),
+            period: ReportPeriod {
+                preset: ReportPreset::Today,
+                start_epoch_day: None,
+                end_epoch_day: None,
+                zone_id: "Asia/Makassar".to_string(),
+                now_millis: NOW,
+            },
+            hidden_product_ids: Vec::new(),
+            jsonl: true,
+            include_logo: false,
+            include_device_settings: false,
+            include_camera_config: false,
+            app_version: "test".to_string(),
+            now_millis: NOW,
+            device_id: "android-a".to_string(),
+        },
+        &mut out,
+        &CancelToken::new(),
+    )
+    .expect("period export");
+
+    let text = String::from_utf8(out).expect("utf8");
+    assert!(
+        !text.contains("\"type\":\"tombstone\""),
+        "a \"today only\" file must not delete older rows on the receiver"
+    );
+    assert!(
+        text.contains("\"type\":\"order\""),
+        "the row itself still travels"
+    );
+}
+
 #[test]
 fn a_round_trip_keeps_both_devices_identical() {
     let android = Fixture::new("android-round");

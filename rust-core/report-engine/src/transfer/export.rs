@@ -79,11 +79,12 @@ pub fn export_data(
     } else {
         (Vec::new(), Vec::new())
     };
-    let tombstones = if sync {
-        read_tombstones(&connection, 0, "")?
-    } else {
-        Vec::new()
-    };
+    // A period export is a share of one window, not a sync: it carries no
+    // tombstone. A tombstone says "delete this key" without saying when the
+    // row was created, so shipping every deletion ever made would let a
+    // "today only" file wipe last month's rows on the receiver. The full
+    // snapshot path (`export_changes` with `since == 0`) still carries them.
+    let tombstones = Vec::new();
     write_jsonl(
         out,
         options,
