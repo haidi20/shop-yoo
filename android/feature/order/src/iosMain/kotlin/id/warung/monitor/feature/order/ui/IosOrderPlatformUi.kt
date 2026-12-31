@@ -68,9 +68,9 @@ class IosOrderPlatformUi : OrderPlatformUi {
         LanTransferRoute(
             repository = args.repository,
             dbPath = args.dbPath,
+            exportRequest = args.exportRequest,
             deviceId = args.deviceId,
             storeName = args.storeName,
-            zoneId = "Asia/Makassar",
             appVersion = args.appVersion,
             darkTheme = args.darkTheme,
             onBack = args.onBack,

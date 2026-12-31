@@ -52,9 +52,16 @@ import platform.UIKit.UIDevice
 fun LanTransferRoute(
     repository: ReportTransferRepository?,
     dbPath: String?,
+    /**
+     * The export request of the screen the cashier came from.
+     *
+     * Shared with Android: the zone, format, and "hanya periode ini" window
+     * are the shell's decision, so both platforms send the same file for the
+     * same period instead of this route inventing "today".
+     */
+    exportRequest: () -> TransferExportRequest?,
     deviceId: suspend () -> String,
     storeName: String,
-    zoneId: String,
     appVersion: String,
     darkTheme: Boolean = true,
     onBack: () -> Unit,
@@ -75,7 +82,7 @@ fun LanTransferRoute(
             LanSendController(
                 repository = it,
                 cacheDir = kotlinx.io.files.Path(cacheRoot, "lan-out"),
-                exportRequest = { exportRequest(dbPath, zoneId, appVersion) },
+                exportRequest = exportRequest,
                 deviceId = deviceId,
                 exportWriter = IosLanExportWriter(),
             )
@@ -310,25 +317,6 @@ fun LanTransferRoute(
             onDismiss = { confirmReplace = false },
         )
     }
-}
-
-private fun exportRequest(
-    dbPath: String?,
-    zoneId: String,
-    appVersion: String,
-): TransferExportRequest? {
-    if (dbPath == null) return null
-    val now = nowMillis()
-    return TransferExportRequest(
-        dbPath = dbPath,
-        period = ReportPeriod(
-            preset = ReportPreset.Today,
-            zoneId = zoneId,
-            nowMillis = now,
-        ),
-        appVersion = appVersion,
-        nowMillis = now,
-    )
 }
 
 /** `NSNetService` accepts the full UUID text; the hex form keeps the TXT short. */
