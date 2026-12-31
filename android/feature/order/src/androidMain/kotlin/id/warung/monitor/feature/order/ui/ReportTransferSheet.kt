@@ -112,7 +112,7 @@ sealed interface ImportUiState {
 val ImportUiState.Importing.fraction: Float?
     get() = if (planned > 0) (written.toFloat() / planned).coerceIn(0f, 1f) else null
 
-/** Confirmation word required by the "Ganti semua" policy. */
+/** Confirmation word required by the [TransferConflictPolicy.ReplaceAll] policy. */
 const val REPLACE_ALL_CONFIRMATION: String = "GANTI"
 
 /** Chip label of the canonical backup format, spelled out as JSON Lines. */
@@ -568,7 +568,7 @@ private fun ImportPreviewContent(
             onClick = { onPolicyChange(TransferConflictPolicy.UpdateIfNewer) },
         )
         PolicyRow(
-            label = "Ganti semua",
+            label = "Timpa dengan isi file",
             tag = "import-policy-replace",
             selected = state.policy == TransferConflictPolicy.ReplaceAll,
             enabled = !state.policyBusy,
@@ -578,8 +578,10 @@ private fun ImportPreviewContent(
     }
     if (state.policy == TransferConflictPolicy.ReplaceAll) {
         Hint(
-            text = "Untuk restore ke data kosong. Ketik $REPLACE_ALL_CONFIRMATION untuk " +
-                "mengizinkan, dan seluruh import berjalan dalam satu transaksi.",
+            text = "Baris yang ada di file menimpa punya HP ini tanpa melihat tanggal, " +
+                "termasuk yang lebih baru; data lain di HP ini tetap. Ketik " +
+                "$REPLACE_ALL_CONFIRMATION untuk mengizinkan, dan seluruh import berjalan " +
+                "dalam satu transaksi.",
             colors = colors,
         )
         TextField(

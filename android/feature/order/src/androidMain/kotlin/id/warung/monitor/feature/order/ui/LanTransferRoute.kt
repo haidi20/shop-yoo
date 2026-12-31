@@ -361,7 +361,7 @@ fun LanTransferRoute(
     }
 }
 
-/** Confirms the destructive "Ganti semua" import before it runs. */
+/** Confirms the `ReplaceAll` import, which ignores the local timestamps. */
 @Composable
 private fun ReplaceAllDialog(
     darkTheme: Boolean,
@@ -374,11 +374,12 @@ private fun ReplaceAllDialog(
         containerColor = colors.card,
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
-        title = { androidx.compose.material3.Text("Ganti semua data?") },
+        title = { androidx.compose.material3.Text("Timpa dengan kiriman?") },
         text = {
             androidx.compose.material3.Text(
-                "Data pesanan, katalog, dan pembelian di HP ini yang tidak ada di kiriman " +
-                    "akan dihapus. Tindakan ini tidak bisa dibatalkan.",
+                "Baris pesanan, katalog, dan pembelian yang ada di kiriman akan menimpa " +
+                    "punya HP ini, termasuk yang lebih baru. Data lain di HP ini tetap, " +
+                    "tidak ada yang dihapus. Tindakan ini tidak bisa dibatalkan.",
             )
         },
         confirmButton = {
@@ -389,7 +390,7 @@ private fun ReplaceAllDialog(
                     containerColor = Color(0xFFD32F2F),
                     contentColor = Color.White,
                 ),
-            ) { androidx.compose.material3.Text("Ganti semua") }
+            ) { androidx.compose.material3.Text("Timpa") }
         },
         dismissButton = {
             androidx.compose.material3.TextButton(

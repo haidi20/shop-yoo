@@ -465,7 +465,7 @@ private fun PolicyChooser(
     val choices = listOf(
         TransferConflictPolicy.UpdateIfNewer to "Pakai yang lebih baru (disarankan)",
         TransferConflictPolicy.SkipExisting to "Pertahankan data di HP ini",
-        TransferConflictPolicy.ReplaceAll to "Ganti semua data dengan kiriman",
+        TransferConflictPolicy.ReplaceAll to "Timpa baris yang ada dengan kiriman",
     )
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.card),
@@ -489,7 +489,13 @@ private fun PolicyChooser(
         }
     }
     if (policy == TransferConflictPolicy.ReplaceAll) {
-        ErrorText("Data di HP ini yang tidak ada di kiriman akan hilang.", colors)
+        // The import never deletes a row missing from the file: it only
+        // replaces the rows the file carries, ignoring its timestamps.
+        ErrorText(
+            "Baris yang ada di kiriman akan menimpa punya HP ini, termasuk yang lebih baru. " +
+                "Data lain di HP ini tetap.",
+            colors,
+        )
     }
 }
 
