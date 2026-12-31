@@ -3,6 +3,7 @@ package id.warung.monitor.feature.order.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.decodeToImageBitmap
 import id.warung.monitor.core.database.OrderWithItems
 import id.warung.monitor.feature.order.domain.CreateOrderUiState
 import id.warung.monitor.feature.order.domain.StoreSettings
@@ -23,7 +24,11 @@ import id.warung.monitor.feature.order.domain.StoreSettings
 interface OrderPlatformUi {
 
     /** Decodes the stored logo; null when the bytes are empty or unreadable. */
-    fun decodeLogo(bytes: ByteArray): ImageBitmap?
+    fun decodeLogo(bytes: ByteArray): ImageBitmap? =
+        // Compose Multiplatform decodes PNG/JPEG on every target; the stored
+        // logo was already downscaled to 480 px by the picker, so decoding it
+        // at full size costs nothing worth a per-platform override.
+        runCatching { bytes.decodeToImageBitmap() }.getOrNull()
 
     /** Renders and shares the receipt of one saved order. */
     fun shareSavedOrder(saved: OrderWithItems, store: StoreSettings)
@@ -88,10 +93,8 @@ class LogoPickerActions(
     val takePhoto: () -> Unit,
 )
 
-/** Used by previews and tests: draws no logo, shares nothing, picks nothing. */
+/** Used by previews, tests, and platforms without a share sheet yet. */
 object NoopOrderPlatformUi : OrderPlatformUi {
-    override fun decodeLogo(bytes: ByteArray): ImageBitmap? = null
-
     override fun shareSavedOrder(saved: OrderWithItems, store: StoreSettings) = Unit
 }
 
